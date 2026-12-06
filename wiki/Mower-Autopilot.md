@@ -4,7 +4,7 @@
 
 - Sensors, motion and blade control, and safety. It stops the mower by itself when the server's command acknowledgements or the link to the server are lost, and never relies on the server to stop the blades.
 - All communications. It drives the SIM7600G-H modem through the gateway board's modem bridge ([Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart)): esp_modem with CMUX and PPP, and the modem pins through the control channel. On top of that it runs MQTT over TLS to the server with the device key and certificate, the NTRIP client, firmware updates, and later a phone link through the C6.
-- On MQTT the mower is one device: the autopilot publishes and receives the `mower/<name>/autopilot/...` topics, and the gateway board has no MQTT connection ([Mower-Protocol](Mower-Protocol) §1, §3).
+- On MQTT the mower is one device: the autopilot publishes and receives the `mower/<name>/...` topics, and the gateway board has no MQTT connection ([Mower-Protocol](Mower-Protocol) §1, §3).
 
 **Status:** no code yet. The work is the epic [blade-of-grass#96](https://github.com/rmx-lt/blade-of-grass/issues/96), with the communications in [rmx-mower-autopilot#16](https://github.com/rmx-lt/rmx-mower-autopilot/issues/16).
 

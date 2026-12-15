@@ -6,9 +6,88 @@
 - All communications. It drives the SIM7600G-H modem through the gateway board's modem bridge ([Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart)): esp_modem with CMUX and PPP, and the modem pins through the control channel. On top of that it runs MQTT over TLS to the server with the device key and certificate, the NTRIP client, firmware updates, and later a phone link through the C6.
 - On MQTT the mower is one device: the autopilot publishes and receives the `mower/<name>/...` topics, and the gateway board has no MQTT connection ([Mower-Protocol](Mower-Protocol) §1, §3).
 
-**Status:** the architecture of the first part is written: motors, blade, encoders, battery and the test sequences ([rmx-mower-autopilot#26](https://github.com/rmx-lt/rmx-mower-autopilot/issues/26)). The design is in [`.espstack/architecture/`](https://github.com/rmx-lt/rmx-mower-autopilot/tree/development/.espstack/architecture). The communications follow in [rmx-mower-autopilot#16](https://github.com/rmx-lt/rmx-mower-autopilot/issues/16).
+**Status:** the first firmware drives the wheels and the blade, measures the battery and runs the test sequences below. It passes its host tests on a simulated mower. It did not run on the mower yet: [rmx-mower-autopilot#36](https://github.com/rmx-lt/rmx-mower-autopilot/issues/36). The design is in [`.espstack/architecture/`](https://github.com/rmx-lt/rmx-mower-autopilot/tree/development/.espstack/architecture). The communications follow in [rmx-mower-autopilot#16](https://github.com/rmx-lt/rmx-mower-autopilot/issues/16).
 
 **Reference code:** the full gateway firmware ran the communications on the gateway's ESP32 and was verified on hardware. The tag [`gateway-full-final`](https://github.com/rmx-lt/rmx-mower-gateway/tree/gateway-full-final) of rmx-mower-gateway keeps it, with its pages `Mower-Gateway-Server-Contract` (broker, TLS chain, ACL, firmware chunks) and `Mower-Gateway-Plan` (certificate dates, risks). The modem facts stay on [Mower-Gateway-SIM7600](Mower-Gateway-SIM7600) and [Mower-Gateway-PPP](Mower-Gateway-PPP).
+
+## Build and flash
+
+Run in PowerShell, in the repository folder. `COM5` is the port of USB1 on the board.
+
+```powershell
+. C:/Espressif/tools/Microsoft.v6.1.PowerShell_profile.ps1
+idf.py build
+idf.py -p COM5 flash
+```
+
+The host tests need no board:
+
+```
+cmake -S test -B build/test -G Ninja
+cmake --build build/test
+ctest --test-dir build/test --output-on-failure
+```
+
+`test_firmware` runs the whole firmware against a simulated mower.
+
+## Run a test
+
+`tools/mower_test.py` sends a command, saves the record in `logs/` and prints the measured limits:
+
+```powershell
+python tools/mower_test.py COM5 run selftest
+```
+
+A serial terminal at 115200 baud also works. Type `help` for all commands.
+
+| Sequence | What it does |
+|---|---|
+| `selftest` | Each motor for 1 s in both directions, 20 % duty |
+| `steps` | Wheels: duty steps up to 100 %, both directions |
+| `accel` | Wheels: from 0 to 100 % and stop |
+| `reverse` | Wheels: 100 % forward to 100 % backward |
+| `spin` | Wheels: turn on the spot at 100 % |
+| `long` | Wheels: 100 % for `long_run` seconds |
+| `blade` | Blade: duty steps up to 100 %, both directions |
+| `all` | Wheels and blade at 100 % together |
+| `speed` | Wheels: speed control from 10 to 80 % of the top speed |
+| `ground` | On the ground: 4 s forward, 4 s back, two slow turns, with speed control |
+| `ground_full` | On the ground: 4 s forward and 4 s back at full power |
+
+- `duty <left %> <right %> <blade %> <s>` and `drive <m/s> <rad/s> <blade %> <s>` run one step.
+- `stop` or a press of the BOOT button ends a run at once.
+- `log` prints the last record as CSV. It stays in flash after a restart.
+
+### Without USB
+
+1. Type `button ground` to select the sequence.
+2. Hold the BOOT button for 1 to 4 seconds and release it. The sequence starts 5 seconds later.
+3. Connect USB again and type `log`.
+
+## Settings
+
+`settings` lists all values with their limits. `set <name> <value>` changes one. It works at once, only while no run is active, and stays after a restart.
+
+| Setting | Start value | Meaning |
+|---|---|---|
+| `wheel_diameter`, `track_width` | 0.25 m, 0.45 m | **Not measured yet** |
+| `wheel_ratio` | 50 | Encoder turns for one wheel turn. **Not measured yet** |
+| `full_left`, `full_right` | 100 | Encoder turns per second at 100 % duty. Take them from `steps` |
+| `dead_left`, `dead_right` | 5 %, 8 % | Duty at which the motor starts to turn, from the bench test of 2026-12-16 |
+| `kp`, `ki` | 0.3, 1.5 | Gains of the speed control |
+| `wheel_ramp`, `blade_ramp` | 300, 100 %/s | How fast the duty changes |
+| `stall_duty`, `stall_time` | 30 %, 0.7 s | A shaft that does not turn at this duty for this time is a stall |
+| `battery_scale` | 5.01 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter |
+| `battery_warn`, `battery_crit` | 60 %, 50 % | Below `battery_crit`, no run starts |
+| `long_run` | 60 s | Time of the sequence `long` |
+| `bus_khz` | 400 | I2C speed, used when the bus opens. The bench programs used 100 |
+
+## How it behaves
+
+- The motion task reads the three encoders and sets the motors every 3 ms. With this cycle it can follow a shaft up to about 160 turns per second.
+- The outputs go off when no command came for 0.5 s, when the I2C bus fails, on a stall, and 0.1 s after the motion task stops writing.
+- After a fault, the next `run` clears it. No motor starts by itself.
+- The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 12.7 V = 100 %. A drop under load does not change it.
 
 ## Related pages
 

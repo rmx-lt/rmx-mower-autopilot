@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: test_command
+subsystem: tests
+feature: drive_test
+layer: algorithms
+description: Parses one typed line into a command.
+interfaces: [{header: test_command.h}]

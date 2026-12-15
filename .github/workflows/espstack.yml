@@ -1,0 +1,15 @@
+# espstack checks. Copy to .github/workflows/espstack.yml in your ESP-IDF project, once.
+# The checks come from the development branch of jRmx0/plugins. Make "architecture / architecture" a required check.
+name: espstack
+
+on:
+  pull_request:
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+jobs:
+  architecture:
+    uses: jRmx0/plugins/.github/workflows/espstack.yml@development

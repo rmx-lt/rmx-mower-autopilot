@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: button_driver
+subsystem: button
+feature: drive_test
+layer: drivers
+description: The state of the start button.
+hardware: [board_gpio]
+idf_requires: [esp_driver_gpio]
+interfaces: [{header: button_driver.h}]

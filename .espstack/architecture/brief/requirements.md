@@ -1,0 +1,46 @@
+# Requirements
+
+The owner let the agent fill in these requirements on 2026-12-16. A number without a source is a starting value, which a test on the mower can change.
+
+## Motors and encoders
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-001 | Motor output | Each wheel and the blade run at a commanded duty from -100 % to 100 %, in both directions. The full battery voltage is allowed. |
+| F-REQ-002 | Gentle change | The duty changes at a limited rate, also through zero when the direction changes. A stop is immediate. |
+| F-REQ-003 | Shaft speed | The speed and the rotation of the three motor shafts are known at all times, up to 150 turns per second. Magnet warnings of an encoder are not a failure. |
+| F-REQ-004 | Safe stop | The motor outputs are off at start, on a stop, on an I2C failure, when the firmware restarts, and when no command came for 0.5 s. |
+| F-REQ-005 | Wheel speed control | Each wheel holds a commanded speed with the encoder as feedback. |
+| F-REQ-006 | Forward speed and turn rate | The mower drives at a forward speed in m/s and a turn rate in rad/s, positive to the left. |
+| F-REQ-007 | Stall | A shaft that gets power and does not turn stops all motors. The report names the shaft: `motor_stall` for a wheel, `blade_stall` for the blade. |
+
+## Battery
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-010 | Battery voltage | The battery voltage is measured, at rest and while the motors run. |
+| F-REQ-011 | Battery level | The remaining charge in percent comes from the voltage at rest. The last level stays while the motors run and after a restart. |
+| F-REQ-012 | Low battery | A warning and a critical state come from the level at rest. A voltage drop under motor load never sets them. |
+
+## Tests
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-020 | Self-test | One command tests the I2C parts, the battery voltage and each motor with its encoder, and gives pass or fail for each. |
+| F-REQ-021 | Sequences | One command runs a sequence: speed steps to full power, fast start and stop, reversal, turn on the spot, long full-power run, blade alone, wheels with blade, speed control, and driving on the ground. |
+| F-REQ-022 | Record | Duty, speed and battery voltage are recorded during a sequence, with pass or fail for each step. The last record stays after a restart and can be saved over USB. |
+| F-REQ-023 | Stop command | A stop command or the button ends a sequence at once. |
+| F-REQ-024 | Start without USB | The button starts a selected sequence after 5 s. |
+
+## Storage
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-030 | Tunable values | The mower's sizes, calibration, gains and limits can be changed over USB. They stay after a restart. |
+
+## Quality
+
+| ID | Title | Requirement |
+|---|---|---|
+| NF-REQ-001 | Host tests | The logic for rotation, speed control, stall, battery level, commands and sequences runs on a computer without the board. |
+| NF-REQ-002 | Public repository | The firmware and its logs hold no secret and no personal data. |

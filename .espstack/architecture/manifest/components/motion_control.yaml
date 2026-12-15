@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: motion_control
+subsystem: drive
+feature: motion
+layer: product_functions
+description: The motion task. It owns the motors, follows the last command and latches a fault.
+idf_requires: [freertos, esp_timer, esp_system, log]
+uses:
+  - motor_bus_close.h
+  - motor_output_driver.h
+  - motor_output_driver_close.h
+  - encoder_driver.h
+  - shaft_motion.h
+  - wheel_control.h
+  - motor_guard.h
+  - storage_settings.h

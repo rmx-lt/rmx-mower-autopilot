@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: test_runner
+subsystem: tests
+feature: drive_test
+layer: product_functions
+description: The test task. It takes commands, runs one sequence at a time, judges each step and records it.
+idf_requires: [freertos, esp_timer, esp_app_format]
+uses:
+  - test_command.h
+  - test_sequence.h
+  - motion.h
+  - battery.h
+  - console_driver.h
+  - button_driver.h
+  - storage_settings.h
+  - storage_edit.h
+  - storage_list.h
+  - storage_log.h

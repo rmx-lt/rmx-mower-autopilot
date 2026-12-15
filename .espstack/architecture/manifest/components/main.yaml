@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: main
+subsystem: app
+layer: product_functions
+description: Starts the motion task and the test task with their priorities and stacks.
+uses: [motion_start.h, drive_test.h]

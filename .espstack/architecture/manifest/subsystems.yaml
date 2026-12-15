@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/subsystems.schema.json
+version: 1
+subsystems:
+  - {id: app, description: Starts the features in order.}
+  - {id: tests, class: owner, description: Runs the test sequences and records them.}
+  - {id: drive, class: owner, description: Moves the wheels and the blade.}
+  - {id: power, class: owner, description: Battery voltage and level.}
+  - {id: console, class: driver, description: Text lines over USB.}
+  - {id: button, class: driver, description: The start button.}
+  - {id: motor_output, class: driver, description: The PWM board and its output enable.}
+  - {id: encoder, class: driver, description: The three shaft encoders.}
+  - {id: battery_voltage, class: driver, description: The battery voltage divider.}
+  - {id: motor_link, class: driver, description: The I2C bus with the hub.}
+  - {id: flash_storage, class: driver, description: Settings and the last test record.}

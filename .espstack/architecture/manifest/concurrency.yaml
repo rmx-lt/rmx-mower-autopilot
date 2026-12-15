@@ -1,0 +1,6 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/concurrency.schema.json
+# Priorities and stack sizes are in main/tasks_config.h.
+version: 1
+tasks:
+  - {id: motion, component: motion_control, description: "Reads the encoders, controls the motors and stops them on a fault. The only task that uses the motor bus. It is on the task watchdog."}
+  - {id: test, component: test_runner, description: "Reads commands and the button, runs the sequences, updates the battery level, and writes the settings and the record."}

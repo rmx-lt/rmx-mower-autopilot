@@ -43,6 +43,7 @@ static void run_all_sequences(void)
 
 int main(void)
 {
+    sim_sda_stuck = true;
     sim_boot();
     sim_run(1);
     SAID("motor side ready");
@@ -135,6 +136,18 @@ int main(void)
     type("run selftest", 22);
     SAID("RESULT selftest: PASS");
 
+    /* A device holds the bus during a run. The next run works again. */
+    type("run long", 2);
+    sim_sda_stuck = true;
+    sim_run(2);
+    SAID("(i2c)");
+    CHECK(all_off());
+    /* One disturbed write does not end a run. */
+    type("duty 50 50 0 2", 1.5);
+    sim_disturbed_writes = 1;
+    sim_run(4);
+    SAID("PASS");
+
     /* The PWM board loses its power while the mower stands. One run stalls, the next one works again. */
     sim_pwm_lost_power = true;
     type("duty 50 50 0 2", 6);
@@ -143,7 +156,13 @@ int main(void)
     type("duty 50 50 0 2", 6);
     SAID("PASS");
 
-    /* Button */
+    /* Button: without a selected sequence it starts nothing. */
+    sim_clear();
+    sim_button = true;
+    sim_run(1.5);
+    sim_button = false;
+    sim_run(8);
+    CHECK(all_off() && !said("starts in"));
     type("button spin", 1);
     sim_clear();
     sim_button = true;

@@ -35,7 +35,7 @@ static const struct {
     [SETTING_STALL_DUTY] = {{"stall_duty", 5, 100}, 30},
     [SETTING_STALL_TIME] = {{"stall_time", 0.1f, 10}, 0.7f},
     [SETTING_LONG_RUN] = {{"long_run", 1, 200}, 60},
-    [SETTING_BUTTON_SEQUENCE] = {{"button_seq", 0, 50}, 0},
+    [SETTING_BUTTON_SEQUENCE] = {{"button_seq", 0, 50}, 50}, /* none: a serial terminal can pull the button's pin low */
 };
 
 static float s_value[SETTING_COUNT];

@@ -13,6 +13,8 @@ typedef struct {
 extern sim_shaft_t sim_shaft[3];
 extern double sim_battery_volts; /* without load */
 extern bool sim_bus_broken, sim_pwm_lost_power, sim_button;
+extern bool sim_sda_stuck;       /* nine clock pulses free it */
+extern int sim_disturbed_writes; /* the next writes to the PWM board that fail */
 extern int sim_bus_speed;
 extern int sim_saves_while_moving;
 

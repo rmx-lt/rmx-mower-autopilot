@@ -1,5 +1,7 @@
+#include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "motor_bus.h"
 #include "motor_bus_close.h"
 #include "motor_bus_out.h"
@@ -43,6 +45,35 @@ static esp_err_t select_device(unsigned hub_channel, uint8_t address, i2c_master
     return i2c_master_transmit(s_hub, &mask, 1, TIMEOUT_MS);
 }
 
+static void clock_level(int level)
+{
+    gpio_set_level(SCL, level);
+    esp_rom_delay_us(5);
+}
+
+/* Frees a device that holds SDA low, seen on the mower after a power cycle. i2c_master_bus_reset cannot do it here: before
+ * the first transfer the driver has no clock timing set (ESP-IDF v6.1). */
+static esp_err_t free_bus(void)
+{
+    gpio_set_level(SDA, 1);
+    gpio_set_level(SCL, 1);
+    const gpio_config_t pins = {
+        .pin_bit_mask = 1ULL << SDA | 1ULL << SCL, .mode = GPIO_MODE_INPUT_OUTPUT_OD, .pull_up_en = GPIO_PULLUP_ENABLE};
+    esp_err_t err = gpio_config(&pins);
+    if (err != ESP_OK) return err;
+    for (int i = 0; i < 9; i++) {
+        clock_level(0);
+        clock_level(1);
+    }
+    clock_level(0);
+    gpio_set_level(SDA, 0);
+    clock_level(0);
+    clock_level(1);
+    gpio_set_level(SDA, 1); /* stop condition */
+    esp_rom_delay_us(5);
+    return ESP_OK;
+}
+
 esp_err_t motor_bus_open(void)
 {
     if (s_bus) return ESP_OK;
@@ -57,14 +88,13 @@ esp_err_t motor_bus_open(void)
         .glitch_ignore_cnt = 7,
         .flags.enable_internal_pullup = true,
     };
-    err = i2c_new_master_bus(&config, &s_bus);
+    err = free_bus();
+    if (err == ESP_OK) err = i2c_new_master_bus(&config, &s_bus);
     if (err != ESP_OK) {
         s_bus = NULL;
         return err;
     }
-    /* Frees a device that holds SDA low, seen on the mower after a power cycle. */
-    err = i2c_master_bus_reset(s_bus);
-    if (err == ESP_OK) err = add(HUB, &s_hub);
+    err = add(HUB, &s_hub);
     if (err == ESP_OK) err = i2c_master_transmit(s_hub, &(uint8_t){0}, 1, TIMEOUT_MS);
     if (err != ESP_OK) motor_bus_close();
     return err;

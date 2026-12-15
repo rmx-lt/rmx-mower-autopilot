@@ -12,7 +12,6 @@ typedef struct {
 typedef struct { uint16_t device_address; uint32_t scl_speed_hz; } i2c_device_config_t;
 esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *config, i2c_master_bus_handle_t *out);
 esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t bus);
-esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t bus);
 esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_device_config_t *config, i2c_master_dev_handle_t *out);
 esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t device);
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, int timeout_ms);

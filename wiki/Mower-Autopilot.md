@@ -38,7 +38,7 @@ ctest --test-dir build/test --output-on-failure
 python tools/mower_test.py COM5 run selftest
 ```
 
-A serial terminal at 115200 baud also works. Type `help` for all commands.
+A serial terminal at 115200 baud also works. Type `help` for all commands. The terminal must set DTR and RTS to the same state, because DTR alone holds the BOOT button's pin low, and the firmware then stops each run.
 
 | Sequence | What it does |
 |---|---|
@@ -60,7 +60,7 @@ A serial terminal at 115200 baud also works. Type `help` for all commands.
 
 ### Without USB
 
-1. Type `button ground` to select the sequence.
+1. Type `button <sequence>`. Until then, the button starts nothing.
 2. Hold the BOOT button for 1 to 4 seconds and release it. The sequence starts 5 seconds later.
 3. Connect USB again and type `log`.
 
@@ -80,7 +80,7 @@ A serial terminal at 115200 baud also works. Type `help` for all commands.
 | `battery_scale` | 5.01 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter |
 | `battery_warn`, `battery_crit` | 60 %, 50 % | Below `battery_crit`, no run starts |
 | `long_run` | 60 s | Time of the sequence `long` |
-| `bus_khz` | 400 | I2C speed, used when the bus opens. The bench programs used 100 |
+| `bus_khz` | 400 | I2C speed, used when the bus opens. The bench programs used 100, but then one control cycle takes about 5 ms |
 
 ## How it behaves
 

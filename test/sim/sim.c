@@ -17,8 +17,8 @@
 
 sim_shaft_t sim_shaft[3] = {{.full = 108, .deadband = 5}, {.full = 125, .deadband = 8}, {.full = 60, .deadband = 5}};
 double sim_battery_volts = 12.75;
-bool sim_bus_broken, sim_pwm_lost_power, sim_button;
-int sim_bus_speed, sim_saves_while_moving;
+bool sim_bus_broken, sim_pwm_lost_power, sim_button, sim_sda_stuck;
+int sim_disturbed_writes, sim_bus_speed, sim_saves_while_moving;
 
 static int64_t s_us;
 static int s_output_enable = 1;
@@ -188,7 +188,13 @@ int uart_read_bytes(int port, void *out, uint32_t size, uint32_t ticks)
 esp_err_t gpio_config(const gpio_config_t *config) { return ESP_OK; }
 esp_err_t gpio_set_level(int pin, uint32_t level)
 {
+    static uint32_t clock = 1;
+    static int pulses;
     if (pin == 3) s_output_enable = level;
+    if (pin == 2) {
+        if (level && !clock && ++pulses % 9 == 0) sim_sda_stuck = false;
+        clock = level;
+    }
     return ESP_OK;
 }
 int gpio_get_level(int pin) { return pin == 35 ? !sim_button : 0; }
@@ -212,7 +218,6 @@ esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t bus)
     if (s_devices) abort(); /* ESP-IDF refuses this, and the bus would never open again */
     return ESP_OK;
 }
-esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t bus) { return ESP_OK; }
 esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_device_config_t *config, i2c_master_dev_handle_t *out)
 {
     static int next;
@@ -236,12 +241,16 @@ static void power_loss(void)
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, int timeout_ms)
 {
     power_loss();
-    if (sim_bus_broken) return ESP_FAIL;
+    if (sim_bus_broken || sim_sda_stuck) return ESP_FAIL;
     if (device->address == 0x70 && size == 1) {
         s_hub = data[0];
         return ESP_OK;
     }
     if (device->address != 0x40 || s_hub != 1 << 1) return ESP_FAIL;
+    if (sim_disturbed_writes > 0) {
+        sim_disturbed_writes--;
+        return ESP_FAIL;
+    }
     if (data[0] == 0xFE && !(s_pwm[0] & 0x10)) return ESP_OK; /* PRESCALE is blocked while awake */
     if (data[0] == 0xFD) for (int i = 0; i < 16; i++) s_pwm[6 + 4 * i + 3] = data[1];
     const bool increment = s_pwm[0] & 0x20;
@@ -251,7 +260,7 @@ esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *dat
 
 esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, uint8_t *out, size_t out_size, int timeout_ms)
 {
-    if (sim_bus_broken) return ESP_FAIL;
+    if (sim_bus_broken || sim_sda_stuck) return ESP_FAIL;
     if (device->address == 0x40 && s_hub == 1 << 1) {
         memcpy(out, &s_pwm[data[0]], out_size);
         return ESP_OK;

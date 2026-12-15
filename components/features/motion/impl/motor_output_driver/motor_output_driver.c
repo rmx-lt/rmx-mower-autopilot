@@ -17,6 +17,7 @@
 #define MODE1 0x00
 #define MODE1_RUN 0x20 /* auto-increment, awake, ALLCALL off: it has the address of the hub */
 #define MODE1_SLEEP 0x10
+#define MODE1_RESTART 0x80 /* can be set after a restart of the processor alone */
 #define MODE2 0x01
 #define MODE2_PUSH_PULL 0x04
 #define CHANNEL0 0x06
@@ -55,7 +56,7 @@ esp_err_t motor_output_driver_open(void)
     esp_rom_delay_us(500); /* the oscillator starts */
     uint8_t mode;
     err = motor_bus_read(HUB_CHANNEL, ADDRESS, MODE1, &mode, 1);
-    return err != ESP_OK ? err : mode == MODE1_RUN ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+    return err != ESP_OK ? err : (mode & ~MODE1_RESTART) == MODE1_RUN ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
 }
 
 static void put(uint8_t *channel, float duty)
@@ -78,6 +79,7 @@ esp_err_t motor_output_driver_write(const float duty[MOTOR_OUTPUT_COUNT])
     }
     if (!on) off(NULL);
     esp_err_t err = motor_bus_out_write(HUB_CHANNEL, ADDRESS, data, sizeof data);
+    if (err != ESP_OK) err = motor_bus_out_write(HUB_CHANNEL, ADDRESS, data, sizeof data); /* one disturbed byte must not end a run */
     if (err != ESP_OK) {
         off(NULL);
         return err;

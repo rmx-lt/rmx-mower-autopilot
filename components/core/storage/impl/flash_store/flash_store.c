@@ -1,0 +1,103 @@
+#include <math.h>
+#include <stdbool.h>
+#include <string.h>
+#include "esp_partition.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#include "storage_edit.h"
+#include "storage_list.h"
+#include "storage_log.h"
+#include "storage_settings.h"
+
+#define SECTOR 4096
+
+/* Names are NVS keys: at most 15 characters. */
+static const struct {
+    storage_list_item_t item;
+    float initial;
+} s_table[SETTING_COUNT] = {
+    [SETTING_BUS_KHZ] = {{"bus_khz", 50, 400}, 400},
+    [SETTING_BATTERY_SCALE] = {{"battery_scale", 4, 6}, 5.01f},
+    [SETTING_BATTERY_WARN] = {{"battery_warn", 0, 100}, 60},
+    [SETTING_BATTERY_CRITICAL] = {{"battery_crit", 0, 100}, 50},
+    [SETTING_BATTERY_LEVEL] = {{"battery_level", 0, 100}, 100},
+    [SETTING_WHEEL_DIAMETER] = {{"wheel_diameter", 0.05f, 1}, 0.25f},
+    [SETTING_TRACK_WIDTH] = {{"track_width", 0.1f, 2}, 0.45f},
+    [SETTING_WHEEL_RATIO] = {{"wheel_ratio", 1, 500}, 50},
+    [SETTING_FULL_LEFT] = {{"full_left", 5, 200}, 100},
+    [SETTING_FULL_RIGHT] = {{"full_right", 5, 200}, 100},
+    [SETTING_DEADBAND_LEFT] = {{"dead_left", 0, 50}, 5},
+    [SETTING_DEADBAND_RIGHT] = {{"dead_right", 0, 50}, 8},
+    [SETTING_KP] = {{"kp", 0, 10}, 0.3f},
+    [SETTING_KI] = {{"ki", 0, 50}, 1.5f},
+    [SETTING_WHEEL_RAMP] = {{"wheel_ramp", 10, 2000}, 300},
+    [SETTING_BLADE_RAMP] = {{"blade_ramp", 10, 2000}, 100},
+    [SETTING_STALL_DUTY] = {{"stall_duty", 5, 100}, 30},
+    [SETTING_STALL_TIME] = {{"stall_time", 0.1f, 10}, 0.7f},
+    [SETTING_LONG_RUN] = {{"long_run", 1, 200}, 60},
+    [SETTING_BUTTON_SEQUENCE] = {{"button_seq", 0, 50}, 0},
+};
+
+static float s_value[SETTING_COUNT];
+static nvs_handle_t s_nvs;
+static const esp_partition_t *s_log;
+
+static bool in_range(storage_setting_t id, float v)
+{
+    return isfinite(v) && v >= s_table[id].item.min && v <= s_table[id].item.max;
+}
+
+esp_err_t storage_settings_init(void)
+{
+    if (s_log) return ESP_OK;
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        err = nvs_flash_erase();
+        if (err == ESP_OK) err = nvs_flash_init();
+    }
+    if (err == ESP_OK) err = nvs_open("settings", NVS_READWRITE, &s_nvs);
+    if (err != ESP_OK) return err;
+    for (int i = 0; i < SETTING_COUNT; i++) {
+        float v;
+        uint32_t bits;
+        bool found = nvs_get_u32(s_nvs, s_table[i].item.name, &bits) == ESP_OK;
+        if (found) memcpy(&v, &bits, sizeof v);
+        s_value[i] = found && in_range(i, v) ? v : s_table[i].initial;
+    }
+    s_log = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, "test_log");
+    return s_log ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+float storage_settings_get(storage_setting_t id) { return s_value[id]; }
+
+esp_err_t storage_edit_init(void) { return storage_settings_init(); }
+
+esp_err_t storage_edit_set(storage_setting_t id, float value)
+{
+    if (id >= SETTING_COUNT || !in_range(id, value)) return ESP_ERR_INVALID_ARG;
+    uint32_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    esp_err_t err = nvs_set_u32(s_nvs, s_table[id].item.name, bits);
+    if (err == ESP_OK) err = nvs_commit(s_nvs);
+    if (err == ESP_OK) s_value[id] = value;
+    return err;
+}
+
+esp_err_t storage_list_init(void) { return storage_settings_init(); }
+
+storage_list_item_t storage_list_item(storage_setting_t id) { return s_table[id].item; }
+
+esp_err_t storage_log_init(void) { return storage_settings_init(); }
+
+esp_err_t storage_log_save(const void *head, size_t head_size, const void *body, size_t body_size)
+{
+    size_t size = (head_size + body_size + SECTOR - 1) / SECTOR * SECTOR;
+    if (size > s_log->size) return ESP_ERR_INVALID_SIZE;
+    esp_err_t err = esp_partition_erase_range(s_log, 0, size);
+    if (err == ESP_OK && body_size) err = esp_partition_write(s_log, head_size, body, body_size);
+    /* The head goes last: without it, a record that lost power halfway is not valid. */
+    if (err == ESP_OK) err = esp_partition_write(s_log, 0, head, head_size);
+    return err;
+}
+
+esp_err_t storage_log_load(size_t offset, void *out, size_t size) { return esp_partition_read(s_log, offset, out, size); }

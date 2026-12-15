@@ -1,0 +1,33 @@
+#pragma once
+
+#include <stdbool.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    TEST_COMMAND_INVALID,
+    TEST_COMMAND_HELP,
+    TEST_COMMAND_STATUS,
+    TEST_COMMAND_STOP,
+    TEST_COMMAND_RUN,      /* name */
+    TEST_COMMAND_BUTTON,   /* name */
+    TEST_COMMAND_DUTY,     /* value: left %, right %, blade %, seconds */
+    TEST_COMMAND_DRIVE,    /* value: m/s, rad/s, blade %, seconds */
+    TEST_COMMAND_SETTINGS,
+    TEST_COMMAND_SET,      /* name, value[0] */
+    TEST_COMMAND_LOG
+} test_command_kind_t;
+
+typedef struct {
+    test_command_kind_t kind;
+    char name[24];
+    float value[4];
+} test_command_t;
+
+test_command_t test_command_parse(const char *line);
+
+#ifdef __cplusplus
+}
+#endif

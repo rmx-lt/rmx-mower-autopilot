@@ -1,0 +1,340 @@
+#include "sim.h"
+#include <math.h>
+#include <pthread.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "driver/uart.h"
+#include "esp_adc/adc_cali_scheme.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_partition.h"
+#include "esp_timer.h"
+#include "freertos/task.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+
+sim_shaft_t sim_shaft[3] = {{.full = 108, .deadband = 5}, {.full = 125, .deadband = 8}, {.full = 60, .deadband = 5}};
+double sim_battery_volts = 12.75;
+bool sim_bus_broken, sim_pwm_lost_power, sim_button;
+int sim_bus_speed, sim_saves_while_moving;
+
+static int64_t s_us;
+static int s_output_enable = 1;
+
+/* ---- motors, 1 ms steps */
+
+static uint8_t s_pwm[256] = {[0] = 0x11};
+static const int s_forward[3] = {1, 0, 4}, s_backward[3] = {3, 2, 5};
+
+static double channel_duty(int channel)
+{
+    const uint8_t *c = &s_pwm[6 + 4 * channel];
+    if ((s_pwm[0] & 0x10) || s_output_enable || (c[3] & 0x10)) return 0;
+    if (c[1] & 0x10) return 100;
+    return ((c[2] | (c[3] & 0x0F) << 8) - (c[0] | (c[1] & 0x0F) << 8)) / 40.96;
+}
+
+double sim_power(int i) { return channel_duty(s_forward[i]) - channel_duty(s_backward[i]); }
+
+static void physics(double dt)
+{
+    for (int i = 0; i < 3; i++) {
+        sim_shaft_t *m = &sim_shaft[i];
+        const double power = sim_power(i), above = fmax(0, fabs(power) - m->deadband) / (100 - m->deadband);
+        const double wanted = copysign(above * m->full, power);
+        m->speed = m->blocked ? 0 : m->speed + (wanted - m->speed) * dt / (power == 0 ? 0.08 : 0.15);
+        m->turns += m->speed * dt;
+    }
+}
+
+/* ---- timers and tasks: one thread runs at a time, the one that holds the turn */
+
+struct sim_timer { esp_timer_create_args_t args; int64_t at; } s_timer[4];
+static int s_timers;
+
+static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[4];
+static int s_tasks, s_turn = -1; /* -1: the test itself */
+static __thread int s_me = -1;
+static pthread_mutex_t s_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t s_changed = PTHREAD_COND_INITIALIZER;
+
+static void wait_turn(void)
+{
+    while (s_turn != s_me) pthread_cond_wait(&s_changed, &s_mutex);
+    pthread_mutex_unlock(&s_mutex);
+}
+
+static void give(int to)
+{
+    pthread_mutex_lock(&s_mutex);
+    s_turn = to;
+    pthread_cond_broadcast(&s_changed);
+    wait_turn();
+}
+
+static void *thread_main(void *arg)
+{
+    s_me = (int)(intptr_t)arg;
+    pthread_mutex_lock(&s_mutex);
+    wait_turn();
+    s_task[s_me].run(s_task[s_me].arg);
+    return NULL;
+}
+
+int xTaskCreatePinnedToCore(void (*run)(void *), const char *name, uint32_t stack, void *arg, unsigned priority, TaskHandle_t *out, int core)
+{
+    const int i = s_tasks++;
+    s_task[i].run = run;
+    s_task[i].arg = arg;
+    s_task[i].priority = priority;
+    s_task[i].wake = s_us;
+    pthread_create(&s_task[i].thread, NULL, thread_main, (void *)(intptr_t)i);
+    *out = &s_task[i];
+    return pdPASS;
+}
+
+TickType_t xTaskGetTickCount(void) { return s_us / 1000; }
+
+void vTaskDelay(TickType_t ticks)
+{
+    s_task[s_me].wake = (s_us / 1000 + ticks) * 1000;
+    give(-1);
+}
+
+int xTaskDelayUntil(TickType_t *wake, TickType_t period)
+{
+    *wake += period;
+    if (*wake <= xTaskGetTickCount()) return 0;
+    vTaskDelay(*wake - xTaskGetTickCount());
+    return 1;
+}
+
+void sim_run(double seconds)
+{
+    const int64_t end = s_us + (int64_t)(seconds * 1e6);
+    while (s_us < end) {
+        for (;;) {
+            int next = -1;
+            for (int i = 0; i < s_tasks; i++) {
+                if (s_task[i].wake <= s_us && (next < 0 || s_task[i].priority > s_task[next].priority)) next = i;
+            }
+            if (next < 0) break;
+            give(next);
+        }
+        s_us = (s_us / 1000 + 1) * 1000;
+        physics(0.001);
+        for (int i = 0; i < s_timers; i++) {
+            if (!s_timer[i].at || s_timer[i].at > s_us) continue;
+            s_timer[i].at = 0;
+            s_timer[i].args.callback(s_timer[i].args.arg);
+        }
+    }
+}
+
+void app_main(void);
+void sim_boot(void) { app_main(); }
+int64_t esp_timer_get_time(void) { return s_us + 1; }
+
+esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle_t *out)
+{
+    s_timer[s_timers].args = *args;
+    *out = &s_timer[s_timers++];
+    return ESP_OK;
+}
+esp_err_t esp_timer_start_once(esp_timer_handle_t timer, uint64_t us)
+{
+    if (timer->at) return ESP_ERR_INVALID_STATE;
+    timer->at = s_us + us;
+    return ESP_OK;
+}
+esp_err_t esp_timer_stop(esp_timer_handle_t timer)
+{
+    const bool on = timer->at;
+    timer->at = 0;
+    return on ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
+/* ---- console */
+
+static char s_out[1 << 20], s_in[256];
+static size_t s_out_size, s_in_at;
+
+int sim_printf(const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    const int n = vsnprintf(s_out + s_out_size, sizeof s_out - s_out_size, format, args);
+    va_end(args);
+    if (s_out_size + n < sizeof s_out) s_out_size += n;
+    return n;
+}
+size_t sim_strlcpy(char *to, const char *from, size_t size) { return snprintf(to, size, "%s", from); }
+const char *sim_output(void) { return s_out; }
+void sim_clear(void) { s_out[s_out_size = 0] = 0; }
+void sim_type(const char *line) { snprintf(s_in, sizeof s_in, "%s\r\n", line); s_in_at = 0; }
+bool uart_is_driver_installed(int port) { return false; }
+esp_err_t uart_driver_install(int port, int rx, int tx, int queue, void *handle, int flags) { return ESP_OK; }
+int uart_read_bytes(int port, void *out, uint32_t size, uint32_t ticks)
+{
+    if (!s_in[s_in_at]) return 0;
+    *(char *)out = s_in[s_in_at++];
+    return 1;
+}
+
+/* ---- pins */
+
+esp_err_t gpio_config(const gpio_config_t *config) { return ESP_OK; }
+esp_err_t gpio_set_level(int pin, uint32_t level)
+{
+    if (pin == 3) s_output_enable = level;
+    return ESP_OK;
+}
+int gpio_get_level(int pin) { return pin == 35 ? !sim_button : 0; }
+
+/* ---- I2C: the hub, the PWM board on channel 1, the encoders on 6 (left), 7 (right) and 5 (blade) */
+
+struct sim_bus { int unused; } s_bus;
+struct sim_device { uint8_t address; } s_device[16];
+static int s_devices;
+static uint8_t s_hub;
+
+esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *config, i2c_master_bus_handle_t *out)
+{
+    if (config->sda_io_num != 1 || config->scl_io_num != 2) return ESP_FAIL;
+    s_devices = 0;
+    *out = &s_bus;
+    return ESP_OK;
+}
+esp_err_t i2c_del_master_bus(i2c_master_bus_handle_t bus)
+{
+    if (s_devices) abort(); /* ESP-IDF refuses this, and the bus would never open again */
+    return ESP_OK;
+}
+esp_err_t i2c_master_bus_reset(i2c_master_bus_handle_t bus) { return ESP_OK; }
+esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_device_config_t *config, i2c_master_dev_handle_t *out)
+{
+    static int next;
+    sim_bus_speed = config->scl_speed_hz;
+    *out = &s_device[next = (next + 1) % 16];
+    (*out)->address = config->device_address;
+    s_devices++;
+    return ESP_OK;
+}
+esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t device) { s_devices--; return ESP_OK; }
+
+static void power_loss(void)
+{
+    if (!sim_pwm_lost_power) return;
+    memset(s_pwm, 0, sizeof s_pwm);
+    s_pwm[0] = 0x11;
+    for (int i = 0; i < 16; i++) s_pwm[6 + 4 * i + 3] = 0x10;
+    sim_pwm_lost_power = false;
+}
+
+esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, int timeout_ms)
+{
+    power_loss();
+    if (sim_bus_broken) return ESP_FAIL;
+    if (device->address == 0x70 && size == 1) {
+        s_hub = data[0];
+        return ESP_OK;
+    }
+    if (device->address != 0x40 || s_hub != 1 << 1) return ESP_FAIL;
+    if (data[0] == 0xFE && !(s_pwm[0] & 0x10)) return ESP_OK; /* PRESCALE is blocked while awake */
+    if (data[0] == 0xFD) for (int i = 0; i < 16; i++) s_pwm[6 + 4 * i + 3] = data[1];
+    const bool increment = s_pwm[0] & 0x20;
+    for (size_t i = 1; i < size; i++) s_pwm[(data[0] + (increment ? i - 1 : 0)) & 0xFF] = data[i];
+    return ESP_OK;
+}
+
+esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, uint8_t *out, size_t out_size, int timeout_ms)
+{
+    if (sim_bus_broken) return ESP_FAIL;
+    if (device->address == 0x40 && s_hub == 1 << 1) {
+        memcpy(out, &s_pwm[data[0]], out_size);
+        return ESP_OK;
+    }
+    if (device->address != 0x36 || data[0] != 0x0C || out_size != 2) return ESP_FAIL;
+    double counts;
+    if (s_hub == 1 << 6) counts = sim_shaft[0].turns;
+    else if (s_hub == 1 << 7) counts = -sim_shaft[1].turns;
+    else if (s_hub == 1 << 5) counts = -sim_shaft[2].turns;
+    else return ESP_FAIL;
+    const int raw = (int64_t)floor(counts * 4096 + 1000) & 4095;
+    out[0] = raw >> 8;
+    out[1] = raw & 0xFF;
+    return ESP_OK;
+}
+
+/* ---- battery */
+
+struct sim_adc { int unused; } s_adc;
+struct sim_cali { int unused; } s_cali;
+esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t *c, adc_oneshot_unit_handle_t *out) { *out = &s_adc; return ESP_OK; }
+esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t u, int channel, const adc_oneshot_chan_cfg_t *c) { return ESP_OK; }
+esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t u, int channel, int *raw)
+{
+    double load = 0;
+    for (int i = 0; i < 3; i++) load += fabs(sim_power(i)) / 100;
+    *raw = lround((sim_battery_volts - 0.5 * load) / 5.01 * 1000);
+    return ESP_OK;
+}
+esp_err_t adc_cali_create_scheme_curve_fitting(const adc_cali_curve_fitting_config_t *c, adc_cali_handle_t *out) { *out = &s_cali; return ESP_OK; }
+esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv) { *mv = raw; return ESP_OK; }
+
+/* ---- flash */
+
+static struct { char key[16]; uint32_t value; } s_nvs[32];
+static uint8_t s_log[1 << 20];
+static const esp_partition_t s_partition = {sizeof s_log};
+
+static void saving(void)
+{
+    for (int i = 0; i < 3; i++) if (sim_power(i) != 0) sim_saves_while_moving++;
+}
+const char *esp_err_to_name(esp_err_t err) { static char text[16]; snprintf(text, sizeof text, "0x%x", err); return text; }
+esp_err_t nvs_flash_init(void) { return ESP_OK; }
+esp_err_t nvs_flash_erase(void) { return ESP_OK; }
+esp_err_t nvs_open(const char *space, int mode, nvs_handle_t *out) { *out = 1; return ESP_OK; }
+esp_err_t nvs_commit(nvs_handle_t nvs) { saving(); return ESP_OK; }
+static int slot(const char *key)
+{
+    int i = 0;
+    while (s_nvs[i].key[0] && strcmp(s_nvs[i].key, key) != 0) i++;
+    return i;
+}
+esp_err_t nvs_get_u32(nvs_handle_t nvs, const char *key, uint32_t *out)
+{
+    const int i = slot(key);
+    *out = s_nvs[i].value;
+    return s_nvs[i].key[0] ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+esp_err_t nvs_set_u32(nvs_handle_t nvs, const char *key, uint32_t value)
+{
+    if (strlen(key) > 15) return ESP_ERR_INVALID_ARG;
+    const int i = slot(key);
+    strcpy(s_nvs[i].key, key);
+    s_nvs[i].value = value;
+    return ESP_OK;
+}
+const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return &s_partition; }
+esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t offset, size_t size)
+{
+    if (offset % 4096 || size % 4096 || offset + size > p->size) return ESP_ERR_INVALID_ARG;
+    saving();
+    memset(s_log + offset, 0xFF, size);
+    return ESP_OK;
+}
+esp_err_t esp_partition_write(const esp_partition_t *p, size_t offset, const void *data, size_t size)
+{
+    if (offset + size > p->size) return ESP_ERR_INVALID_SIZE;
+    for (size_t i = 0; i < size; i++) s_log[offset + i] &= ((const uint8_t *)data)[i];
+    return ESP_OK;
+}
+esp_err_t esp_partition_read(const esp_partition_t *p, size_t offset, void *data, size_t size)
+{
+    memcpy(data, s_log + offset, size);
+    return ESP_OK;
+}

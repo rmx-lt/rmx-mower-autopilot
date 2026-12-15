@@ -1,0 +1,14 @@
+# Guition JC-ESP32P4-M3-DEV
+CONFIG_IDF_TARGET="esp32p4"
+# The board's chip is revision v1.3
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_0=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# 1 ms ticks: the motion task runs every 3 ms
+CONFIG_FREERTOS_HZ=1000
+# A hanging task restarts the chip, and a restart switches the motor outputs off
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=3
+CONFIG_COMPILER_OPTIMIZATION_PERF=y

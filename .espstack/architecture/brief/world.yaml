@@ -1,0 +1,54 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/world.schema.json
+# The wiring, pins and channels are on wiki Mower-Hardware, "Motor and sensor wiring".
+version: 1
+system:
+  name: rmx-mower-autopilot
+  description: The firmware of the mower's autopilot board. It drives the wheels and the blade and measures the battery.
+context:
+  actors:
+    - {id: tester, kind: person, description: The person who runs the tests on the mower.}
+    - {id: computer, kind: device, description: The computer on the USB port. It sends commands and saves the log.}
+    - {id: mower, kind: device, description: "The mower itself: wheels, blade and battery."}
+  flows:
+    - {from: tester, to: computer, data: commands}
+    - {from: computer, to: system, data: commands}
+    - {from: system, to: computer, data: "live values, test results"}
+    - {from: tester, to: system, data: start button}
+    - {from: system, to: mower, data: motor power}
+    - {from: mower, to: system, data: "shaft angles, battery voltage"}
+hardware:
+  processor: ESP32-P4
+  description: >-
+    Guition JC-ESP32P4-M3-DEV, chip revision v1.3, 16 MB flash, 32 MB PSRAM. See
+    https://github.com/jRmx0/esp-knowledge/blob/main/boards/jc-esp32p4-m3-dev.md#what-it-is
+  buses:
+    - {id: motor_i2c, kind: i2c, peripheral: I2C0, description: "SDA GPIO1, SCL GPIO2. Everything on the motor side sits behind the hub."}
+    - {id: board_gpio, kind: gpio, description: "Output enable of the PWM board on GPIO3, high = off. BOOT button on GPIO35, low = pressed."}
+    - {id: battery_adc, kind: adc, peripheral: ADC1, description: GPIO20.}
+    - {id: console_uart, kind: uart, peripheral: UART0, description: "115200 baud through the CH340C of USB1."}
+    - {id: flash_spi, kind: spi, peripheral: SPI0/1, description: The flash of the module.}
+  devices:
+    - id: i2c_hub
+      name: I2C hub
+      bus: motor_i2c
+      description: "TCA9548A at https://github.com/jRmx0/esp-knowledge/blob/main/modules/tca9548a.md#address-and-reset. Channel 1 PWM board, 5 blade encoder, 6 left encoder, 7 right encoder."
+    - id: pwm_board
+      name: PWM board
+      bus: [motor_i2c, board_gpio]
+      description: "PCA9685, its outputs drive the three motor drivers. ALLCALL must be off: https://github.com/jRmx0/esp-knowledge/blob/main/modules/pca9685.md#allcall-address-0x70"
+    - id: shaft_encoders
+      name: shaft encoders
+      bus: motor_i2c
+      description: "Three AS5600, one on each motor shaft: https://github.com/jRmx0/esp-knowledge/blob/main/modules/as5600.md#registers"
+    - {id: battery_sensor, name: battery sensor, bus: battery_adc, description: Resistor divider. Battery voltage divided by 5.01.}
+    - {id: start_button, name: start button, bus: board_gpio, description: The BOOT button of the board.}
+    - {id: usb_bridge, name: USB-UART bridge, bus: console_uart, description: CH340C to the computer.}
+    - {id: flash_memory, name: flash, bus: flash_spi, description: Holds the settings and the last test record.}
+interfaces:
+  - id: test_console
+    name: Test console
+    change: evolving
+    owner: rmx-mower-autopilot
+    other_side: [tools/mower_test.py]
+    between: [computer]
+    description: "Text lines over USB: commands in, live values, results and the record as CSV out."

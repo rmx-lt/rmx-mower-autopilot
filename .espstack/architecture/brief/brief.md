@@ -1,0 +1,67 @@
+# Brief
+
+## Purpose
+
+The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. No phone and no server are involved. Later epics add the server link, the state machine, positioning and direct Wi-Fi control.
+
+## Scenarios
+
+### SC-01 Self-test on the bench
+
+1. The person lifts the wheels off the ground and connects USB.
+2. The person types `run selftest`.
+3. The firmware checks the parts on the I2C bus and the battery voltage, and then moves each motor for a short time in both directions.
+4. The firmware prints pass or fail for each item.
+
+### SC-02 Full-power sequence over USB
+
+1. The person types `run <sequence>`.
+2. The firmware runs the steps, prints the live values, and records duty cycle, speed and battery voltage.
+3. The firmware prints the result of each step and saves the record.
+4. The person types `log` and saves the record on the computer.
+
+### SC-03 Driving on the ground without USB
+
+1. The person selects the sequence for the button over USB and disconnects USB.
+2. The person puts the mower on the ground and presses the button.
+3. The firmware waits 5 seconds and runs the sequence.
+4. The person connects USB again and reads the saved record.
+
+### SC-04 Stop
+
+1. A sequence runs.
+2. The person types `stop`, or presses the button.
+3. The motors stop at once.
+
+### SC-05 A shaft is blocked
+
+1. A motor gets power, but its shaft does not turn.
+2. The firmware stops all motors and reports which shaft is blocked.
+
+### SC-06 The I2C bus or the firmware fails
+
+1. The firmware cannot reach the encoders or the PWM board, or it stops to run.
+2. The motor outputs go off.
+3. When the bus answers again, the firmware is ready for a new command. No motor starts by itself.
+
+### SC-07 Tuning
+
+1. The person types `set <name> <value>`, for example the wheel diameter or a gain.
+2. The firmware uses the value at once and keeps it across a restart.
+
+## Out of scope
+
+- Server link, MQTT, modem and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
+- State machine, telemetry and live driving from the server: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
+- Paths, positioning and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
+- Direct Wi-Fi control: the next epic, https://github.com/rmx-lt/rmx-mower-autopilot/issues/27.
+- Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.
+
+## Glossary
+
+| Term | Meaning |
+|---|---|
+| Duty | The share of the battery voltage that a motor gets, from -100 % to 100 %. Negative is backward |
+| Encoder turn | One turn of a motor shaft, where the encoder sits. A wheel turns slower, through its gearbox |
+| Sequence | A fixed list of steps. Each step sets the motors for a given time |
+| At rest | All motors are off, and the battery voltage had time to settle |

@@ -1,0 +1,65 @@
+#include <math.h>
+#include <stddef.h>
+#include "test_sequence.h"
+
+#define STOPPED 1.0f     /* turns per second */
+#define MUST_TURN 1.0f   /* turns per second */
+#define SPEED_ERROR 0.1f /* part of the target */
+
+#define WHEELS(l, r, ms) {TEST_STEP_DUTY, l, r, 0, ms}
+#define BLADE(duty, ms) {TEST_STEP_DUTY, 0, 0, duty, ms}
+#define ALL(l, r, blade, ms) {TEST_STEP_DUTY, l, r, blade, ms}
+#define GO(forward, turn, ms) {TEST_STEP_SPEED, forward, turn, 0, ms}
+#define OFF WHEELS(0, 0, 2000)
+
+static const test_step_t s_selftest[] = {
+    WHEELS(20, 0, 1000), OFF, WHEELS(-20, 0, 1000), OFF, WHEELS(0, 20, 1000), OFF, WHEELS(0, -20, 1000), OFF,
+    BLADE(20, 1000), OFF, BLADE(-20, 1000), OFF};
+static const test_step_t s_steps[] = {
+    WHEELS(15, 15, 2000), WHEELS(25, 25, 2000), WHEELS(50, 50, 2000), WHEELS(75, 75, 2000), WHEELS(100, 100, 3000), OFF,
+    WHEELS(-15, -15, 2000), WHEELS(-25, -25, 2000), WHEELS(-50, -50, 2000), WHEELS(-75, -75, 2000), WHEELS(-100, -100, 3000), OFF};
+static const test_step_t s_accel[] = {
+    WHEELS(100, 100, 2000), OFF, WHEELS(100, 100, 2000), OFF, WHEELS(-100, -100, 2000), OFF, WHEELS(-100, -100, 2000), OFF};
+static const test_step_t s_reverse[] = {
+    WHEELS(100, 100, 2000), WHEELS(-100, -100, 2000), WHEELS(100, 100, 2000), WHEELS(-100, -100, 2000), OFF};
+static const test_step_t s_spin[] = {WHEELS(-100, 100, 3000), OFF, WHEELS(100, -100, 3000), OFF};
+static const test_step_t s_long[] = {WHEELS(100, 100, 0), OFF};
+static const test_step_t s_blade[] = {
+    BLADE(25, 2000), BLADE(50, 2000), BLADE(75, 2000), BLADE(100, 4000), BLADE(0, 4000),
+    BLADE(-25, 2000), BLADE(-50, 2000), BLADE(-75, 2000), BLADE(-100, 4000), BLADE(0, 4000)};
+static const test_step_t s_all[] = {
+    BLADE(100, 3000), ALL(50, 50, 100, 3000), ALL(100, 100, 100, 10000), ALL(-100, -100, 100, 5000),
+    ALL(-100, 100, 100, 3000), BLADE(0, 4000)};
+static const test_step_t s_speed[] = {
+    GO(10, 0, 3000), GO(20, 0, 3000), GO(40, 0, 3000), GO(60, 0, 3000), GO(80, 0, 3000), OFF,
+    GO(-20, 0, 3000), GO(-60, 0, 3000), OFF, GO(0, 30, 3000), GO(0, -30, 3000), OFF};
+static const test_step_t s_ground[] = {
+    GO(30, 0, 4000), OFF, GO(-30, 0, 4000), OFF, GO(0, 20, 3000), OFF, GO(0, -20, 3000), OFF};
+static const test_step_t s_ground_full[] = {WHEELS(100, 100, 4000), OFF, WHEELS(-100, -100, 4000), OFF};
+
+#define SEQUENCE(name, about) {#name, about, s_##name, sizeof s_##name / sizeof *s_##name}
+static const test_sequence_t s_sequences[] = {
+    SEQUENCE(ground, "ground: 4 s forward, 4 s back, two slow turns, speed control"),
+    SEQUENCE(ground_full, "ground: 4 s forward and 4 s back at full power"),
+    SEQUENCE(selftest, "each motor for 1 s in both directions, 20 % duty"),
+    SEQUENCE(steps, "wheels: duty steps up to 100 %, both directions"),
+    SEQUENCE(accel, "wheels: from 0 to 100 % and stop, both directions"),
+    SEQUENCE(reverse, "wheels: 100 % forward to 100 % backward"),
+    SEQUENCE(spin, "wheels: turn on the spot at 100 %, both directions"),
+    SEQUENCE(long, "wheels: 100 % for the time in the setting long_run"),
+    SEQUENCE(blade, "blade: duty steps up to 100 %, both directions"),
+    SEQUENCE(all, "wheels and blade at 100 % together"),
+    SEQUENCE(speed, "wheels: speed control from 10 to 80 % of the top speed"),
+};
+
+const test_sequence_t *test_sequence_get(unsigned index)
+{
+    return index < sizeof s_sequences / sizeof *s_sequences ? &s_sequences[index] : NULL;
+}
+
+bool test_sequence_judge(float duty, float target, float mean, float end)
+{
+    if (target != 0) return fabsf(mean - target) <= fmaxf(STOPPED, SPEED_ERROR * fabsf(target));
+    if (duty == 0) return fabsf(end) < STOPPED;
+    return (duty > 0 ? mean : -mean) >= MUST_TURN;
+}

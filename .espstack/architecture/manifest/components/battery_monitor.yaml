@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: battery_monitor
+subsystem: power
+feature: battery
+layer: product_functions
+description: Battery voltage, level and low states. It keeps the last level at rest in the settings.
+idf_requires: [esp_timer]
+uses: [battery_sensor_driver.h, battery_level.h, storage_settings.h, storage_edit.h]

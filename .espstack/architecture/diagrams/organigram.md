@@ -1,0 +1,80 @@
+# Organigram
+
+Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
+
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motor_bus, motion_control.
+
+```mermaid
+flowchart TD
+  n_main["main"]
+  subgraph n_tests["tests"]
+    n_test_command["test command"]
+    n_test_runner["test runner"]
+    n_test_sequence["test sequence"]
+  end
+  subgraph n_drive["drive"]
+    n_motion_control["motion control"]
+    n_motor_guard["motor guard"]
+    n_shaft_motion["shaft motion"]
+    n_wheel_control["wheel control"]
+  end
+  subgraph n_power["power"]
+    n_battery_level["battery level"]
+    n_battery_monitor["battery monitor"]
+  end
+  n_console_driver["console driver"]
+  n_button_driver["button driver"]
+  n_motor_output_driver["motor output driver"]
+  n_encoder_driver["encoder driver"]
+  n_battery_sensor_driver["battery sensor driver"]
+  n_motor_bus["motor bus"]
+  n_flash_store["flash store"]
+  n_battery_adc["ADC1"]
+  n_board_gpio["GPIO"]
+  n_console_uart["UART0"]
+  n_flash_spi["SPI0/1"]
+  n_motor_i2c["I2C0"]
+  n_battery_monitor --> n_battery_sensor_driver
+  n_battery_monitor --> n_battery_level
+  n_battery_monitor --> n_flash_store
+  n_encoder_driver --> n_motor_bus
+  n_main --> n_motion_control
+  n_main --> n_test_runner
+  n_motion_control --> n_motor_bus
+  n_motion_control --> n_motor_output_driver
+  n_motion_control --> n_encoder_driver
+  n_motion_control --> n_shaft_motion
+  n_motion_control --> n_wheel_control
+  n_motion_control --> n_motor_guard
+  n_motion_control --> n_flash_store
+  n_motor_bus --> n_flash_store
+  n_motor_output_driver --> n_motor_bus
+  n_test_runner --> n_test_command
+  n_test_runner --> n_test_sequence
+  n_test_runner --> n_motion_control
+  n_test_runner --> n_battery_monitor
+  n_test_runner --> n_console_driver
+  n_test_runner --> n_button_driver
+  n_test_runner --> n_flash_store
+  n_battery_sensor_driver --> n_battery_adc
+  n_button_driver --> n_board_gpio
+  n_console_driver --> n_console_uart
+  n_flash_store --> n_flash_spi
+  n_motor_bus --> n_motor_i2c
+  n_motor_output_driver --> n_board_gpio
+  classDef main stroke-width:3px
+  class n_main main
+  classDef driver stroke:#3fb950,stroke-width:2px
+  class n_console_driver,n_button_driver,n_motor_output_driver,n_encoder_driver,n_battery_sensor_driver,n_motor_bus,n_flash_store driver
+  classDef bus stroke:#58a6ff,stroke-width:2px
+  class n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_motor_i2c bus
+  classDef shared stroke:#d98e04,stroke-width:2px
+  class n_flash_store,n_motor_bus,n_motion_control shared
+  classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
+  class n_tests,n_drive,n_power owner
+```
+
+| Task | Component | Purpose |
+|---|---|---|
+| `motion` | motion_control | Reads the encoders, controls the motors and stops them on a fault. The only task that uses the motor bus. It is on the task watchdog. |
+| `test` | test_runner | Reads commands and the button, runs the sequences, updates the battery level, and writes the settings and the record. |

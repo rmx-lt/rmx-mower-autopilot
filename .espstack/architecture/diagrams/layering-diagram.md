@@ -1,0 +1,80 @@
+# Layering diagram
+
+Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
+
+Layers from the top; each box joined to what it uses below.
+
+```mermaid
+flowchart TD
+  subgraph n_product_functions["product functions"]
+    n_battery_monitor["battery monitor"]
+    n_motion_control["motion control"]
+    n_test_runner["test runner"]
+  end
+  subgraph n_algorithms["algorithms"]
+    n_battery_level["battery level"]
+    n_motor_guard["motor guard"]
+    n_shaft_motion["shaft motion"]
+    n_test_command["test command"]
+    n_test_sequence["test sequence"]
+    n_wheel_control["wheel control"]
+  end
+  subgraph n_drivers["drivers"]
+    n_battery_sensor_driver["battery sensor driver"]
+    n_button_driver["button driver"]
+    n_console_driver["console driver"]
+    n_encoder_driver["encoder driver"]
+    n_flash_store["flash store"]
+    n_motor_bus["motor bus"]
+    n_motor_output_driver["motor output driver"]
+  end
+  subgraph n_communication["communication"]
+    n_battery_adc["ADC1"]
+    n_board_gpio["GPIO"]
+    n_console_uart["UART0"]
+    n_flash_spi["SPI0/1"]
+    n_motor_i2c["I2C0"]
+  end
+  n_product_functions ~~~ n_algorithms
+  n_algorithms ~~~ n_drivers
+  n_drivers ~~~ n_communication
+  n_battery_monitor --- n_battery_sensor_driver
+  n_battery_monitor --- n_battery_level
+  n_battery_monitor --- n_flash_store
+  n_encoder_driver --- n_motor_bus
+  n_motion_control --- n_motor_bus
+  n_motion_control --- n_motor_output_driver
+  n_motion_control --- n_encoder_driver
+  n_motion_control --- n_shaft_motion
+  n_motion_control --- n_wheel_control
+  n_motion_control --- n_motor_guard
+  n_motion_control --- n_flash_store
+  n_motor_bus --- n_flash_store
+  n_motor_output_driver --- n_motor_bus
+  n_test_runner --- n_test_command
+  n_test_runner --- n_test_sequence
+  n_test_runner --- n_motion_control
+  n_test_runner --- n_battery_monitor
+  n_test_runner --- n_console_driver
+  n_test_runner --- n_button_driver
+  n_test_runner --- n_flash_store
+  n_battery_sensor_driver --- n_battery_adc
+  n_button_driver --- n_board_gpio
+  n_console_driver --- n_console_uart
+  n_flash_store --- n_flash_spi
+  n_motor_bus --- n_motor_i2c
+  n_motor_output_driver --- n_board_gpio
+  classDef layer fill:none,stroke:#888,stroke-dasharray:3 3
+  class n_product_functions,n_algorithms,n_drivers,n_communication layer
+  classDef bus stroke:#58a6ff,stroke-width:2px
+  class n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_motor_i2c bus
+  classDef large stroke-width:4px
+  class n_flash_store,n_motor_bus large
+```
+
+| Layer | Holds |
+|---|---|
+| `product_functions` | What the mower does: motion, battery and the tests. |
+| `algorithms` | Pure logic without ESP-IDF, with host tests. |
+| `drivers` | One driver per device, and the owner of the motor I2C bus. |
+| `communication` | The buses and pins that go off the processor. |

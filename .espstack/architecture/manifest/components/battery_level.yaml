@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: battery_level
+subsystem: power
+feature: battery
+layer: algorithms
+description: The level in percent from the voltage at rest of a 12 V lead-acid battery.
+interfaces: [{header: battery_level.h}]

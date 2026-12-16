@@ -3,6 +3,7 @@
 #include <string.h>
 #include "battery.h"
 #include "check.h"
+#include "direct_link.h"
 #include "drive_test.h"
 #include "motion.h"
 #include "motion_start.h"
@@ -10,6 +11,8 @@
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
+#include "storage_password.h"
+#include "storage_password_edit.h"
 #include "storage_settings.h"
 #include "test_sequence.h"
 
@@ -54,6 +57,25 @@ int main(void)
     /* A second init changes nothing. */
     CHECK(motion_start_init(1, 1) == ESP_OK && motion_init() == ESP_OK && drive_test_init(1, 1) == ESP_OK && battery_init() == ESP_OK);
     CHECK(storage_settings_init() == ESP_OK && storage_edit_init() == ESP_OK && storage_list_init() == ESP_OK && storage_log_init() == ESP_OK);
+
+    CHECK(storage_password_init() == ESP_OK && storage_password_edit_init() == ESP_OK);
+
+    /* The network opens only with a stored password, and the password is never shown. */
+    SAID("no Wi-Fi network");
+    CHECK(direct_link_init() == ESP_ERR_NOT_FOUND && !sim_wifi_name[0]);
+    type("wifi short", 1);
+    SAID("12 to 63 characters");
+    type("wifi two words-are-wrong", 1);
+    SAID("not understood");
+    CHECK(!said("words"));
+    type("wifi a-test-password", 1);
+    SAID("saved");
+    sim_wifi_broken = true;
+    CHECK(direct_link_init() != ESP_OK && !sim_wifi_name[0]);
+    sim_wifi_broken = false;
+    CHECK(direct_link_init() == ESP_OK && direct_link_init() == ESP_OK);
+    CHECK(strcmp(sim_wifi_name, "mower") == 0 && strcmp(sim_wifi_password, "a-test-password") == 0);
+    CHECK(!said("a-test-password"));
 
     type("log", 1);
     SAID("no record");

@@ -58,11 +58,20 @@ flowchart LR
       h_test_sequence["test_sequence.h"]
     end
   end
+  subgraph e_direct_link["direct link (feature)"]
+    h_direct_link["direct_link.h"]
+    subgraph n_access_point_driver["access point driver"]
+      h_access_point_driver["access_point_driver.h"]
+    end
+    n_link_server["link server"]
+  end
   subgraph e_storage["storage (core)"]
     h_storage_settings["storage_settings.h"]
     h_storage_edit["storage_edit.h"]
     h_storage_list["storage_list.h"]
     h_storage_log["storage_log.h"]
+    h_storage_password["storage_password.h"]
+    h_storage_password_edit["storage_password_edit.h"]
     n_flash_store["flash store"]
   end
   n_main["main"]
@@ -71,8 +80,11 @@ flowchart LR
   n_battery_monitor --> h_storage_settings
   n_battery_monitor --> h_storage_edit
   n_encoder_driver --> h_motor_bus
+  n_link_server --> h_access_point_driver
+  n_link_server --> h_storage_password
   n_main --> h_motion_start
   n_main --> h_drive_test
+  n_main --> h_direct_link
   n_motion_control --> h_motor_bus_close
   n_motion_control --> h_motor_output_driver
   n_motion_control --> h_motor_output_driver_close
@@ -94,18 +106,22 @@ flowchart LR
   n_test_runner --> h_storage_edit
   n_test_runner --> h_storage_list
   n_test_runner --> h_storage_log
+  n_test_runner --> h_storage_password_edit
   n_motion_control ==>|implements| h_motion_start
   n_motion_control ==>|implements| h_motion
   n_battery_monitor ==>|implements| h_battery
   n_test_runner ==>|implements| h_drive_test
+  n_link_server ==>|implements| h_direct_link
   n_flash_store ==>|implements| h_storage_settings
   n_flash_store ==>|implements| h_storage_edit
   n_flash_store ==>|implements| h_storage_list
   n_flash_store ==>|implements| h_storage_log
+  n_flash_store ==>|implements| h_storage_password
+  n_flash_store ==>|implements| h_storage_password_edit
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_storage entry
+  class e_motion,e_battery,e_drive_test,e_direct_link,e_storage entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_battery,h_drive_test,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log api
+  class h_motion_start,h_motion,h_battery,h_drive_test,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit api
   classDef main stroke-width:3px
   class n_main main
 ```

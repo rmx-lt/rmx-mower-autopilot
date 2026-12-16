@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: link_server
+subsystem: link
+feature: direct_link
+layer: product_functions
+description: Opens the network with the stored password.
+idf_requires: [log]
+uses: [access_point_driver.h, storage_password.h]

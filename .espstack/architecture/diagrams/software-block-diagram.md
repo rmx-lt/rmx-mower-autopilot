@@ -25,14 +25,18 @@ flowchart TD
   subgraph n_usb_bridge["USB-UART bridge"]
     a_usb_bridge_console_uart["console text"]
   end
+  subgraph n_wifi_chip["Wi-Fi chip"]
+    a_wifi_chip_wifi_sdio["access point"]
+  end
   subgraph n_flash_memory["flash"]
-    a_flash_memory_flash_spi["stored data<hr/>settings<br/>test record"]
+    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>test record"]
   end
   subgraph cpu_box["ESP32-P4"]
     n_motor_i2c["I2C0"]
     n_board_gpio["GPIO"]
     n_battery_adc["ADC1"]
     n_console_uart["UART0"]
+    n_wifi_sdio["SDMMC slot 1"]
     n_flash_spi["SPI0/1"]
     subgraph n_tests["tests"]
       n_test_command["test command"]
@@ -61,7 +65,9 @@ flowchart TD
     n_encoder["encoder"]
     n_battery_voltage["battery voltage"]
     n_motor_link["motor link"]
-    n_flash_storage["flash storage<hr/>settings<br/>test record"]
+    n_flash_storage["flash storage<hr/>settings<br/>Wi-Fi password<br/>test record"]
+    n_link["link"]
+    n_wifi["wifi"]
   end
   a_i2c_hub_motor_i2c --- n_motor_i2c
   a_pwm_board_motor_i2c --- n_motor_i2c
@@ -70,7 +76,9 @@ flowchart TD
   a_battery_sensor_battery_adc --- n_battery_adc
   a_start_button_board_gpio --- n_board_gpio
   a_usb_bridge_console_uart --- n_console_uart
+  a_wifi_chip_wifi_sdio --- n_wifi_sdio
   a_flash_memory_flash_spi --- n_flash_spi
+  n_wifi_sdio --- n_wifi
   n_battery_adc --- n_battery_voltage
   n_board_gpio --- n_button
   n_console_uart --- n_console
@@ -80,6 +88,8 @@ flowchart TD
   n_battery_voltage --- n_power
   n_flash_storage --- n_power
   n_encoder --- n_motor_link
+  n_link --- n_wifi
+  n_flash_storage --- n_link
   n_drive --- n_motor_link
   n_drive --- n_motor_output
   n_drive --- n_encoder
@@ -92,13 +102,13 @@ flowchart TD
   n_button --- n_tests
   n_flash_storage --- n_tests
   classDef bus stroke:#58a6ff,stroke-width:2px
-  class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_flash_spi bus
+  class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_flash_spi bus
   classDef driver stroke:#3fb950,stroke-width:2px
-  class n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage driver
+  class n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power owner
+  class n_tests,n_drive,n_power,n_link owner
   classDef device fill:none,stroke:#888
-  class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_flash_memory,a_flash_memory_flash_spi device
+  class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_flash_memory,a_flash_memory_flash_spi device
   classDef pad fill:none,stroke:none
   class p_n_test_command pad
 ```

@@ -12,3 +12,5 @@ subsystems:
   - {id: battery_voltage, class: driver, description: The battery voltage divider.}
   - {id: motor_link, class: driver, description: The I2C bus with the hub.}
   - {id: flash_storage, class: driver, description: Settings and the last test record.}
+  - {id: link, class: owner, description: The link for a phone or a laptop over the mower's own Wi-Fi.}
+  - {id: wifi, class: driver, description: The access point on the Wi-Fi chip.}

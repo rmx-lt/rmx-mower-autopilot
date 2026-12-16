@@ -7,9 +7,13 @@
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
+#include "storage_password.h"
+#include "storage_password_edit.h"
 #include "storage_settings.h"
 
 #define SECTOR 4096
+#define PASSWORD_KEY "wifi_password"
+#define PASSWORD_MIN 12
 
 /* Names are NVS keys: at most 15 characters. */
 static const struct {
@@ -103,3 +107,25 @@ esp_err_t storage_log_save(const void *head, size_t head_size, const void *body,
 }
 
 esp_err_t storage_log_load(size_t offset, void *out, size_t size) { return esp_partition_read(s_log, offset, out, size); }
+
+esp_err_t storage_password_init(void) { return storage_settings_init(); }
+
+esp_err_t storage_password_get(char out[STORAGE_PASSWORD_SIZE])
+{
+    size_t size = STORAGE_PASSWORD_SIZE;
+    const esp_err_t err = nvs_get_str(s_nvs, PASSWORD_KEY, out, &size);
+    return err == ESP_ERR_NVS_NOT_FOUND ? ESP_ERR_NOT_FOUND : err;
+}
+
+esp_err_t storage_password_edit_init(void) { return storage_settings_init(); }
+
+esp_err_t storage_password_edit_set(const char *password)
+{
+    const size_t length = strlen(password);
+    if (length < PASSWORD_MIN || length >= STORAGE_PASSWORD_SIZE) return ESP_ERR_INVALID_ARG;
+    for (size_t i = 0; i < length; i++) {
+        if (password[i] < ' ' || password[i] > '~') return ESP_ERR_INVALID_ARG;
+    }
+    const esp_err_t err = nvs_set_str(s_nvs, PASSWORD_KEY, password);
+    return err == ESP_OK ? nvs_commit(s_nvs) : err;
+}

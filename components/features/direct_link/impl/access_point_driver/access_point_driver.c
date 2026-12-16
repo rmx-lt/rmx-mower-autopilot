@@ -1,0 +1,60 @@
+#include <inttypes.h>
+#include <string.h>
+#include "access_point_driver.h"
+#include "esp_event.h"
+#include "esp_hosted.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
+
+#define CHANNEL 6
+
+static const char *TAG = "wifi";
+static bool s_open;
+
+static void log_client(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (id == WIFI_EVENT_AP_STACONNECTED) ESP_LOGI(TAG, "a client joined");
+    if (id == WIFI_EVENT_AP_STADISCONNECTED) ESP_LOGI(TAG, "a client left");
+}
+
+static void log_chip_version(void)
+{
+    esp_hosted_coprocessor_fwver_t chip;
+    if (esp_hosted_get_coprocessor_fwversion(&chip) != ESP_OK) {
+        ESP_LOGW(TAG, "the Wi-Fi chip does not tell its firmware version");
+        return;
+    }
+    ESP_LOGI(TAG, "firmware of the Wi-Fi chip %" PRIu32 ".%" PRIu32 ".%" PRIu32 ", this side %d.%d.%d", chip.major1, chip.minor1, chip.patch1,
+             ESP_HOSTED_VERSION_MAJOR_1, ESP_HOSTED_VERSION_MINOR_1, ESP_HOSTED_VERSION_PATCH_1);
+}
+
+esp_err_t access_point_driver_open(const char *name, const char *password)
+{
+    if (s_open) return ESP_OK;
+    esp_err_t err = esp_netif_init();
+    if (err == ESP_OK) err = esp_event_loop_create_default();
+    if (err != ESP_OK) return err;
+    if (!esp_netif_create_default_wifi_ap()) return ESP_ERR_NO_MEM;
+
+    const wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    err = esp_wifi_init(&init);
+    if (err != ESP_OK) return err;
+    log_chip_version();
+
+    wifi_config_t config = {.ap = {.channel = CHANNEL,
+                                   .max_connection = 4,
+                                   .authmode = WIFI_AUTH_WPA2_WPA3_PSK,
+                                   .sae_pwe_h2e = WPA3_SAE_PWE_BOTH,
+                                   .pmf_cfg = {.capable = true}}};
+    strlcpy((char *)config.ap.ssid, name, sizeof config.ap.ssid);
+    strlcpy((char *)config.ap.password, password, sizeof config.ap.password);
+    err = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, log_client, NULL);
+    if (err == ESP_OK) err = esp_wifi_set_storage(WIFI_STORAGE_RAM); /* the password has one home, in our own storage */
+    if (err == ESP_OK) err = esp_wifi_set_mode(WIFI_MODE_AP);
+    if (err == ESP_OK) err = esp_wifi_set_config(WIFI_IF_AP, &config);
+    if (err == ESP_OK) err = esp_wifi_start();
+    if (err == ESP_OK) ESP_LOGI(TAG, "network %s is open", name);
+    s_open = err == ESP_OK;
+    return err;
+}

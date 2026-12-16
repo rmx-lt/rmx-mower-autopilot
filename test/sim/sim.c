@@ -10,7 +10,10 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_partition.h"
+#include "esp_hosted.h"
+#include "esp_netif.h"
 #include "esp_timer.h"
+#include "esp_wifi.h"
 #include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -295,7 +298,7 @@ esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv) { *mv =
 
 /* ---- flash */
 
-static struct { char key[16]; uint32_t value; } s_nvs[32];
+static struct { char key[16]; uint32_t value; char text[64]; } s_nvs[40];
 static uint8_t s_log[1 << 20];
 static const esp_partition_t s_partition = {sizeof s_log};
 
@@ -328,6 +331,22 @@ esp_err_t nvs_set_u32(nvs_handle_t nvs, const char *key, uint32_t value)
     s_nvs[i].value = value;
     return ESP_OK;
 }
+esp_err_t nvs_get_str(nvs_handle_t nvs, const char *key, char *out, size_t *size)
+{
+    const int i = slot(key);
+    if (!s_nvs[i].key[0]) return ESP_ERR_NVS_NOT_FOUND;
+    if (strlen(s_nvs[i].text) >= *size) return ESP_ERR_INVALID_SIZE;
+    strcpy(out, s_nvs[i].text);
+    return ESP_OK;
+}
+esp_err_t nvs_set_str(nvs_handle_t nvs, const char *key, const char *value)
+{
+    const int i = slot(key);
+    if (strlen(key) > 15 || strlen(value) >= sizeof s_nvs[i].text) return ESP_ERR_INVALID_ARG;
+    strcpy(s_nvs[i].key, key);
+    strcpy(s_nvs[i].text, value);
+    return ESP_OK;
+}
 const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return &s_partition; }
 esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t offset, size_t size)
 {
@@ -345,5 +364,32 @@ esp_err_t esp_partition_write(const esp_partition_t *p, size_t offset, const voi
 esp_err_t esp_partition_read(const esp_partition_t *p, size_t offset, void *data, size_t size)
 {
     memcpy(data, s_log + offset, size);
+    return ESP_OK;
+}
+
+/* ---- Wi-Fi */
+
+char sim_wifi_name[33], sim_wifi_password[65];
+bool sim_wifi_broken;
+static wifi_config_t s_wifi;
+
+esp_err_t esp_netif_init(void) { return ESP_OK; }
+void *esp_netif_create_default_wifi_ap(void) { return &s_wifi; }
+esp_err_t esp_event_loop_create_default(void) { return ESP_OK; }
+esp_err_t esp_event_handler_register(esp_event_base_t base, int32_t id, void (*run)(void *, esp_event_base_t, int32_t, void *), void *arg) { return ESP_OK; }
+int esp_hosted_get_coprocessor_fwversion(esp_hosted_coprocessor_fwver_t *out)
+{
+    *out = (esp_hosted_coprocessor_fwver_t){2, 13, 1};
+    return ESP_OK;
+}
+esp_err_t esp_wifi_init(const wifi_init_config_t *config) { return sim_wifi_broken ? ESP_FAIL : ESP_OK; }
+esp_err_t esp_wifi_set_storage(int storage) { return ESP_OK; }
+esp_err_t esp_wifi_set_mode(int mode) { return ESP_OK; }
+esp_err_t esp_wifi_set_config(int interface, wifi_config_t *config) { s_wifi = *config; return ESP_OK; }
+esp_err_t esp_wifi_start(void)
+{
+    if (s_wifi.ap.authmode == WIFI_AUTH_OPEN) return ESP_FAIL;
+    snprintf(sim_wifi_name, sizeof sim_wifi_name, "%s", (char *)s_wifi.ap.ssid);
+    snprintf(sim_wifi_password, sizeof sim_wifi_password, "%s", (char *)s_wifi.ap.password);
     return ESP_OK;
 }

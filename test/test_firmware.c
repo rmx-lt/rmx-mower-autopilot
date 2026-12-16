@@ -46,7 +46,7 @@ static void command(const char *cmd)
     sim_clear();
     snprintf(text, sizeof text, "{\"type\":\"cmd\",\"data\":{\"id\":\"c%d\",\"cmd\":\"%s}}", ++s_command, cmd);
     sim_link_send(text);
-    sim_run(0.005);
+    sim_run(0.03);
 }
 
 /* Setpoints ten times per second, as the phone sends them. */
@@ -99,10 +99,12 @@ static void link_tests(void)
 
     sim_clear();
     sim_link_send("{\"type\":\"cmd\",\"data\":{\"cmd\":\"stop\"}}");
-    sim_run(0.005);
+    sim_run(0.03);
     HEARD("\"id\":\"\"");
     HEARD("bad_request");
     command("dance\"");
+    HEARD("unknown_cmd");
+    command("dance\",\"note\":\"\\\"{{{{{{{{{{{{{{{{{{{{{{\""); /* deep only inside a text */
     HEARD("unknown_cmd");
     command("blade\"");
     HEARD("bad_request");
@@ -128,6 +130,9 @@ static void link_tests(void)
     CHECK(sim_shaft[0].speed < -5 && sim_shaft[1].speed > 5);
     steer(-9, 0, 3);
     CHECK_NEAR(sim_shaft[0].speed, -0.8 * per_m, 1.5);
+    steer(0, 50, 3);
+    CHECK_NEAR(sim_shaft[0].speed, -0.8 * per_m, 1.5);
+    CHECK_NEAR(sim_shaft[1].speed, 0.8 * per_m, 1.5);
 
     /* The limit changes at once, and goes to the flash only after the motors stopped. */
     command("speed_limit\",\"limits\":{\"manual\":0.2,\"edge\":null}");
@@ -194,8 +199,17 @@ static void link_tests(void)
     sim_client_alive = true;
     sim_clear();
     CHECK(sim_link_open(NULL));
-    sim_run(0.01);
+    sim_run(0.03);
     HEARD("\"mode\":\"idle\"");
+
+    /* A send that blocks closes the link too, also while the requests for the server wait. */
+    command("manual_start\"");
+    steer(0.2, 0, 1);
+    sim_send_blocks = true;
+    sim_run(3);
+    CHECK(!sim_link_is_open() && all_off());
+    sim_send_blocks = false;
+    CHECK(sim_link_open(NULL));
 
     /* A new client closes the older one, and the mower stops. */
     command("manual_start\"");
@@ -255,6 +269,47 @@ static void link_tests(void)
     command("speed_limit\",\"limits\":{\"manual\":null}");
     sim_run(0.1);
     CHECK(storage_settings_get(SETTING_LIMIT_MANUAL) == 0.8f);
+
+    /* The log keeps the test task busy, so nobody drives meanwhile. */
+    command("manual_start\"");
+    type("log", 0.1);
+    SAID("driven over the link");
+
+    /* The button stops the mower while the link drives. */
+    steer(0.2, 0, 1);
+    sim_button = true;
+    steer(0.2, 0, 0.2);
+    CHECK(all_off());
+    sim_button = false;
+    sim_run(0.1);
+    CHECK(!control_local_remote());
+
+    /* A stop over the link ends the countdown of the button. */
+    type("button spin", 1);
+    sim_button = true;
+    sim_run(1.5);
+    sim_button = false;
+    sim_run(2);
+    command("manual_start\"");
+    HEARD("A test over USB runs");
+    command("stop\"");
+    SAID("stopped over the link");
+    command("manual_start\"");
+    HEARD("\"ok\":true");
+    command("stop\"");
+    sim_run(6);
+    CHECK(all_off());
+    storage_edit_set(SETTING_BUTTON_SEQUENCE, storage_list_item(SETTING_BUTTON_SEQUENCE).initial);
+
+    /* A limit waits until the motors have no power, whenever the stop comes. */
+    for (int i = 0; i < 40; i++) {
+        command("manual_start\"");
+        steer(0.3, 0, 0.5);
+        command(i % 2 ? "speed_limit\",\"limits\":{\"edge\":0.2}" : "speed_limit\",\"limits\":{\"edge\":null}");
+        sim_run(i * 0.001);
+        command("stop\"");
+    }
+    CHECK(sim_saves_while_moving == 0);
 
     /* A message that is too long closes the link. */
     static char large[5000];

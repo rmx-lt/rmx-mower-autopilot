@@ -436,15 +436,17 @@ int xSemaphoreGive(SemaphoreHandle_t m) { sim_mutex_errors += !m->taken; m->take
 /* ---- web server with one WebSocket address */
 
 #define SOCKETS 600
-bool sim_client_alive = true;
+#define WORKS 6 /* CONFIG_LWIP_UDP_RECVMBOX_SIZE */
+bool sim_client_alive = true, sim_send_blocks;
 static httpd_config_t s_http;
 static httpd_uri_t s_uri;
 static bool s_open[SOCKETS];
 static int s_newest = 500; /* the socket of the client. The firmware really closes it, so it must not be one of this program */
 static const char *s_origin;
 static httpd_ws_frame_t s_incoming;
-static struct { void (*work)(void *); void *arg; int close; } s_work[8];
+static struct { void (*work)(void *); void *arg; int close; } s_work[WORKS];
 static int s_works;
+static bool s_sending;
 
 static void close_fd(int fd)
 {
@@ -463,27 +465,26 @@ static void deliver(httpd_ws_frame_t frame)
 
 static void server_turn(void)
 {
-    const int count = s_works;
-    for (int i = 0; i < count; i++) {
-        if (s_work[i].work) s_work[i].work(s_work[i].arg);
-        else close_fd(s_work[i].close);
+    for (int count = s_sending ? 0 : s_works; count > 0; count--) {
+        const typeof(s_work[0]) next = s_work[0];
+        memmove(s_work, s_work + 1, --s_works * sizeof *s_work);
+        if (next.work) next.work(next.arg);
+        else close_fd(next.close);
     }
-    memmove(s_work, s_work + count, (s_works - count) * sizeof *s_work);
-    s_works -= count;
 }
 
 esp_err_t httpd_start(httpd_handle_t *out, const httpd_config_t *config) { s_http = *config; *out = &s_http; return ESP_OK; }
 esp_err_t httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *uri) { s_uri = *uri; return ESP_OK; }
 esp_err_t httpd_queue_work(httpd_handle_t server, void (*work)(void *), void *arg)
 {
-    if (s_works == 6) return ESP_FAIL;
+    if (s_works == WORKS) return ESP_FAIL;
     s_work[s_works].work = work;
     s_work[s_works++].arg = arg;
     return ESP_OK;
 }
 esp_err_t httpd_sess_trigger_close(httpd_handle_t server, int fd)
 {
-    if (s_works == 8) return ESP_FAIL;
+    if (s_works == WORKS) return ESP_FAIL;
     s_work[s_works].work = NULL;
     s_work[s_works++].close = fd;
     return ESP_OK;
@@ -508,6 +509,12 @@ esp_err_t httpd_ws_recv_frame(httpd_req_t *request, httpd_ws_frame_t *frame, siz
 esp_err_t httpd_ws_send_frame_async(httpd_handle_t server, int fd, httpd_ws_frame_t *frame)
 {
     if (!s_open[fd]) return ESP_FAIL;
+    if (sim_send_blocks) {
+        s_sending = true;
+        sim_run(1);
+        s_sending = false;
+        return ESP_FAIL;
+    }
     if (frame->type == HTTPD_WS_TYPE_PING) {
         if (sim_client_alive) deliver((httpd_ws_frame_t){.final = true, .type = HTTPD_WS_TYPE_PONG});
         return ESP_OK;

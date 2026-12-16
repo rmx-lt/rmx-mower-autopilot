@@ -48,6 +48,7 @@ static SemaphoreHandle_t s_mutex; /* everything below */
 static mower_mode_t s_mode;
 static fault_t s_fault;
 static control_send_t s_send[CONTROL_SIDES];
+static control_wake_t s_wake[CONTROL_SIDES];
 static remembered_t s_remembered[REMEMBERED];
 static unsigned s_next_remembered;
 static float s_new_limit[CONTROL_MESSAGE_LIMITS]; /* not in flash yet, or negative */
@@ -136,7 +137,8 @@ static void drive(void)
 {
     const float max = limit(0), manual = limit(CONTROL_MESSAGE_LIMITS - 1);
     const float top = fminf(max > 0 ? max : INFINITY, manual > 0 ? manual : INFINITY);
-    motion_drive(fminf(fmaxf(s_mode.forward, -top), top), s_mode.turn, s_mode.blade ? 100 : 0);
+    const float top_turn = 2 * top / storage_settings_get(SETTING_TRACK_WIDTH); /* on the spot, the wheels then run at top */
+    motion_drive(fminf(fmaxf(s_mode.forward, -top), top), fminf(fmaxf(s_mode.turn, -top_turn), top_turn), s_mode.blade ? 100 : 0);
 }
 
 static void fail(fault_t fault)
@@ -248,6 +250,7 @@ static void receive_command(control_side_t side, const char *json)
 static void save_limits(void)
 {
     if (s_mode.mode == MOWER_MODE_MANUAL || s_mode.test != MOWER_MODE_NO_TEST) return;
+    for (int i = 0; i < MOTION_SHAFTS; i++) if (s_motion.duty[i] != 0) return;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
         if (s_new_limit[i] < 0) continue;
         if (storage_edit_set(SETTING_LIMIT_MAX + i, s_new_limit[i]) == ESP_OK) s_new_limit[i] = -1;
@@ -267,7 +270,10 @@ static void run(void *arg)
         save_limits();
         send_changes();
         if (tick % TICKS_PER_TELEMETRY == 0) send_telemetry();
+        control_wake_t wake_side[CONTROL_SIDES];
+        memcpy(wake_side, s_wake, sizeof wake_side);
         unlock();
+        for (int side = 0; side < CONTROL_SIDES; side++) if (wake_side[side]) wake_side[side]();
         if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS))) wake = xTaskGetTickCount();
     }
 }
@@ -291,10 +297,11 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
 
 esp_err_t control_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
-void control_open(control_side_t side, control_send_t send_message)
+void control_open(control_side_t side, control_send_t send_message, control_wake_t wake)
 {
     lock();
     s_send[side] = send_message;
+    s_wake[side] = wake;
     send_state(side);
     unlock();
 }
@@ -303,6 +310,7 @@ void control_close(control_side_t side)
 {
     lock();
     s_send[side] = NULL;
+    s_wake[side] = NULL;
     if (mower_mode_lose(&s_mode, side)) motion_stop();
     unlock();
 }

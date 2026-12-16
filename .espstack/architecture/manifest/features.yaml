@@ -2,13 +2,15 @@
 version: 1
 core:
   - id: storage
-    description: The settings and the last test record in flash. Its one component is the only writer of the flash.
+    description: The settings, the Wi-Fi password and the last test record in flash. Its one component is the only writer of the flash.
     requirements: [F-REQ-030]
     api:
       - {header: storage_settings.h, implemented_by: flash_store}
       - {header: storage_edit.h, implemented_by: flash_store}
       - {header: storage_list.h, implemented_by: flash_store}
       - {header: storage_log.h, implemented_by: flash_store}
+      - {header: storage_password.h, implemented_by: flash_store}
+      - {header: storage_password_edit.h, implemented_by: flash_store}
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.
@@ -26,3 +28,8 @@ features:
     requirements: [F-REQ-020, F-REQ-021, F-REQ-022, F-REQ-023, F-REQ-024]
     api:
       - {header: drive_test.h, implemented_by: test_runner}
+  - id: direct_link
+    description: The mower's own Wi-Fi network for a phone or a laptop.
+    requirements: [F-REQ-040, F-REQ-041]
+    api:
+      - {header: direct_link.h, implemented_by: link_server}

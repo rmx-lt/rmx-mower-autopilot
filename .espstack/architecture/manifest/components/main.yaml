@@ -3,5 +3,5 @@ version: 1
 id: main
 subsystem: app
 layer: product_functions
-description: Starts the motion task and the test task with their priorities and stacks.
-uses: [motion_start.h, drive_test.h]
+description: Starts the motion task and the test task with their priorities and stacks, and then the direct link.
+uses: [motion_start.h, drive_test.h, direct_link.h]

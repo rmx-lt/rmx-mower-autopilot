@@ -38,6 +38,13 @@ The owner let the agent fill in these requirements on 2026-12-16. A number witho
 |---|---|---|
 | F-REQ-030 | Tunable values | The mower's sizes, calibration, gains and limits can be changed over USB. They stay after a restart. |
 
+## Direct Wi-Fi link
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-040 | Wi-Fi network | The mower has its own Wi-Fi network with WPA2 or WPA3. A phone or a laptop joins it and gets an address. Without the Wi-Fi chip, the rest of the firmware works. |
+| F-REQ-041 | Wi-Fi password | Each mower has its own password of 12 to 63 characters. It is set over USB, stays after a restart and is never shown. Without a password there is no network. |
+
 ## Quality
 
 | ID | Title | Requirement |

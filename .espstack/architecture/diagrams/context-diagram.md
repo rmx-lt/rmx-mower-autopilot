@@ -8,16 +8,18 @@ The device and the world around it.
 flowchart TD
   n_system["rmx-mower-autopilot"]
   n_tester["tester"]
+  n_phone["phone"]
   n_computer["computer"]
   n_mower["mower"]
   n_tester -- "commands" --> n_computer
   n_computer <-- "↓ commands<hr/>↑ live values, test results" --> n_system
   n_tester -- "start button" --> n_system
+  n_system <-- "↓ state, wheel speeds, battery<hr/>↑ driving commands" --> n_phone
   n_system <-- "↓ motor power<hr/>↑ shaft angles,<br/>battery voltage" --> n_mower
   classDef subject stroke-width:3px
   class n_system subject
   classDef person fill:none,stroke:#888
   class n_tester person
   classDef device fill:none,stroke:#3fb950,stroke-width:2px
-  class n_computer,n_mower device
+  class n_phone,n_computer,n_mower device
 ```

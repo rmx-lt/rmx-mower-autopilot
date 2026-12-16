@@ -17,3 +17,4 @@ uses:
   - storage_edit.h
   - storage_list.h
   - storage_log.h
+  - storage_password_edit.h

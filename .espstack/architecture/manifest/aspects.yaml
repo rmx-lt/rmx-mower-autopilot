@@ -8,4 +8,5 @@ aspects:
   - {device: battery_sensor, bus: battery_adc, names: [battery voltage]}
   - {device: start_button, bus: board_gpio, names: [button state]}
   - {device: usb_bridge, bus: console_uart, names: [console text]}
-  - {device: flash_memory, bus: flash_spi, title: stored data, names: [settings, test record]}
+  - {device: wifi_chip, bus: wifi_sdio, names: [access point]}
+  - {device: flash_memory, bus: flash_spi, title: stored data, names: [settings, Wi-Fi password, test record]}

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. No phone and no server are involved. Later epics add the server link, the state machine, positioning and direct Wi-Fi control.
+The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. Later epics add the server link and positioning.
 
 ## Scenarios
 
@@ -49,12 +49,19 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 1. The person types `set <name> <value>`, for example the wheel diameter or a gain.
 2. The firmware uses the value at once and keeps it across a restart.
 
+### SC-08 Joining the mower's Wi-Fi
+
+1. The person types `wifi <password>` over USB once, and restarts the mower.
+2. The mower opens its Wi-Fi network.
+3. The person joins the network with the password and gets an address from the mower.
+4. If no password is stored, or the Wi-Fi chip does not answer, there is no network. Everything else works.
+
 ## Out of scope
 
 - Server link, MQTT, modem and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - State machine, telemetry and live driving from the server: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - Paths, positioning and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
-- Direct Wi-Fi control: the next epic, https://github.com/rmx-lt/rmx-mower-autopilot/issues/27.
+- The driving page for the phone: it gets its own issue after https://github.com/rmx-lt/rmx-mower-autopilot/issues/27.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.
 
 ## Glossary

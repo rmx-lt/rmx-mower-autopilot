@@ -8,6 +8,7 @@ Layers from the top; each box joined to what it uses below.
 flowchart TD
   subgraph n_product_functions["product functions"]
     n_battery_monitor["battery monitor"]
+    n_link_server["link server"]
     n_motion_control["motion control"]
     n_test_runner["test runner"]
   end
@@ -20,6 +21,7 @@ flowchart TD
     n_wheel_control["wheel control"]
   end
   subgraph n_drivers["drivers"]
+    n_access_point_driver["access point driver"]
     n_battery_sensor_driver["battery sensor driver"]
     n_button_driver["button driver"]
     n_console_driver["console driver"]
@@ -29,6 +31,7 @@ flowchart TD
     n_motor_output_driver["motor output driver"]
   end
   subgraph n_communication["communication"]
+    n_wifi_sdio["SDMMC slot 1"]
     n_battery_adc["ADC1"]
     n_board_gpio["GPIO"]
     n_console_uart["UART0"]
@@ -42,6 +45,8 @@ flowchart TD
   n_battery_monitor --- n_battery_level
   n_battery_monitor --- n_flash_store
   n_encoder_driver --- n_motor_bus
+  n_link_server --- n_access_point_driver
+  n_link_server --- n_flash_store
   n_motion_control --- n_motor_bus
   n_motion_control --- n_motor_output_driver
   n_motion_control --- n_encoder_driver
@@ -58,6 +63,7 @@ flowchart TD
   n_test_runner --- n_console_driver
   n_test_runner --- n_button_driver
   n_test_runner --- n_flash_store
+  n_access_point_driver --- n_wifi_sdio
   n_battery_sensor_driver --- n_battery_adc
   n_button_driver --- n_board_gpio
   n_console_driver --- n_console_uart
@@ -67,7 +73,7 @@ flowchart TD
   classDef layer fill:none,stroke:#888,stroke-dasharray:3 3
   class n_product_functions,n_algorithms,n_drivers,n_communication layer
   classDef bus stroke:#58a6ff,stroke-width:2px
-  class n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_motor_i2c bus
+  class n_wifi_sdio,n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_motor_i2c bus
   classDef large stroke-width:4px
   class n_flash_store,n_motor_bus large
 ```

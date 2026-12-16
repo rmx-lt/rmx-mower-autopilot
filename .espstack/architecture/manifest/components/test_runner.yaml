@@ -5,7 +5,7 @@ subsystem: tests
 feature: drive_test
 layer: product_functions
 description: The test task. It takes commands, runs one sequence at a time, judges each step and records it.
-idf_requires: [freertos, esp_timer, esp_app_format]
+idf_requires: [freertos, esp_timer, esp_app_format, esp_system]
 uses:
   - test_command.h
   - test_sequence.h

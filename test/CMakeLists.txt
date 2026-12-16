@@ -4,6 +4,17 @@ cmake_minimum_required(VERSION 3.24)
 cmake_policy(SET CMP0135 NEW)
 project(host_tests C)
 set(CMAKE_C_STANDARD 17)
+
+# The version of ESP-IDF 6.1
+include(FetchContent)
+set(ENABLE_TESTING OFF CACHE BOOL "" FORCE)
+set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(mbedtls
+    URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-4.1.0/mbedtls-4.1.0.tar.bz2
+    URL_HASH SHA256=377a09cf8eb81b5fb2707045e5522d5489d3309fed5006c9874e60558fc81d10
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(mbedtls)
+
 add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Werror)
 enable_testing()
 find_package(Threads REQUIRED)
@@ -13,7 +24,6 @@ file(GLOB COMPONENTS ${ROOT}/components/*/*/impl/*/*.c)
 file(GLOB INCLUDES LIST_DIRECTORIES true ${ROOT}/components/*/*/*_api/include ${ROOT}/components/*/*/impl/*/include)
 
 # The version of components/features/control/impl/control_message/idf_component.yml
-include(FetchContent)
 FetchContent_Declare(cjson
     URL https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.19.tar.gz
     URL_HASH SHA256=7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562
@@ -22,33 +32,37 @@ FetchContent_MakeAvailable(cjson)
 add_library(cjson STATIC ${cjson_SOURCE_DIR}/cJSON.c)
 target_include_directories(cjson SYSTEM PUBLIC ${cjson_SOURCE_DIR})
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(CERTIFICATES ${CMAKE_CURRENT_BINARY_DIR}/certificates)
+execute_process(COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/make_certificates.py ${CERTIFICATES} COMMAND_ERROR_IS_FATAL ANY)
+add_compile_definitions(CERTIFICATES="${CERTIFICATES}")
+
 # The pure logic alone
 add_executable(test_logic test_logic.c)
-foreach(name shaft_motion wheel_control motor_guard battery_level test_command test_sequence mower_mode)
+foreach(name shaft_motion wheel_control motor_guard battery_level test_command test_sequence mower_mode certificate_check name_answer)
     file(GLOB source ${ROOT}/components/*/*/impl/${name}/${name}.c)
     target_sources(test_logic PRIVATE ${source})
 endforeach()
 target_include_directories(test_logic PRIVATE ${INCLUDES})
-target_link_libraries(test_logic PRIVATE m)
+target_link_libraries(test_logic PRIVATE mbedx509 m)
 add_test(NAME logic COMMAND test_logic)
 
 # The whole firmware against a simulated mower
 add_library(firmware OBJECT ${COMPONENTS} ${ROOT}/main/main.c)
 target_include_directories(firmware PRIVATE sim sim/include ${INCLUDES} ${ROOT}/main)
 target_compile_options(firmware PRIVATE -include sim_console.h)
-target_link_libraries(firmware PRIVATE cjson)
+target_link_libraries(firmware PRIVATE cjson mbedx509)
 add_executable(test_firmware test_firmware.c sim/sim.c $<TARGET_OBJECTS:firmware>)
 target_include_directories(test_firmware PRIVATE sim sim/include ${INCLUDES})
-target_link_libraries(test_firmware PRIVATE Threads::Threads cjson m)
+target_link_libraries(test_firmware PRIVATE Threads::Threads cjson mbedx509 m)
 add_test(NAME firmware COMMAND test_firmware)
 
 add_executable(sim_mower sim_mower.c sim/sim.c $<TARGET_OBJECTS:firmware>)
 target_include_directories(sim_mower PRIVATE sim sim/include ${INCLUDES})
-target_link_libraries(sim_mower PRIVATE Threads::Threads cjson m)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
+target_link_libraries(sim_mower PRIVATE Threads::Threads cjson mbedx509 m)
 execute_process(COMMAND ${Python3_EXECUTABLE} -c "import websockets.sync" RESULT_VARIABLE no_websockets ERROR_QUIET)
 if(no_websockets)
     message(WARNING "The test of tools/link_test.py is left out: this Python has no websockets")
 else()
-    add_test(NAME link_script COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_link_script.py $<TARGET_FILE:sim_mower>)
+    add_test(NAME link_script COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_link_script.py $<TARGET_FILE:sim_mower> ${CERTIFICATES})
 endif()

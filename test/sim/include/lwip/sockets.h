@@ -1,4 +1,22 @@
 #pragma once
+#include <stdbool.h>
+#include <sys/time.h>
 #define IPPROTO_TCP 6
 #define TCP_NODELAY 1
 static inline int setsockopt(int fd, int level, int name, const void *value, unsigned size) { return 0; }
+#undef FD_ZERO
+#undef FD_SET
+#undef F_GETFL
+#undef F_SETFL
+#undef O_NONBLOCK
+#define fd_set sim_fd_set
+#define select sim_select
+#define fcntl sim_fcntl
+#define FD_ZERO(set) (*(set) = 0)
+#define FD_SET(fd, set) (*(set) = (fd))
+#define F_GETFL 3
+#define F_SETFL 4
+#define O_NONBLOCK 1
+typedef int sim_fd_set;
+int sim_select(int count, sim_fd_set *read, sim_fd_set *write, sim_fd_set *except, struct timeval *wait);
+static inline int sim_fcntl(int fd, int command, int value) { return 0; }

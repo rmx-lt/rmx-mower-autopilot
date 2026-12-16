@@ -18,7 +18,8 @@ typedef enum {
     TEST_COMMAND_SETTINGS,
     TEST_COMMAND_SET,      /* name, value[0] */
     TEST_COMMAND_LOG,
-    TEST_COMMAND_WIFI      /* name: the password */
+    TEST_COMMAND_WIFI,     /* name: the password */
+    TEST_COMMAND_CERT
 } test_command_kind_t;
 
 typedef struct {

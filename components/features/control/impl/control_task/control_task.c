@@ -2,6 +2,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "battery_last.h"
+#include "certificate.h"
+#include "certificate_edit.h"
 #include "control.h"
 #include "control_local.h"
 #include "control_message.h"
@@ -40,6 +42,8 @@ typedef struct {
     int control;
     const char *fault;
     float limit[CONTROL_MESSAGE_LIMITS];
+    uint32_t cert_until;
+    unsigned new_certs; /* the side that sent one gets the state, also if the end is the same */
 } shown_t;
 
 static TaskHandle_t s_task;
@@ -51,6 +55,8 @@ static control_wake_t s_wake[CONTROL_SIDES];
 static remembered_t s_remembered[REMEMBERED];
 static unsigned s_next_remembered;
 static float s_new_limit[CONTROL_MESSAGE_LIMITS]; /* not in flash yet, or negative */
+static certificate_edit_t s_new_cert; /* the parts that came over the link */
+static unsigned s_new_certs;
 static shown_t s_shown;
 static motion_status_t s_motion;
 static battery_status_t s_battery;
@@ -83,6 +89,8 @@ static shown_t show(void)
     now.control = s_mode.control;
     now.fault = s_fault.code;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) now.limit[i] = limit(i);
+    now.cert_until = certificate_until();
+    now.new_certs = s_new_certs;
     return now;
 }
 
@@ -97,6 +105,7 @@ static void send_state(control_side_t only)
         .control = control[s_mode.control],
         .fault = s_fault.code,
         .fault_text = s_fault.text,
+        .cert_until = certificate_until(),
     };
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) state.limit[i] = limit(i);
     send(only, "state", control_message_write_state(&state));
@@ -194,7 +203,35 @@ static const char *move(control_side_t side, mower_mode_command_t command, const
     return NULL;
 }
 
-static const char *obey(control_side_t side, const control_message_command_t *c, const char **text)
+static bool motors_off(void)
+{
+    for (int i = 0; i < MOTION_SHAFTS; i++) if (s_motion.duty[i] != 0) return false;
+    return true;
+}
+
+static const char *take_certificate(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
+{
+    if (side != CONTROL_LINK) return "unknown_cmd";
+    if (s_mode.mode == MOWER_MODE_MANUAL) return "wrong_mode";
+    if (!certificate_edit_add(&s_new_cert, c->part, c->parts, c->data)) return "bad_request";
+    if (c->part < c->parts) {
+        *result = (control_message_result_t){.key = "part", .number = c->part};
+        return NULL;
+    }
+    motion_read(&s_motion);
+    if (s_mode.test != MOWER_MODE_NO_TEST || !motors_off()) {
+        certificate_edit_drop(&s_new_cert);
+        *text = "A test over USB runs, or the motors are not off yet";
+        return "failed";
+    }
+    const esp_err_t err = certificate_edit_save(&s_new_cert, true, text);
+    if (err != ESP_OK) return err == ESP_ERR_INVALID_ARG ? "bad_cert" : "failed";
+    s_new_certs++;
+    *result = (control_message_result_t){.key = "cert_until", .number = certificate_until()};
+    return NULL;
+}
+
+static const char *obey(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
 {
     if (c->kind == CONTROL_MESSAGE_BAD) return "bad_request";
     if (c->kind == CONTROL_MESSAGE_UNKNOWN) return "unknown_cmd";
@@ -205,6 +242,7 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_MANUAL_STOP: return move(side, MOWER_MODE_MANUAL_STOP, text);
     case CONTROL_MESSAGE_BLADE: return move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
+    case CONTROL_MESSAGE_CERT: return take_certificate(side, c, text, result);
     default: break;
     }
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
@@ -214,6 +252,9 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
         if (c->change[i] == CONTROL_MESSAGE_SET) s_new_limit[i] = c->limit[i];
         if (c->change[i] == CONTROL_MESSAGE_DEFAULT) s_new_limit[i] = storage_list_item(SETTING_LIMIT_MAX + i).initial;
     }
+    static float limits[CONTROL_MESSAGE_LIMITS];
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) limits[i] = limit(i);
+    result->limits = limits;
     return NULL;
 }
 
@@ -225,14 +266,14 @@ static void receive_command(control_side_t side, const char *json)
         const remembered_t *r = &s_remembered[i];
         if (r->side != side || strcmp(r->id, command.id) != 0) continue;
         if (r->ack && s_send[side]) s_send[side]("cmd/ack", r->ack);
+        free(command.data);
         return;
     }
     const char *text = NULL;
-    const char *error = obey(side, &command, &text);
-    float limits[CONTROL_MESSAGE_LIMITS];
-    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) limits[i] = limit(i);
-    const bool result = !error && command.kind == CONTROL_MESSAGE_SPEED_LIMIT;
-    char *ack = control_message_write_ack(&command, error, text, result ? limits : NULL);
+    control_message_result_t result = {0};
+    const char *error = obey(side, &command, &text, &result);
+    free(command.data);
+    char *ack = control_message_write_ack(&command, error, text, result);
     if (ack && s_send[side]) s_send[side]("cmd/ack", ack);
     if (!command.id[0]) {
         free(ack);
@@ -248,8 +289,7 @@ static void receive_command(control_side_t side, const char *json)
 /* A write to the flash stops both cores for a moment, so it waits until the motors are off. */
 static void save_limits(void)
 {
-    if (s_mode.mode == MOWER_MODE_MANUAL || s_mode.test != MOWER_MODE_NO_TEST) return;
-    for (int i = 0; i < MOTION_SHAFTS; i++) if (s_motion.duty[i] != 0) return;
+    if (s_mode.mode == MOWER_MODE_MANUAL || s_mode.test != MOWER_MODE_NO_TEST || !motors_off()) return;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
         if (s_new_limit[i] < 0) continue;
         if (storage_edit_set(SETTING_LIMIT_MAX + i, s_new_limit[i]) == ESP_OK) s_new_limit[i] = -1;
@@ -286,6 +326,8 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_boot_init();
+    if (err == ESP_OK) err = certificate_init();
+    if (err == ESP_OK) err = certificate_edit_init();
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
     if (!s_mutex) return ESP_ERR_NO_MEM;
@@ -311,6 +353,7 @@ void control_close(control_side_t side)
     s_send[side] = NULL;
     s_wake[side] = NULL;
     if (mower_mode_lose(&s_mode, side)) motion_stop();
+    if (side == CONTROL_LINK) certificate_edit_drop(&s_new_cert);
     unlock();
 }
 

@@ -21,15 +21,23 @@ extern char sim_wifi_name[33], sim_wifi_password[65]; /* of the open network */
 extern bool sim_wifi_broken;
 
 extern int sim_mutex_errors;
+extern uint32_t sim_free_memory;
+extern bool sim_flash_full;
+extern bool sim_router_offered;
+
+/* Sends a DNS message to the mower and returns the size of the answer in the same buffer of 512 bytes, 0 without an answer. */
+size_t sim_ask_name(uint8_t *message, size_t size);
 
 /* A client of the direct link. It answers pings while sim_client_alive is set. */
 extern bool sim_client_alive;
 extern bool sim_send_blocks; /* each send waits 1 s and fails, as with full buffers */
+extern double sim_handshake_s;   /* how long the client takes to open an encrypted connection */
 bool sim_link_open(const char *origin); /* NULL: not a browser. False if refused */
+const char *sim_link_certificate(void); /* what the last connection used */
 void sim_link_send(const char *text);
 void sim_link_leave(void);
 bool sim_link_is_open(void);
-const char *sim_link_output(void); /* messages since the last sim_clear, one per line */
+const char *sim_link_output(void); /* messages since the last sim_clear, one per line. CLOSE <code> <reason>: a close to the older client */
 
 void sim_boot(void); /* runs app_main */
 void sim_run(double seconds);

@@ -1,7 +1,11 @@
 """Drives the mower over its own Wi-Fi and tells what works. It needs no internet.
 
 usage: python tools/link_test.py          the laptop is in the Wi-Fi network of the mower, and the mower is lifted
-       python tools/link_test.py --url ws://127.0.0.1:8000/link --yes      another address, and no question before the start
+       --name mower-02.direct.rmx.lt      the name in the certificate of the mower
+       --ca ca.pem                        for a test certificate. Without it, only a certificate of a public CA is accepted
+       --cert new.pem                     also replaces the certificate of the mower: one file with the key, then the certificates
+       --address 127.0.0.1:8000           another address
+       --yes                              no question before the start
 
 Needs websockets, which the Python of ESP-IDF has. Ctrl+C stops the mower.
 Every message goes to logs/<time>-link.jsonl, which git ignores: one JSON object per line, t is the time in seconds.
@@ -9,15 +13,19 @@ Every message goes to logs/<time>-link.jsonl, which git ignores: one JSON object
 import argparse
 import json
 import pathlib
+import socket
+import ssl
 import statistics
 import sys
 import threading
 import time
 
-ADVICE = """The mower does not answer at {url}: {error}
+PART = 2048  # characters of a certificate in one message
+ADVICE = """The mower does not answer at {address}: {error}
 1. Is the mower on? Over USB, its log must say `network mower is open`.
 2. Is this laptop in the Wi-Fi network `mower`? Windows can change back to another network that has internet.
-3. Does `ping 192.168.4.1` get an answer? If yes, restart the mower and run this again."""
+3. Does the error say `certificate`? The mower needs one for this name, and --ca is needed if it is not from a public CA.
+4. Does `ping 192.168.4.1` get an answer? If yes, restart the mower and run this again."""
 
 
 class Failed(Exception):
@@ -30,8 +38,11 @@ def check(condition, text):
 
 
 class Link:
-    def __init__(self, url, log):
-        self.url, self.log, self.start = url, log, time.monotonic()
+    def __init__(self, options, log):
+        self.name, self.new_certificate, self.log, self.start = options.name, options.cert, log, time.monotonic()
+        host, _, port = options.address.partition(":")
+        self.address = (host, int(port or 443))
+        self.tls = ssl.create_default_context(cafile=options.ca)
         self.lock = threading.Lock()
         self.sent = 0
         self.seq = 0
@@ -39,11 +50,16 @@ class Link:
         self.open()
 
     def open(self):
-        from websockets.sync.client import connect
+        ws = self.connect()
         self.received = []  # (time, type, data)
         self.lost = None
-        self.ws = connect(self.url, open_timeout=5, close_timeout=1, ping_interval=None, proxy=None)
+        self.ws = ws
         threading.Thread(target=self.listen, args=(self.ws,), daemon=True).start()
+
+    def connect(self, origin=None):
+        from websockets.sync.client import connect
+        return connect(f"wss://{self.name}/link", sock=socket.create_connection(self.address, 5), ssl=self.tls, origin=origin,
+                       open_timeout=5, close_timeout=1, ping_interval=None, proxy=None)
 
     def write(self, kind, data):
         with self.lock:
@@ -58,12 +74,14 @@ class Link:
                 if ws is self.ws:
                     self.received.append((time.monotonic(), message["type"], message["data"]))
         except Exception as e:
-            self.lost = e
+            if ws is self.ws:
+                self.lost = e
         self.write("link", "closed")
 
     def send(self, kind, data):
         message = {"type": kind, "data": data}
-        self.write("sent", message)
+        hidden = {**data, "data": "not logged: it can hold the private key"} if "data" in data else data
+        self.write("sent", {"type": kind, "data": hidden})
         self.ws.send(json.dumps(message))
 
     def last(self, kind):
@@ -87,7 +105,7 @@ class Link:
         self.sent += 1
         name = f"t{int(self.start * 1000) % 10**9}-{self.sent}"
         self.send("cmd", {"id": name, "cmd": cmd, **parameters})
-        _, ack = self.wait("cmd/ack", lambda a: a["id"] == name, 2, f"no answer to {cmd}")
+        _, ack = self.wait("cmd/ack", lambda a: a["id"] == name, 3, f"no answer to {cmd}")
         got = None if ack["ok"] else ack["error"]
         check(got == error, f"{cmd} answered {got or 'ok'} {ack.get('message', '')}, expected {error or 'ok'}")
         return ack
@@ -126,6 +144,10 @@ def speeds(m):
     return f"left {m['drive.left.speed']:.2f} m/s, right {m['drive.right.speed']:.2f} m/s"
 
 
+def certificate_end(link):
+    return ssl.cert_time_to_seconds(link.ws.socket.getpeercert()["notAfter"])
+
+
 def answers(link):
     link.wait("state", lambda s: True, 2, "no state")
     _, t = link.wait("telemetry", lambda t: t["metrics"]["battery.v"], 2, "no telemetry")
@@ -134,6 +156,7 @@ def answers(link):
         link.command("clear_fault")
     link.wait_mode("idle")
     state = link.last("state")
+    check(state["cert_until"] == certificate_end(link), f"cert_until is {state['cert_until']}, the certificate ends at {certificate_end(link)}")
     return f"firmware {state['firmware']}, battery {t['metrics']['battery.v']:.1f} V, {t['metrics']['battery.pct']:.0f} %"
 
 
@@ -144,6 +167,14 @@ def refused(link):
     link.command("dance", "unknown_cmd")
     link.command("blade", "bad_request")
     link.command("stop", "no_clock", expires_at=1)
+    link.command("cert", "bad_request", part=2, parts=2, data="x")
+    link.command("cert", "bad_cert", part=1, parts=1, data="x")
+    try:
+        link.connect("https://example.com").close()
+    except Exception as e:
+        check("403" in str(e), f"a page of another address got {e!r}, expected status 403")
+    else:
+        raise Failed("a page of another address can open the link")
 
 
 def manual(link):
@@ -189,6 +220,65 @@ def full(link):
     return f"{speeds(m)}, blade {m['blade.rpm']:.0f} rpm, battery {m['battery.v']:.1f} V"
 
 
+def second_connection(link):
+    """Two others come while the mower drives: one that asks for a page, and one that says nothing."""
+    out = []
+
+    def ask():
+        start = time.monotonic()
+        try:
+            with link.tls.wrap_socket(socket.create_connection(link.address, 5), server_hostname=link.name) as s:
+                out.append(f"encrypted after {(time.monotonic() - start) * 1000:.0f} ms")
+                s.sendall(f"GET / HTTP/1.1\r\nHost: {link.name}\r\n\r\n".encode())
+                out.append(s.recv(100).split(b"\r\n")[0].decode())
+        except OSError as e:
+            out.append(repr(e))
+
+    link.steer(0.3, 0, 1)
+    link.mark()
+    asking = threading.Thread(target=ask)
+    asking.start()
+    link.steer(0.3, 0, 1.5)
+    with socket.create_connection(link.address, 5):
+        link.steer(0.3, 0, 1.5)
+    asking.join(5)
+    check(not any(m[1] == "event" for m in link.received[:]), f"the mower stopped while another connection opened: {link.last('event')}")
+    check("404" in out[-1], f"the mower answers {out} to a question for a page, expected 404")
+    return out[0]
+
+
+def new_clients(link):
+    """Six clients, one after the other. Each one takes the place of the one before."""
+    boot, times = link.last("state")["boot"], []
+    for _ in range(6):
+        old, start = link.ws, time.monotonic()
+        link.open()
+        times.append((time.monotonic() - start) * 1000)
+        link.wait("state", lambda s: s["mode"] == "idle", 2, "no state on a new connection")
+        check(link.last("state")["boot"] == boot, "the mower restarted")
+        end = time.monotonic() + 2
+        while old.close_code is None and time.monotonic() < end:
+            time.sleep(0.01)
+        check((old.close_code, old.close_reason) == (4001, "replaced"), f"the older client got {old.close_code} {old.close_reason}")
+    return f"open after {statistics.median(times):.0f} ms, longest {max(times):.0f} ms"
+
+
+def new_certificate(link):
+    if not link.new_certificate:
+        return "left out, it needs --cert"
+    text = pathlib.Path(link.new_certificate).read_text(encoding="ascii")
+    boot, parts = link.last("state")["boot"], [text[i:i + PART] for i in range(0, len(text), PART)]
+    for number, part in enumerate(parts, 1):
+        ack = link.command("cert", part=number, parts=len(parts), data=part)
+    until = ack["result"]["cert_until"]
+    link.wait("state", lambda s: s["cert_until"] == until, 2, "no state with the new end date")
+    link.command("stop")  # the open link still works
+    link.open()
+    link.wait("state", lambda s: s["boot"] == boot, 2, "the mower restarted")
+    check(certificate_end(link) == until, "the next connection does not use the new certificate")
+    return f"{len(text)} characters, until {time.strftime('%Y-%m-%d', time.gmtime(until))}"
+
+
 def rest(link, text):
     def still(_):
         m = link.last("telemetry")["metrics"]
@@ -230,7 +320,9 @@ def again(link):
 
 STEPS = (("the mower answers", answers), ("wrong commands are refused", refused), ("manual mode", manual),
          ("forward", lambda l: drive(l, 0.3)), ("backward", lambda l: drive(l, -0.3)), ("turn left on the spot", turn),
+         ("another connection opens meanwhile", second_connection),
          ("blade on and off", blade), ("wheels and blade at full power", full), ("stop", stop),
+         ("six new clients", new_clients), ("a new certificate", new_certificate),
          ("the setpoints stop", silence), ("close the link and open it again", again))
 
 
@@ -256,7 +348,10 @@ def run(link):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--url", default="ws://192.168.4.1/link")
+    parser.add_argument("--name", default="mower-01.direct.rmx.lt")
+    parser.add_argument("--address", default="192.168.4.1")
+    parser.add_argument("--ca")
+    parser.add_argument("--cert")
     parser.add_argument("--yes", action="store_true")
     options = parser.parse_args()
     if not options.yes:
@@ -266,9 +361,9 @@ def main():
     good = False
     with path.open("w", encoding="utf-8") as log:
         try:
-            link = Link(options.url, log)
+            link = Link(options, log)
         except (OSError, TimeoutError) as e:
-            print(ADVICE.format(url=options.url, error=e))
+            print(ADVICE.format(address=options.address, error=e))
             return 1
         try:
             good = run(link)

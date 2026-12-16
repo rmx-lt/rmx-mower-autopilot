@@ -12,9 +12,13 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=3
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# The start reads the certificate of the link
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
 # A failure of the Wi-Fi chip ends the Wi-Fi, not the program
 CONFIG_ESP_HOSTED_TRANSPORT_RESTART_ON_FAILURE=n
 # The direct link is a WebSocket
 CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
 CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
+# The chip computes the curve P-256 in hardware, and X25519 would take most of the time of a new connection
+CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=n

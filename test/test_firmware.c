@@ -3,6 +3,10 @@
 #include <string.h>
 #include "battery.h"
 #include "battery_last.h"
+#include "certificate.h"
+#include "certificate_edit.h"
+#include "certificate_name.h"
+#include "certificate_text.h"
 #include "check.h"
 #include "control.h"
 #include "control_local.h"
@@ -14,6 +18,7 @@
 #include "motion_start.h"
 #include "sim.h"
 #include "storage_boot.h"
+#include "storage_certificate.h"
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -42,7 +47,7 @@ static int s_command;
 /* name and parameters of a command, for example "blade\",\"on\":true" without the last quote */
 static void command(const char *cmd)
 {
-    char text[256];
+    static char text[4096];
     sim_clear();
     snprintf(text, sizeof text, "{\"type\":\"cmd\",\"data\":{\"id\":\"c%d\",\"cmd\":\"%s}}", ++s_command, cmd);
     sim_link_send(text);
@@ -59,6 +64,38 @@ static void steer(double v, double w, double seconds)
         sim_link_send(text);
         sim_run(0.1);
     }
+}
+
+/* The text between quotes of JSON, from a part of a certificate file */
+static void send_part(const char *file, int part, int parts, size_t from, size_t size)
+{
+    static char cmd[4000];
+    char *pem = read_certificate(file);
+    int at = snprintf(cmd, sizeof cmd, "cert\",\"part\":%d,\"parts\":%d,\"data\":\"", part, parts);
+    for (size_t i = from; i < from + size && pem[i]; i++) {
+        if (pem[i] == '\n') cmd[at++] = '\\';
+        cmd[at++] = pem[i] == '\n' ? 'n' : pem[i];
+    }
+    strcpy(cmd + at, "\"");
+    free(pem);
+    command(cmd);
+}
+
+static void send_certificate(const char *file)
+{
+    char *pem = read_certificate(file);
+    const int parts = (strlen(pem) + 2047) / 2048;
+    free(pem);
+    for (int i = 1; i <= parts; i++) send_part(file, i, parts, (i - 1) * 2048, 2048);
+}
+
+static void type_certificate(const char *file)
+{
+    static char lines[16384];
+    char *pem = read_certificate(file);
+    snprintf(lines, sizeof lines, "cert\r\n%send", pem);
+    free(pem);
+    type(lines, 1);
 }
 
 static bool all_off(void) { return sim_power(0) == 0 && sim_power(1) == 0 && sim_power(2) == 0; }
@@ -78,14 +115,151 @@ static void run_all_sequences(void)
     }
 }
 
+static void certificate_tests(void)
+{
+    char name[CERTIFICATE_NAME_SIZE];
+    CHECK(!certificate_text_read() && certificate_until() == 0);
+    CHECK(!sim_link_open(NULL)); /* no certificate, no link */
+
+    /* The first one comes over USB. The key is never shown. */
+    type_certificate("mixed");
+    SAID("not changed: The key does not fit");
+    type_certificate("foreign");
+    SAID("not changed: The certificate is not for a name under direct.rmx.lt");
+    type("cert", 0.1);
+    type("not a certificate", 0.1);
+    type("stop", 0.1);
+    SAID("stopped");
+    type("cert", 6);
+    SAID("the line end did not come");
+    CHECK(certificate_until() == 0);
+    type_certificate("other");
+    SAID("the certificate is saved");
+    CHECK(!said("BEGIN") && !said("not understood"));
+    certificate_name_read(name);
+    CHECK(strcmp(name, "mower-77.direct.rmx.lt") == 0);
+    type_certificate("mower"); /* another name is allowed here */
+    SAID("the certificate is saved");
+    CHECK(certificate_until() == 2087901296);
+
+    /* The mower answers for the name in the certificate. */
+    uint8_t question[512] = "\0\1\1\0\0\1\0\0\0\0\0\0\10mower-01\6direct\3rmx\2lt\0\0\1\0\1";
+    CHECK(sim_ask_name(question, 40) == 56 && question[3] == 0 && question[55] == 1);
+    memcpy(question, "\0\1\1\0\0\1\0\0\0\0\0\0\10mower-77", 21);
+    CHECK(sim_ask_name(question, 40) == 40 && question[3] == 5);
+    CHECK(!sim_router_offered);
+}
+
+static void link_certificate_tests(void)
+{
+    char *old = read_certificate("mower"), *new = read_certificate("next");
+    CHECK(sim_link_open(NULL));
+    sim_run(0.1);
+    HEARD("\"cert_until\":2087901296");
+    CHECK(strcmp(sim_link_certificate(), old) == 0);
+
+    /* Wrong parameters, and parts that are out of order */
+    const char *const bad[] = {"cert\"", "cert\",\"part\":1,\"parts\":9,\"data\":\"x\"", "cert\",\"part\":3,\"parts\":2,\"data\":\"x\"",
+                               "cert\",\"part\":1.5,\"parts\":2,\"data\":\"x\"", "cert\",\"part\":1,\"parts\":2,\"data\":\"\"",
+                               "cert\",\"part\":1,\"parts\":2,\"data\":\"\xC4\x97\"", "cert\",\"part\":2,\"parts\":2,\"data\":\"x\""};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        command(bad[i]);
+        HEARD("\"error\":\"bad_request\"");
+    }
+    send_part("next", 1, 2, 0, 2048);
+    HEARD("\"ok\":true,\"state\":\"done\",\"result\":{\"part\":1}");
+    send_part("next", 2, 3, 2048, 2048); /* another number of parts drops the first one */
+    HEARD("bad_request");
+    send_part("next", 2, 2, 2048, 2048);
+    HEARD("bad_request");
+
+    /* A certificate that is not usable leaves the old one. */
+    const struct { const char *file, *why; } wrong[] = {{"mixed", "does not fit"}, {"other", "another name"}, {"ca", "not readable"}};
+    for (int i = 0; i < 3; i++) {
+        send_certificate(wrong[i].file);
+        HEARD("\"error\":\"bad_cert\"");
+        HEARD(wrong[i].why);
+    }
+    sim_flash_full = true;
+    send_certificate("next");
+    HEARD("\"error\":\"failed\"");
+    sim_flash_full = false;
+    CHECK(certificate_until() == 2087901296);
+
+    /* Only in idle and fault, and not while a test over USB runs */
+    command("manual_start\"");
+    send_part("next", 1, 2, 0, 2048);
+    HEARD("wrong_mode");
+    command("stop\"");
+    type("run long", 2);
+    send_certificate("next");
+    HEARD("\"error\":\"failed\"");
+    type("stop", 1);
+
+    /* The new one is used from the next connection, and the open link stays. */
+    send_certificate("next");
+    HEARD("\"result\":{\"cert_until\":2114380800}");
+    HEARD("\"type\":\"state\"");
+    HEARD("\"cert_until\":2114380800,\"time\"");
+    CHECK(!heard("BEGIN") && !said("BEGIN") && sim_link_is_open());
+    send_certificate("next"); /* the same end: the state comes again */
+    HEARD("\"type\":\"state\"");
+    CHECK(strcmp(sim_link_certificate(), old) == 0);
+    CHECK(sim_link_open(NULL) && strcmp(sim_link_certificate(), new) == 0);
+    HEARD("CLOSE 4001 replaced");
+    sim_run(0.1);
+
+    /* The parts are gone when the link closes. */
+    send_part("mower", 1, 2, 0, 2048);
+    sim_link_leave();
+    CHECK(sim_link_open(NULL));
+    send_part("mower", 2, 2, 2048, 2048);
+    HEARD("bad_request");
+    send_certificate("large");
+    HEARD("\"cert_until\":2087901296");
+
+    /* While another connection opens, also one that never finishes, the setpoints go on. */
+    command("manual_start\"");
+    steer(0.2, 0, 1);
+    sim_clear();
+    sim_handshake_s = 100;
+    for (int i = 0; i < 3; i++) {
+        CHECK(!sim_link_open(NULL));
+        CHECK(sim_power(0) != 0);
+        steer(0.2, 0, 0.3);
+    }
+    CHECK(!heard("drive_timeout") && !heard("CLOSE"));
+    command("stop\"");
+    sim_handshake_s = 0.5; /* too slow only while the first client is there */
+    CHECK(!sim_link_open(NULL));
+    sim_client_alive = false;
+    sim_run(2);
+    sim_client_alive = true;
+    CHECK(sim_link_open(NULL));
+    sim_handshake_s = 0;
+    sim_run(0.1);
+
+    /* Without enough memory, a connection or a test is refused. */
+    sim_free_memory = 60000;
+    CHECK(!sim_link_open(NULL));
+    type("run spin", 1);
+    SAID("FAIL: not enough memory");
+    CHECK(all_off());
+    sim_free_memory = 200000;
+    CHECK(sim_link_is_open());
+    sim_link_leave();
+    free(old);
+    free(new);
+}
+
 static void link_tests(void)
 {
-    /* Only the mower's own page and programs that are not browsers get in. */
-    CHECK(!sim_link_open("https://example.com") && !sim_link_open("http://192.168.4.1.example.com"));
+    /* Only the page of the app and programs that are not browsers get in. */
+    CHECK(!sim_link_open("https://example.com") && !sim_link_open("http://192.168.4.1") && !sim_link_open("https://app.rmx.lt.example.com"));
     sim_clear();
-    CHECK(sim_link_open("http://192.168.4.1"));
+    CHECK(sim_link_open("https://app.rmx.lt"));
     sim_run(0.3);
-    HEARD("\"type\":\"state\",\"data\":{\"protocol\":\"0.3\",\"boot\":1,");
+    HEARD("\"type\":\"state\",\"data\":{\"protocol\":\"0.4\",\"boot\":1,");
     HEARD("\"mode\":\"idle\",\"control\":null");
     HEARD("\"speed_limit\":{\"max\":1,\"transit\":0.8,\"edge\":0.3,\"fill\":0.5,\"manual\":0.8}");
     HEARD("\"type\":\"telemetry\"");
@@ -214,7 +388,9 @@ static void link_tests(void)
     /* A new client closes the older one, and the mower stops. */
     command("manual_start\"");
     steer(0.2, 0, 1);
+    sim_clear();
     CHECK(sim_link_open(NULL));
+    HEARD("CLOSE 4001 replaced");
     sim_run(0.01);
     CHECK(all_off());
     command("manual_start\"");
@@ -334,7 +510,8 @@ int main(void)
 
     CHECK(control_start_init(1, 1) == ESP_OK && control_init() == ESP_OK && control_local_init() == ESP_OK && battery_last_init() == ESP_OK);
     CHECK(storage_boot_init() == ESP_OK && storage_boot_count() == 1);
-    CHECK(storage_password_init() == ESP_OK && storage_password_edit_init() == ESP_OK);
+    CHECK(storage_password_init() == ESP_OK && storage_password_edit_init() == ESP_OK && storage_certificate_init() == ESP_OK);
+    CHECK(certificate_init() == ESP_OK && certificate_edit_init() == ESP_OK && certificate_name_init() == ESP_OK && certificate_text_init() == ESP_OK);
 
     /* The network opens only with a stored password, and the password is never shown. */
     SAID("no Wi-Fi network");
@@ -359,7 +536,9 @@ int main(void)
     SAID("motor side: ready, fault: none");
     SAID("battery 12.7");
 
+    certificate_tests();
     link_tests();
+    link_certificate_tests();
 
     /* Each motor alone, in the direction of its sign, with the duty that was asked for. */
     const struct { const char *line; int shaft; double sign; } one[] = {

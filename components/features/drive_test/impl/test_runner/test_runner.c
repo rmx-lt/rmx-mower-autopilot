@@ -5,10 +5,12 @@
 #include <string.h>
 #include "battery.h"
 #include "button_driver.h"
+#include "certificate_edit.h"
 #include "console_driver.h"
 #include "control_local.h"
 #include "drive_test.h"
 #include "esp_app_desc.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -27,6 +29,7 @@
 #define TICKS_PER_BATTERY 5
 #define TICKS_PER_PRINT 25
 #define MAX_ROWS 6000 /* 240 s */
+#define MEMORY_LEFT 80000 /* for the Wi-Fi and a new connection */
 #define MAX_STEPS 40
 #define RECORD_MAGIC 0x4D4F5734 /* change it with the layout of the record */
 #define COUNTDOWN_US 5000000
@@ -34,6 +37,7 @@
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */
 #define BUTTON_MIN_US 1000000
 #define BUTTON_MAX_US 4000000
+#define CERTIFICATE_WAIT_US 5000000
 
 typedef struct {
     uint32_t ms;
@@ -69,12 +73,14 @@ typedef struct {
     result_t result[MAX_STEPS];
 } record_t;
 
-typedef enum { IDLE, COUNTDOWN, RUNNING } state_t;
+typedef enum { IDLE, COUNTDOWN, RUNNING, CERTIFICATE } state_t;
 
 static TaskHandle_t s_task;
 static state_t s_state;
 static record_t s_record;
-static row_t *s_rows;
+static row_t *s_rows; /* only during a run */
+static uint32_t s_max_rows;
+static certificate_edit_t s_certificate;
 static battery_status_t s_battery;
 static motion_status_t s_motion;
 
@@ -121,6 +127,21 @@ static void begin_step(int64_t now)
     s_record.result[s_step].min_volts = s_battery.volts;
 }
 
+/* Memory for the rows of this run only. The Wi-Fi and the encrypted link need the rest. */
+static bool get_rows(const test_sequence_t *sequence)
+{
+    uint32_t ms = 0;
+    for (unsigned i = 0; i < sequence->count; i++) ms += step_ms(&sequence->steps[i]);
+    s_max_rows = ms / (TICK_MS * TICKS_PER_ROW) + sequence->count + 1;
+    if (s_max_rows > MAX_ROWS) s_max_rows = MAX_ROWS;
+    s_rows = malloc(s_max_rows * sizeof *s_rows);
+    if (s_rows && esp_get_free_heap_size() >= MEMORY_LEFT) return true;
+    free(s_rows);
+    s_rows = NULL;
+    printf("FAIL: not enough memory for the record. Close the link and try again\n");
+    return false;
+}
+
 static bool begin(const test_sequence_t *sequence)
 {
     motion_stop(); /* clears an old fault */
@@ -135,6 +156,7 @@ static bool begin(const test_sequence_t *sequence)
         return false;
     }
     if (s_battery.state == BATTERY_WARNING) printf("warning: battery level %.0f %%\n", s_battery.level);
+    if (!get_rows(sequence)) return false;
     memset(&s_record, 0, sizeof s_record);
     s_record.magic = RECORD_MAGIC;
     s_record.steps = sequence->count;
@@ -179,6 +201,8 @@ static void finish(const char *why)
     bool pass = true;
     for (unsigned i = 0; i < s_record.steps; i++) pass = pass && s_record.result[i].done && s_record.result[i].pass;
     const esp_err_t err = storage_log_save(&s_record, sizeof s_record, s_rows, s_record.rows * sizeof *s_rows);
+    free(s_rows);
+    s_rows = NULL;
     if (err != ESP_OK) printf("the record is not saved: %s\n", esp_err_to_name(err));
     control_local_release();
     printf("RESULT %s: %s (%s)\n", s_record.name, pass ? "PASS" : "FAIL", why);
@@ -199,7 +223,7 @@ static void end_step(void)
 
 static void add_row(int64_t now)
 {
-    if (s_record.rows == MAX_ROWS) return;
+    if (s_record.rows == s_max_rows) return;
     row_t *row = &s_rows[s_record.rows++];
     *row = (row_t){.ms = (now - s_start_us) / 1000, .step = s_step + 1, .fault = s_motion.fault, .mv = s_battery.volts * 1000};
     for (int i = 0; i < MOTION_SHAFTS; i++) {
@@ -278,7 +302,8 @@ static void print_help(void)
            "button <sequence>                        what the BOOT button starts: hold it 1 to 4 s, it runs 5 s later\n"
            "settings\n"
            "set <name> <value>\n"
-           "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n");
+           "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n"
+           "cert                                     then the key and the certificates in PEM format, and the line end\n");
 }
 
 static void print_status(void)
@@ -373,8 +398,35 @@ static void stop(void)
         finish("stopped");
         return;
     }
+    certificate_edit_drop(&s_certificate);
     printf("stopped\n");
     rest();
+}
+
+static void end_certificate(const char *why)
+{
+    certificate_edit_drop(&s_certificate);
+    printf("%s\n", why);
+    rest();
+}
+
+static void take_certificate_line(const char *line, int64_t now)
+{
+    const char *why;
+    if (strcmp(line, "stop") == 0) {
+        stop();
+    } else if (strcmp(line, "end") != 0) {
+        char text[98];
+        snprintf(text, sizeof text, "%s\n", line);
+        s_start_us = now;
+        /* After a text that is too long, the rest of it is not a command either: it waits for the end. */
+        certificate_edit_add(&s_certificate, s_certificate.part + 1, 0, text);
+    } else if (certificate_edit_save(&s_certificate, false, &why) == ESP_OK) {
+        end_certificate("the certificate is saved. The next connection uses it");
+    } else {
+        printf("not changed: ");
+        end_certificate(why);
+    }
 }
 
 static void obey(const char *line)
@@ -393,7 +445,7 @@ static void obey(const char *line)
     /* These move the motors, write the flash, or keep this task busy for seconds, as log does. */
     const bool alone = c.kind == TEST_COMMAND_RUN || c.kind == TEST_COMMAND_DUTY || c.kind == TEST_COMMAND_DRIVE ||
                        c.kind == TEST_COMMAND_SET || c.kind == TEST_COMMAND_BUTTON || c.kind == TEST_COMMAND_WIFI ||
-                       c.kind == TEST_COMMAND_LOG;
+                       c.kind == TEST_COMMAND_CERT || c.kind == TEST_COMMAND_LOG;
     if (alone && !take()) return;
     switch (c.kind) {
     case TEST_COMMAND_HELP: print_help(); break;
@@ -402,6 +454,10 @@ static void obey(const char *line)
     case TEST_COMMAND_LOG: print_log(); break;
     case TEST_COMMAND_SET: change(c.name, c.value[0]); break;
     case TEST_COMMAND_WIFI: set_password(c.name); break;
+    case TEST_COMMAND_CERT:
+        s_state = CERTIFICATE;
+        s_start_us = esp_timer_get_time();
+        break;
     case TEST_COMMAND_RUN:
         if ((sequence = find(c.name, &index))) begin(sequence);
         break;
@@ -446,11 +502,16 @@ static void run(void *arg)
             printf("battery: no reading\n");
         }
         battery_last_read(&s_battery);
-        if (console_driver_read(line, sizeof line)) obey(line);
+        while (console_driver_read(line, sizeof line)) {
+            if (s_state == CERTIFICATE) take_certificate_line(line, esp_timer_get_time());
+            else obey(line);
+        }
         const int64_t now = esp_timer_get_time();
         watch_button(now);
         if (s_state == RUNNING) {
             run_tick(now);
+        } else if (s_state == CERTIFICATE && now - s_start_us >= CERTIFICATE_WAIT_US) {
+            end_certificate("not changed: the line end did not come");
         } else if (s_state == COUNTDOWN && !control_local_held()) {
             printf("stopped over the link\n");
             rest();
@@ -471,13 +532,12 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_log_init();
     if (err == ESP_OK) err = storage_password_edit_init();
+    if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = battery_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = control_local_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();
     if (err != ESP_OK) return err;
-    if (!s_rows) s_rows = malloc(MAX_ROWS * sizeof *s_rows);
-    if (!s_rows) return ESP_ERR_NO_MEM;
     return xTaskCreate(run, "test", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

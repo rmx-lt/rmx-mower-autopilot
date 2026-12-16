@@ -2,6 +2,8 @@
 
 usage: python tools/mower_test.py <port> <command...>      e.g. COM5 run steps
        python tools/mower_test.py <port> wifi              asks for the Wi-Fi password and stores it on the mower
+       python tools/mower_test.py <port> cert <files...>   stores the key and the certificates of the link, PEM files in this
+                                                           order: the key, the certificate of the mower, the intermediates
        python tools/mower_test.py --file <record.csv>      the limits and chart files of a saved record
 
 Needs pyserial, which the Python of ESP-IDF has. Ctrl+C sends `stop`. Records go to logs/, which git ignores.
@@ -116,6 +118,8 @@ def limits(text):
 
 def talk(port, command, seconds):
     """Sends a command and returns the text until its end line, or until nothing came for `seconds`."""
+    port.write(b"\r\n")  # ends a line that noise on the cable began
+    time.sleep(0.1)
     port.reset_input_buffer()
     port.write((command + "\r\n").encode())
     end, text, last = END.get(command.split()[0]), "", time.monotonic()
@@ -132,6 +136,19 @@ def talk(port, command, seconds):
     return text
 
 
+def certificate(paths):
+    """The lines that the mower takes: the PEM blocks without the text around them."""
+    lines, inside = [], False
+    for line in "\n".join(pathlib.Path(p).read_text(encoding="utf-8") for p in paths).splitlines():
+        inside = inside or line.startswith("-----BEGIN ")
+        if inside:
+            lines.append(line.strip())
+        inside = inside and not line.startswith("-----END ")
+    if not lines or "PRIVATE KEY" not in lines[0] or not any("BEGIN CERTIFICATE" in line for line in lines):
+        sys.exit("the first file must be the private key, and the next ones the certificates, in PEM format")
+    return lines
+
+
 def main(argv):
     if len(argv) == 3 and argv[1] == "--file":
         path = pathlib.Path(argv[2])
@@ -141,6 +158,7 @@ def main(argv):
     if len(argv) < 3:
         print(__doc__)
         return 2
+    lines = certificate(argv[3:]) if argv[2] == "cert" else []
     import serial
     port = serial.Serial(baudrate=115200, timeout=0.2)
     port.port, port.dtr, port.rts = argv[1], False, False  # both off: opening does not reset the board
@@ -148,14 +166,16 @@ def main(argv):
     command = " ".join(argv[2:])
     if command == "wifi":
         command += " " + getpass.getpass("new Wi-Fi password, 12 to 63 characters without spaces: ")
+    if lines:
+        command = "\r\n".join(["cert", *lines, "end"])
     runs = argv[2] in ("run", "duty", "drive")
     try:
-        text = talk(port, command, 10 if runs else 1)
+        text = talk(port, command, 10 if runs else 2 if lines else 1)
     except KeyboardInterrupt:
         talk(port, "stop", 2)
         return 1
     if not runs:
-        return 0
+        return 0 if not lines or "the certificate is saved" in text else 1
     if "RESULT" not in text:
         return 1
     record = talk(port, "log", 5)

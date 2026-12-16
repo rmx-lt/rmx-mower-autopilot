@@ -28,7 +28,7 @@ typedef struct {
 esp_err_t motion_init(void);
 
 /* Repeat a command at least every 0.5 s, or the motors stop. A command is ignored while a fault is set. */
-void motion_drive(float forward_m_s, float turn_rad_s, float blade_duty);
+void motion_drive(float forward_m_s, float turn_rad_s, float blade_rpm);
 
 void motion_stop(void);
 

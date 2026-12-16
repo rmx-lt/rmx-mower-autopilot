@@ -19,10 +19,14 @@ typedef enum {
     SETTING_FULL_RIGHT,
     SETTING_BACK_LEFT,         /* the same backward: the wheel motors are faster in one direction */
     SETTING_BACK_RIGHT,
+    SETTING_FULL_BLADE,        /* for both directions */
     SETTING_DEADBAND_LEFT,     /* % duty at which the motor starts to turn */
     SETTING_DEADBAND_RIGHT,
+    SETTING_DEADBAND_BLADE,
     SETTING_KP,                /* % duty for an error of 1 turn per second */
     SETTING_KI,                /* % duty per second for an error of 1 turn per second */
+    SETTING_BLADE_KP,          /* the same for the blade, which speeds up more slowly */
+    SETTING_BLADE_KI,
     SETTING_WHEEL_RAMP,        /* % per second */
     SETTING_BLADE_RAMP,        /* % per second */
     SETTING_STALL_DUTY,        /* % duty above which a shaft must turn */

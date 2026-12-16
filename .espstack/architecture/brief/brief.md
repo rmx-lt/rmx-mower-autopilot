@@ -60,7 +60,7 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 
 1. The phone opens the link and gets the state of the mower.
 2. The phone starts the manual mode and sends the wanted speed and turn rate about 10 times per second.
-3. The phone switches the blade on and off.
+3. The phone switches the blade on with a speed, changes the speed while the blade runs, and switches it off.
 4. The phone shows the wheel speeds, the blade and the battery while the mower drives.
 
 ### SC-10 The phone is gone

@@ -42,7 +42,6 @@ target_include_directories(test_firmware PRIVATE sim sim/include ${INCLUDES})
 target_link_libraries(test_firmware PRIVATE Threads::Threads cjson m)
 add_test(NAME firmware COMMAND test_firmware)
 
-# tools/link_test.py against the same firmware. It needs a Python with websockets
 add_executable(sim_mower sim_mower.c sim/sim.c $<TARGET_OBJECTS:firmware>)
 target_include_directories(sim_mower PRIVATE sim sim/include ${INCLUDES})
 target_link_libraries(sim_mower PRIVATE Threads::Threads cjson m)

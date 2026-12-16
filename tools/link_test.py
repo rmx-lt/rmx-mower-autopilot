@@ -70,7 +70,6 @@ class Link:
         return next((m[2] for m in reversed(self.received[:]) if m[1] == kind), None)
 
     def wait(self, kind, fits, seconds, text):
-        """The first message since the last mark that fits, and its time."""
         end = time.monotonic() + seconds
         while True:
             for when, k, data in self.received[:]:
@@ -80,7 +79,6 @@ class Link:
             time.sleep(0.005)
 
     def mark(self):
-        """Forgets the old messages, but keeps the newest state and telemetry."""
         old = self.received[:]
         newest = {m[1]: m for m in old if m[1] in ("state", "telemetry")}
         self.received[:len(old)] = newest.values()
@@ -99,7 +97,6 @@ class Link:
         self.send("drive", {"seq": self.seq, "v": v, "w": w})
 
     def steer(self, v, w, seconds):
-        """Ten setpoints per second. Returns the mean of each metric in the last second."""
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             asked = time.monotonic()

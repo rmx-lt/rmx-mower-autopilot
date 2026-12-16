@@ -5,5 +5,5 @@ subsystem: link
 feature: direct_link
 layer: product_functions
 description: Opens the network and serves the link on it. One client at a time.
-idf_requires: [esp_http_server, esp_timer, freertos, log, espressif/cjson]
+idf_requires: [esp_http_server, esp_timer, freertos, log, lwip, espressif/cjson]
 uses: [access_point_driver.h, storage_password.h, control.h]

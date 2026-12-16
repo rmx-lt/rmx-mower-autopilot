@@ -7,7 +7,7 @@
 typedef struct {
     double speed, turns;   /* shaft, positive forward (blade: clockwise) */
     double full, deadband; /* turns per second at 100 %, % */
-    bool blocked;
+    bool blocked, keeps;   /* keeps: it goes on without power */
 } sim_shaft_t;
 
 extern sim_shaft_t sim_shaft[3];

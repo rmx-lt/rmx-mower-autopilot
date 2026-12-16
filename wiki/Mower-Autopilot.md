@@ -6,7 +6,7 @@
 - All communications. It drives the SIM7600G-H modem through the gateway board's modem bridge ([Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart)): esp_modem with CMUX and PPP, and the modem pins through the control channel. On top of that it runs MQTT over TLS to the server with the device key and certificate, the NTRIP client, firmware updates, and later a phone link through the C6.
 - On MQTT the mower is one device: the autopilot publishes and receives the `mower/<name>/...` topics, and the gateway board has no MQTT connection ([Mower-Protocol](Mower-Protocol) §1, §3).
 
-**Status:** the first firmware drives the wheels and the blade, measures the battery and runs the test sequences below. It ran all full-power tests on the mower on 2026-12-16, with the mower lifted: [results](Mower-Hardware#what-the-mower-can-do-without-load). Tests on the ground follow in [rmx-mower-autopilot#44](https://github.com/rmx-lt/rmx-mower-autopilot/issues/44). The design is in [`.espstack/architecture/`](https://github.com/rmx-lt/rmx-mower-autopilot/tree/development/.espstack/architecture). The communications follow in [rmx-mower-autopilot#16](https://github.com/rmx-lt/rmx-mower-autopilot/issues/16).
+**Status:** the first firmware drives the wheels and the blade, measures the battery and runs the test sequences below. It ran all full-power tests on the mower on 2026-12-16, with the mower lifted: [results](Mower-Hardware#what-the-mower-can-do-without-load). The design is in [`.espstack/architecture/`](https://github.com/rmx-lt/rmx-mower-autopilot/tree/development/.espstack/architecture). The communications follow in [rmx-mower-autopilot#16](https://github.com/rmx-lt/rmx-mower-autopilot/issues/16).
 
 **Reference code:** the full gateway firmware ran the communications on the gateway's ESP32 and was verified on hardware. The tag [`gateway-full-final`](https://github.com/rmx-lt/rmx-mower-gateway/tree/gateway-full-final) of rmx-mower-gateway keeps it, with its pages `Mower-Gateway-Server-Contract` (broker, TLS chain, ACL, firmware chunks) and `Mower-Gateway-Plan` (certificate dates, risks). The modem facts stay on [Mower-Gateway-SIM7600](Mower-Gateway-SIM7600) and [Mower-Gateway-PPP](Mower-Gateway-PPP).
 
@@ -67,6 +67,8 @@ A serial terminal at 115200 baud also works. Type `help` for all commands. The t
 - `<time>-<name>.csv`: the record of the firmware, every 40 ms, with the settings of the run.
 - `<time>-<name>-time.csv`: the same rows in chart units. It has duty, motor voltage, battery voltage, wheel and blade RPM, speed of each wheel, ground speed, turn rate and distance.
 - `<time>-<name>-steps.csv`: one row for each step and shaft, with the steady values. Use it for charts such as ground speed against duty.
+
+The two benchmarks of 2026-12-16 are in [`records/`](https://github.com/rmx-lt/rmx-mower-autopilot/tree/development/records). To get the `-time.csv` file back, run `python tools/mower_test.py --file <record.csv>`.
 
 The motor voltage is duty times battery voltage, not a measurement. The ground speed comes from the wheel turns, so it is the real speed only if no wheel slips. Power in watts needs the current sensor: [rmx-mower-autopilot#41](https://github.com/rmx-lt/rmx-mower-autopilot/issues/41).
 

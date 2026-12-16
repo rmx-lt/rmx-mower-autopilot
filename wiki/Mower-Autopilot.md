@@ -93,11 +93,12 @@ Without a password, or when the C6 does not answer, there is no network and ever
 The link is at `ws://192.168.4.1/link`. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:
 
 - It supports the modes `idle`, `manual` and `fault`. The server link is not built yet, so the only sides that can drive are the direct link and the tests over USB.
-- While a test runs over USB, `manual_start` fails with `failed`. `stop` over the link ends the test.
-- While the link drives, `run` and `set` over USB answer `busy`. `stop` over USB ends the mode `manual`.
+- While a test runs over USB, the button counts down, or `log` prints, `manual_start` fails with `failed`. `stop` over the link ends the test and the countdown.
+- While the link drives, `run`, `set` and `log` over USB answer `busy`. `stop` over USB and the BOOT button end the mode `manual`.
 - `blade` with `on: true` fails with `failed` while no setpoints arrive, because the blade runs only together with them.
 - The blade runs at 100 % duty.
-- A new speed limit applies at once. It goes to the flash when the mower is idle, because a write to the flash stops both processor cores for a moment.
+- The speed limit also limits the turn rate: in a turn on the spot, no wheel is faster than the limit.
+- A new speed limit applies at once. It goes to the flash when the mower is idle and the motors have no power, because a write to the flash stops both processor cores for a moment.
 - The battery fault uses the setting `battery_crit`.
 
 ### Firmware of the C6

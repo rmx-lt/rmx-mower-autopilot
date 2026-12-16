@@ -155,14 +155,17 @@ static bool begin(const test_sequence_t *sequence)
     return true;
 }
 
-static void start(const test_sequence_t *sequence)
+static bool take(void)
+{
+    const bool taken = control_local_take();
+    if (!taken) printf("busy. The mower is driven over the link. Type stop first\n");
+    return taken;
+}
+
+static void rest(void)
 {
     s_state = IDLE;
-    if (!control_local_take()) {
-        printf("busy. The mower is driven over the link. Type stop first\n");
-        return;
-    }
-    if (!begin(sequence)) control_local_release();
+    control_local_release();
 }
 
 static void finish(const char *why)
@@ -360,15 +363,18 @@ static void run_typed(const test_command_t *c)
                                     .blade = c->value[2],
                                     .ms = seconds * 1000};
     s_typed_step[1] = (test_step_t){.kind = TEST_STEP_DUTY, .ms = 2000};
-    start(&s_typed);
+    begin(&s_typed);
 }
 
 static void stop(void)
 {
     control_local_stop();
-    if (s_state == RUNNING) finish("stopped");
-    else printf("stopped\n");
-    s_state = IDLE;
+    if (s_state == RUNNING) {
+        finish("stopped");
+        return;
+    }
+    printf("stopped\n");
+    rest();
 }
 
 static void obey(const char *line)
@@ -384,11 +390,11 @@ static void obey(const char *line)
         printf("busy. Type stop first\n");
         return;
     }
-    const bool writes = c.kind == TEST_COMMAND_SET || c.kind == TEST_COMMAND_BUTTON || c.kind == TEST_COMMAND_WIFI;
-    if (writes && !control_local_take()) {
-        printf("busy. The mower is driven over the link. Type stop first\n");
-        return;
-    }
+    /* These move the motors, write the flash, or keep this task busy for seconds, as log does. */
+    const bool alone = c.kind == TEST_COMMAND_RUN || c.kind == TEST_COMMAND_DUTY || c.kind == TEST_COMMAND_DRIVE ||
+                       c.kind == TEST_COMMAND_SET || c.kind == TEST_COMMAND_BUTTON || c.kind == TEST_COMMAND_WIFI ||
+                       c.kind == TEST_COMMAND_LOG;
+    if (alone && !take()) return;
     switch (c.kind) {
     case TEST_COMMAND_HELP: print_help(); break;
     case TEST_COMMAND_STATUS: print_status(); break;
@@ -397,7 +403,7 @@ static void obey(const char *line)
     case TEST_COMMAND_SET: change(c.name, c.value[0]); break;
     case TEST_COMMAND_WIFI: set_password(c.name); break;
     case TEST_COMMAND_RUN:
-        if ((sequence = find(c.name, &index))) start(sequence);
+        if ((sequence = find(c.name, &index))) begin(sequence);
         break;
     case TEST_COMMAND_BUTTON:
         if (find(c.name, &index)) change(storage_list_item(SETTING_BUTTON_SEQUENCE).name, index);
@@ -406,14 +412,14 @@ static void obey(const char *line)
     case TEST_COMMAND_DRIVE: run_typed(&c); break;
     default: printf("not understood. Type help\n"); /* the line can hold the Wi-Fi password */
     }
-    if (writes) control_local_release();
+    if (alone && s_state == IDLE) rest();
 }
 
 static void watch_button(int64_t now)
 {
     if (button_driver_read()) {
         if (!s_pressed_us) s_pressed_us = now;
-        if (s_state != IDLE && now - s_pressed_us >= BUTTON_STOP_US) {
+        if ((s_state != IDLE || control_local_remote()) && now - s_pressed_us >= BUTTON_STOP_US) {
             stop();
             s_press_used = true;
         }
@@ -424,7 +430,7 @@ static void watch_button(int64_t now)
     s_press_used = false;
     if (s_state != IDLE || held < BUTTON_MIN_US || held > BUTTON_MAX_US) return;
     s_next = test_sequence_get((unsigned)storage_settings_get(SETTING_BUTTON_SEQUENCE));
-    if (!s_next) return;
+    if (!s_next || !take()) return;
     s_state = COUNTDOWN;
     s_start_us = now;
     printf("button: %s starts in 5 s\n", s_next->name);
@@ -443,8 +449,14 @@ static void run(void *arg)
         if (console_driver_read(line, sizeof line)) obey(line);
         const int64_t now = esp_timer_get_time();
         watch_button(now);
-        if (s_state == COUNTDOWN && now - s_start_us >= COUNTDOWN_US) start(s_next);
-        else if (s_state == RUNNING) run_tick(now);
+        if (s_state == RUNNING) {
+            run_tick(now);
+        } else if (s_state == COUNTDOWN && !control_local_held()) {
+            printf("stopped over the link\n");
+            rest();
+        } else if (s_state == COUNTDOWN && now - s_start_us >= COUNTDOWN_US && !begin(s_next)) {
+            rest();
+        }
         if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS))) wake = xTaskGetTickCount();
     }
 }

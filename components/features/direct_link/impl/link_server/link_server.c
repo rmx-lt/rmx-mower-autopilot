@@ -1,3 +1,4 @@
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,10 +22,12 @@
 #define PING_US 1000000
 #define SILENCE_US 5000000
 #define SOCKET_WAIT_S 1
+#define ASK_AGAIN_US 1000000 /* the server has room for 6 requests, and a close must always fit */
 
 static const char *TAG = "link";
 static httpd_handle_t s_server;
 static QueueHandle_t s_queue; /* texts for the client, each one allocated */
+static atomic_bool s_asked;
 
 /* Only the server task uses these. */
 static int s_client = -1;
@@ -51,12 +54,13 @@ static void drop_client(const char *why)
     s_client = -1;
     control_close(CONTROL_LINK);
     empty_queue();
-    httpd_sess_trigger_close(s_server, fd);
+    if (httpd_sess_trigger_close(s_server, fd) != ESP_OK) ESP_LOGE(TAG, "the socket stays open");
 }
 
-/* Runs in the server task, at least with each telemetry message. If one request for it is lost, the next one does the work. */
+/* Runs in the server task, at least with each telemetry message. */
 static void serve_client(void *arg)
 {
+    atomic_store(&s_asked, false);
     if (s_client < 0) {
         empty_queue();
         return;
@@ -87,6 +91,15 @@ static void queue_message(const char *type, const char *json)
     if (!text) return;
     snprintf(text, size, "{\"type\":\"%s\",\"data\":%s}", type, json);
     if (xQueueSend(s_queue, &text, 0) != pdTRUE) free(text);
+}
+
+static void ask_server(void)
+{
+    static int64_t asked_us;
+    const int64_t now = esp_timer_get_time();
+    if (!uxQueueMessagesWaiting(s_queue) || (atomic_load(&s_asked) && now - asked_us < ASK_AGAIN_US)) return;
+    asked_us = now;
+    atomic_store(&s_asked, true);
     httpd_queue_work(s_server, serve_client, NULL);
 }
 
@@ -107,16 +120,27 @@ static esp_err_t take_client(httpd_req_t *request)
     s_heard_us = esp_timer_get_time();
     s_ping_us = s_heard_us;
     ESP_LOGI(TAG, "link open");
-    control_open(CONTROL_LINK, queue_message);
+    control_open(CONTROL_LINK, queue_message, ask_server);
     return ESP_OK;
+}
+
+/* The JSON reader calls itself for each level, and the stack is small. */
+static bool too_deep(const char *c)
+{
+    int level = 0;
+    bool text = false;
+    for (; *c; c++) {
+        if (text && *c == '\\' && c[1]) c++;
+        else if (*c == '"') text = !text;
+        else if (!text) level += (*c == '[' || *c == '{') - (*c == ']' || *c == '}');
+        if (level > MAX_NESTING) return true;
+    }
+    return false;
 }
 
 static void read_message(const char *text)
 {
-    /* The JSON reader calls itself for each level, and the stack is small. */
-    int levels = 0;
-    for (const char *c = text; *c; c++) levels += *c == '[' || *c == '{';
-    if (levels > MAX_NESTING) return;
+    if (too_deep(text)) return;
     cJSON *root = cJSON_Parse(text);
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "type"));
     char *data = type ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(root, "data")) : NULL;

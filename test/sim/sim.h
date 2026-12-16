@@ -24,6 +24,7 @@ extern int sim_mutex_errors;
 
 /* A client of the direct link. It answers pings while sim_client_alive is set. */
 extern bool sim_client_alive;
+extern bool sim_send_blocks; /* each send waits 1 s and fails, as with full buffers */
 bool sim_link_open(const char *origin); /* NULL: not a browser. False if refused */
 void sim_link_send(const char *text);
 void sim_link_leave(void);

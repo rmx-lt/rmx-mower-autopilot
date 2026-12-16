@@ -193,8 +193,11 @@ def full(link):
 
 
 def rest(link, text):
-    link.wait("telemetry", lambda t: not link.last("telemetry")["metrics"]["blade.on"] and all(
-        abs(link.last("telemetry")["metrics"][f"drive.{s}.speed"]) < 0.05 for s in ("left", "right")), 3, text)
+    def still(_):
+        m = link.last("telemetry")["metrics"]
+        return not m["blade.on"] and abs(m["blade.rpm"]) < 100 and all(
+            abs(m[f"drive.{side}.speed"]) < 0.05 for side in ("left", "right"))
+    link.wait("telemetry", still, 5, text)
 
 
 def stop(link):
@@ -202,7 +205,7 @@ def stop(link):
     link.command("stop")
     link.wait_mode("idle")
     rest(link, "the wheels or the blade still run after stop")
-    return f"all off, wheels still after {time.monotonic() - asked:.1f} s"
+    return f"wheels and blade still after {time.monotonic() - asked:.1f} s"
 
 
 def silence(link):
@@ -221,9 +224,11 @@ def silence(link):
 
 
 def again(link):
+    link.steer(0.3, 0, 1)
     link.ws.close()
     link.open()
     link.wait("state", lambda s: s["mode"] == "idle", 2, "the mower is not idle after the link closed")
+    rest(link, "the wheels or the blade still run after the link closed")
 
 
 STEPS = (("the mower answers", answers), ("wrong commands are refused", refused), ("manual mode", manual),
@@ -276,6 +281,7 @@ def main():
             try:
                 link.command("stop")
             except Exception as e:
+                good = False
                 print(f"`stop` got no answer ({e}). Without the link, the mower stops by itself after 0.5 s")
             if link.delays:
                 ordered = sorted(link.delays)

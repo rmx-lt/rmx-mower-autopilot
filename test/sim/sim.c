@@ -50,7 +50,7 @@ static void physics(double dt)
         sim_shaft_t *m = &sim_shaft[i];
         const double power = sim_power(i), above = fmax(0, fabs(power) - m->deadband) / (100 - m->deadband);
         const double wanted = copysign(above * m->full, power);
-        m->speed = m->blocked ? 0 : m->speed + (wanted - m->speed) * dt / (power == 0 ? 0.08 : 0.15);
+        m->speed = m->blocked ? 0 : m->keeps && power == 0 ? m->speed : m->speed + (wanted - m->speed) * dt / (power == 0 ? 0.08 : 0.15);
         m->turns += m->speed * dt;
     }
 }

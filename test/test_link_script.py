@@ -10,7 +10,7 @@ from websockets.sync.server import serve
 SCRIPT = pathlib.Path(__file__).parent.parent / "tools" / "link_test.py"
 
 
-def run(mower_program, *faults):
+def run(mower_program, *faults, at_full_power=None):
     mower = subprocess.Popen([mower_program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
     client = []
 
@@ -30,6 +30,8 @@ def run(mower_program, *faults):
         client.append(ws)
         tell("OPEN")
         for text in ws:
+            if at_full_power and '"v": 5,' in text:
+                tell(at_full_power)
             tell("SEND " + text)
         if client[-1] is ws:
             client.clear()
@@ -56,4 +58,7 @@ assert '"event": "drive_timeout"' in log and '"mode": "manual"' in log
 code, text, log = run(sys.argv[1], "BLOCK 1")
 assert code == 1 and "forward: FAIL" in text and "motor_stall" in log
 assert '"cmd": "stop"' in log.splitlines()[-3] + log.splitlines()[-2] + log.splitlines()[-1] + "".join(log.splitlines()[-12:])
+
+code, text, log = run(sys.argv[1], at_full_power="KEEP 2")
+assert code == 1 and "stop: FAIL: the wheels or the blade still run" in text
 print("link script: all passed")

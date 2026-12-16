@@ -1,9 +1,12 @@
 #include <math.h>
 #include <string.h>
 #include "battery_level.h"
+#include "certificate_check.h"
 #include "check.h"
 #include "motor_guard.h"
 #include "mower_mode.h"
+#include "name_answer.h"
+#include "psa/crypto.h"
 #include "shaft_motion.h"
 #include "test_command.h"
 #include "test_sequence.h"
@@ -170,7 +173,8 @@ static void command_tests(void)
     CHECK(c.kind == TEST_COMMAND_RUN && strcmp(c.name, "steps") == 0);
     c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
     CHECK(c.kind == TEST_COMMAND_WIFI && strlen(c.name) == 63);
-    const char *const bad[] = {"", "run", "run steps now", "duty 1 2 3", "duty 1 2 3 x", "duty 1 2 3 nan", "duty 1 2 3 4 5",
+    CHECK(test_command_parse("cert").kind == TEST_COMMAND_CERT);
+    const char *const bad[] = {"", "cert now", "run", "run steps now", "duty 1 2 3", "duty 1 2 3 x", "duty 1 2 3 nan", "duty 1 2 3 4 5",
                                "set kp", "stopp", "wifi", "wifi two words",
                                "wifi 0123456789012345678901234567890123456789012345678901234567890123"};
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(test_command_parse(bad[i]).kind == TEST_COMMAND_INVALID);
@@ -189,8 +193,96 @@ static void sequence_tests(void)
     CHECK(test_sequence_judge(50, 40, 43, 40) && !test_sequence_judge(50, 40, 45, 40) && !test_sequence_judge(50, -40, 40, 40));
 }
 
+static const char *check(const char *file, const char *wanted, certificate_check_t *out)
+{
+    char *text = read_certificate(file);
+    const char *wrong = certificate_check_read(text, wanted, out);
+    free(text);
+    return wrong;
+}
+
+static void certificate_tests(void)
+{
+    certificate_check_t c;
+    const char *const name = "mower-01.direct.rmx.lt";
+    CHECK(!check("mower", NULL, &c) && strcmp(c.name, name) == 0);
+    CHECK(c.until == 2087901296); /* 2036-02-29 12:34:56 */
+    CHECK(!check("next", name, &c) && c.until == 2114380800);
+    CHECK(!check("large", name, &c));
+    CHECK(strstr(check("mixed", NULL, &c), "does not fit"));
+    CHECK(strstr(check("other", name, &c), "another name") && !check("other", NULL, &c));
+    CHECK(strstr(check("foreign", NULL, &c), "not for a name under"));
+    CHECK(strstr(check("ca", NULL, &c), "private key")); /* a certificate without a key */
+    CHECK(certificate_check_read("", NULL, &c));
+
+    char *text = read_certificate("mower");
+    char *last = strstr(text, "-----END CERTIFICATE-----");
+    last = strstr(last + 1, "-----END CERTIFICATE-----");
+    memcpy(last - 100, "??????????", 10); /* the intermediate is damaged */
+    CHECK(strstr(certificate_check_read(text, NULL, &c), "not readable"));
+    *strstr(text, "-----BEGIN CERTIFICATE-----") = 0;
+    CHECK(certificate_check_read(text, NULL, &c)); /* only the key */
+    free(text);
+}
+
+/* A question for name with the type, and an additional record as real clients send it. */
+static size_t ask(uint8_t *m, const char *name, int type)
+{
+    static const uint8_t head[] = {0x12, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1};
+    memcpy(m, head, sizeof head);
+    size_t size = sizeof head;
+    while (*name) {
+        const size_t label = strcspn(name, ".");
+        m[size++] = label;
+        memcpy(m + size, name, label);
+        size += label;
+        name += label + (name[label] == '.');
+    }
+    const uint8_t tail[] = {0, 0, type, 0, 1, 0, 0, 41, 4, 0, 0, 0, 0, 0, 0, 0};
+    memcpy(m + size, tail, sizeof tail);
+    return size + sizeof tail;
+}
+
+static void name_tests(void)
+{
+    const char *const own = "mower-01.direct.rmx.lt";
+    uint8_t m[512];
+    const size_t question = 12 + 24 + 4;
+    CHECK(ask(m, "Mower-01.DIRECT.rmx.lt", 1) == question + 11);
+    CHECK(name_answer_write(m, question + 11, sizeof m, own) == question + 16);
+    const uint8_t head[] = {0x12, 0x34, 0x85, 0, 0, 1, 0, 1, 0, 0, 0, 0}, address[] = {0, 4, 192, 168, 4, 1};
+    CHECK(memcmp(m, head, sizeof head) == 0 && memcmp(m + question + 10, address, sizeof address) == 0);
+
+    /* IPv6 or HTTPS record of the own name: it exists, but has none. Then a client uses the address above. */
+    size_t size = ask(m, own, 28);
+    CHECK(name_answer_write(m, size, sizeof m, own) == question && m[3] == 0 && m[7] == 0);
+
+    const char *const others[] = {"app.rmx.lt", "mower-02.direct.rmx.lt", "direct.rmx.lt", "x.mower-01.direct.rmx.lt"};
+    for (int i = 0; i < 4; i++) {
+        size = ask(m, others[i], 1);
+        CHECK(name_answer_write(m, size, sizeof m, own) == size - 11 && (m[3] & 15) == 5 && m[7] == 0);
+    }
+    size = ask(m, own, 1);
+    CHECK(name_answer_write(m, size, sizeof m, "") == question && (m[3] & 15) == 5); /* no certificate, no own name */
+
+    /* What is no question gets no answer: a short message, an answer, a label that is too long. */
+    for (size_t i = 0; i < question; i++) {
+        ask(m, own, 1);
+        CHECK(name_answer_write(m, i, sizeof m, own) == 0);
+    }
+    size = ask(m, own, 1);
+    m[2] = 0x80;
+    CHECK(name_answer_write(m, size, sizeof m, own) == 0);
+    size = ask(m, own, 1);
+    m[12] = 0xC0;
+    CHECK(name_answer_write(m, size, sizeof m, own) == 0);
+    size = ask(m, own, 1);
+    CHECK(name_answer_write(m, size, size, own) == 0); /* no room for the address */
+}
+
 int main(void)
 {
+    CHECK(psa_crypto_init() == PSA_SUCCESS);
     shaft_tests();
     mix_tests();
     control_tests();
@@ -199,5 +291,7 @@ int main(void)
     command_tests();
     mode_tests();
     sequence_tests();
+    certificate_tests();
+    name_tests();
     puts("logic: all passed");
 }

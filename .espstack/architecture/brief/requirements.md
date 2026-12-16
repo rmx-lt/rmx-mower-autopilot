@@ -2,6 +2,8 @@
 
 The owner let the agent fill in these requirements on 2026-12-16. A number without a source is a starting value, which a test on the mower can change.
 
+The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-server-app/issues/196 on 2026-12-16: F-REQ-042 to F-REQ-045 and NF-REQ-003.
+
 ## Motors and encoders
 
 | ID | Title | Requirement |
@@ -44,7 +46,10 @@ The owner let the agent fill in these requirements on 2026-12-16. A number witho
 |---|---|---|
 | F-REQ-040 | Wi-Fi network | The mower has its own Wi-Fi network with WPA2 or WPA3. A phone or a laptop joins it and gets an address. Without the Wi-Fi chip, the rest of the firmware works. |
 | F-REQ-041 | Wi-Fi password | Each mower has its own password of 12 to 63 characters. It is set over USB, stays after a restart and is never shown. Without a password there is no network. |
-| F-REQ-042 | Direct link | One phone or laptop at a time controls the mower over a WebSocket, with the messages of wiki Mower-Protocol §17. A web page from another address cannot use the link. |
+| F-REQ-042 | Direct link | One phone or laptop at a time controls the mower over an encrypted WebSocket, with the messages of wiki Mower-Protocol §17. Only a page from `https://app.rmx.lt` or a program that is not a browser can use the link. |
+| F-REQ-043 | Name and internet | The mower answers for its own name on its network and refuses all other names. A phone keeps its mobile internet while it is on the network. |
+| F-REQ-044 | Certificate | The mower keeps the certificate of the link and its key. A new one comes over the link or over USB, and is used from the next connection without a restart. It replaces the old one only if the key fits, and over the link only if the name stays the same. The key is never shown. |
+| F-REQ-045 | Second connection | While a new connection opens, the setpoints of the open one have no gap of 0.5 s. |
 
 ## Control
 
@@ -61,3 +66,4 @@ The owner let the agent fill in these requirements on 2026-12-16. A number witho
 |---|---|---|
 | NF-REQ-001 | Host tests | The logic for rotation, speed control, stall, battery level, commands and sequences runs on a computer without the board. |
 | NF-REQ-002 | Public repository | The firmware and its logs hold no secret and no personal data. |
+| NF-REQ-003 | Memory | The record of a test takes memory only while the test runs. When memory is short, the mower refuses the connection or the test, and does not restart. |

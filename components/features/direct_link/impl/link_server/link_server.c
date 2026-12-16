@@ -12,10 +12,14 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "link_encryption.h"
 #include "lwip/sockets.h"
+#include "name_server.h"
 #include "storage_password.h"
 
-#define OWN_PAGE "http://192.168.4.1"
+#define APP_PAGE "https://app.rmx.lt"
+#define PORT 443
+#define MAX_SOCKETS 3 /* each one takes about 35 KB: the client, the next one, and one that says nothing */
 #define MAX_MESSAGE 4096
 #define MAX_NESTING 16
 #define QUEUED 32
@@ -23,6 +27,9 @@
 #define PING_US 1000000
 #define SILENCE_US 5000000
 #define SOCKET_WAIT_S 1
+#define OPEN_WAIT_MS 3000
+#define OPEN_WAIT_BUSY_MS 300 /* the setpoints of the open link wait meanwhile, and after 500 ms the motors stop */
+#define PRESENT_US 1500000 /* a client answers each ping */
 #define ASK_AGAIN_US 1000000 /* the server has room for 6 requests, and a close must always fit */
 
 static const char *TAG = "link";
@@ -104,19 +111,36 @@ static void ask_server(void)
     httpd_queue_work(s_server, serve_client, NULL);
 }
 
+/* A client that comes back by itself must know that another one took its place, or the two close each other for ever.
+ * It answers with its own close, and then the server closes the socket. */
+static void replace_client(void)
+{
+    if (s_client < 0) return;
+    static const uint8_t reason[] = {4001 >> 8, 4001 & 0xFF, 'r', 'e', 'p', 'l', 'a', 'c', 'e', 'd'};
+    httpd_ws_frame_t frame = {.final = true, .type = HTTPD_WS_TYPE_CLOSE, .payload = (uint8_t *)reason, .len = sizeof reason};
+    if (httpd_ws_send_frame_async(s_server, s_client, &frame) != ESP_OK) {
+        drop_client("a new client came");
+        return;
+    }
+    ESP_LOGI(TAG, "link closed: a new client came");
+    s_client = -1;
+    control_close(CONTROL_LINK);
+    empty_queue();
+}
+
 /* Keeps the web pages of other addresses away. A program that is not a browser sends no Origin. */
 static esp_err_t check_origin(httpd_req_t *request)
 {
-    char origin[sizeof OWN_PAGE];
+    char origin[sizeof APP_PAGE];
     if (httpd_req_get_hdr_value_len(request, "Origin") == 0) return ESP_OK;
-    if (httpd_req_get_hdr_value_str(request, "Origin", origin, sizeof origin) == ESP_OK && strcmp(origin, OWN_PAGE) == 0) return ESP_OK;
+    if (httpd_req_get_hdr_value_str(request, "Origin", origin, sizeof origin) == ESP_OK && strcmp(origin, APP_PAGE) == 0) return ESP_OK;
     httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, NULL);
     return ESP_FAIL;
 }
 
 static esp_err_t take_client(httpd_req_t *request)
 {
-    drop_client("a new client came");
+    replace_client();
     s_client = httpd_req_to_sockfd(request);
     /* Without it, TCP holds a small message back until the client confirms the one before, up to 0.2 s. */
     setsockopt(s_client, IPPROTO_TCP, TCP_NODELAY, &(int){1}, sizeof(int));
@@ -167,6 +191,12 @@ static esp_err_t receive(httpd_req_t *request)
     return ESP_OK;
 }
 
+static esp_err_t open_socket(httpd_handle_t server, int fd)
+{
+    const bool busy = s_client >= 0 && esp_timer_get_time() - s_heard_us < PRESENT_US;
+    return link_encryption_start(server, fd, busy ? OPEN_WAIT_BUSY_MS : OPEN_WAIT_MS);
+}
+
 static void close_socket(httpd_handle_t server, int fd)
 {
     if (fd == s_client) {
@@ -195,9 +225,12 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.task_priority = priority;
     config.stack_size = stack_size;
+    config.server_port = PORT;
+    config.max_open_sockets = MAX_SOCKETS;
     config.lru_purge_enable = true;
     config.recv_wait_timeout = SOCKET_WAIT_S;
     config.send_wait_timeout = SOCKET_WAIT_S;
+    config.open_fn = open_socket;
     config.close_fn = close_socket;
     static const httpd_uri_t link = {
         .uri = "/link",
@@ -209,6 +242,7 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     };
     err = httpd_start(&s_server, &config);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &link);
+    if (err == ESP_OK) err = name_server_start();
     if (err != ESP_OK) ESP_LOGE(TAG, "the link does not start: %s", esp_err_to_name(err));
     return err;
 }

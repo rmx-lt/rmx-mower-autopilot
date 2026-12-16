@@ -28,7 +28,7 @@ cmake --build build/test
 ctest --test-dir build/test --output-on-failure
 ```
 
-`test_firmware` runs the whole firmware against a simulated mower. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
+`test_firmware` runs the whole firmware against a simulated mower. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
 
 ## Run a test
 
@@ -88,6 +88,26 @@ The mower opens its own Wi-Fi network `mower` through the ESP32-C6 on the board.
 
 Without a password, or when the C6 does not answer, there is no network and everything else works.
 
+The mower gives the client an address without a router, so a phone keeps its mobile internet. The mower also answers DNS questions: its own name gets `192.168.4.1`, and every other name is refused.
+
+### Certificate of the link
+
+The link is encrypted, so the mower needs a certificate and its private key. Without them the network is open, but every connection to the link is refused. The name in the certificate is the name of the mower on the link, for example `mower-01.direct.rmx.lt`.
+
+1. Get the files in PEM format: the private key, the certificate of the mower, and the intermediate certificates. Together they have at most 8192 bytes.
+2. Run `python tools/mower_test.py COM5 cert <key file> <certificate file> <intermediate file>`. One file with everything in this order also works.
+3. Read the answer. The next connection uses the new certificate, without a restart.
+
+The mower checks that it can read everything, that the key fits the certificate, and that the name is under `direct.rmx.lt`. If a check fails, it says which one, and the old certificate stays. The key is not shown on the terminal or in the log.
+
+Later the app replaces the certificate over the link with the command `cert` ([Mower-Protocol §17.6](Mower-Protocol#176-certificate-of-the-link)). There, the name must be the name of the stored certificate. Over USB, any name under `direct.rmx.lt` is accepted.
+
+Use a key of the type ECDSA P-256. The chip computes this curve in hardware, and a new connection takes about 100 ms. With an RSA key it took 0.75 s, and the setpoints of an open link would stop.
+
+For a test without a real certificate, run `python test/make_certificates.py <folder>`. It makes a CA (the issuer that a client trusts) and test certificates for `mower-01.direct.rmx.lt`. Keep the folder outside of the repository.
+
+### Measured values
+
 Measured on 2026-12-16 with a laptop next to the mower, and the mower lifted:
 
 | What | Result |
@@ -99,11 +119,22 @@ Measured on 2026-12-16 with a laptop next to the mower, and the mower lifted:
 | Wi-Fi cut at 0.3 m/s with the blade on | Wheels still after 0.56 s. The blade has no power either, and turns without it until 2.0 s |
 | Longest motor control cycle with Wi-Fi traffic, motors off | 5.2 ms in place of 3 ms |
 
+Those values are without encryption. Measured on 2026-12-17 with the encrypted link and a test certificate as large as the real one, 5 KB with four certificates:
+
+| What | Result |
+|---|---|
+| Delay of an answer over the link while the motors run | 5 ms, 99 % below 15 ms. Once it was 310 ms, when another client connected and said nothing |
+| New connection | 87 to 112 ms in the mower, about 170 ms for the laptop |
+| Six new clients, one after the other | No restart. Each one was open after at most 172 ms |
+| Free memory | 295 KB with one connection, 260 KB with two, 138 KB with two connections while `benchmark_blade` runs |
+| Setpoints stop | Motors off after 0.51 s |
+| New certificate over the link | Used from the next connection, no restart. Tested with 8192 bytes, the largest one |
+
 The range outdoors is not measured yet.
 
 ### Control over the link
 
-The link is at `ws://192.168.4.1/link`. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:
+The link is at `wss://<name in the certificate>/link`, port 443. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:
 
 - It supports the modes `idle`, `manual` and `fault`. The server link is not built yet, so the only sides that can drive are the direct link and the tests over USB.
 - While a test runs over USB, the button counts down, or `log` prints, `manual_start` fails with `failed`. `stop` over the link ends the test and the countdown.
@@ -113,6 +144,10 @@ The link is at `ws://192.168.4.1/link`. Its messages are the ones of [Mower-Prot
 - The speed limit also limits the turn rate: in a turn on the spot, no wheel is faster than the limit.
 - A new speed limit applies at once. It goes to the flash when the mower is idle and the motors have no power, because a write to the flash stops both processor cores for a moment.
 - The battery fault uses the setting `battery_crit`.
+- At most three connections are open at a time, because each one takes about 35 KB of memory. With less than 80 KB free, the mower refuses a new one.
+- A new client closes the older one with the WebSocket code 4001 and the reason `replaced`. A client that gets it must not connect again by itself.
+- While a client drives, another one has 0.3 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.5 s without a setpoint, and the setpoints wait while a connection opens.
+- `cert` fails with `failed` while a test runs over USB or the motors are not off yet. Send all parts again later.
 
 ### Test from a laptop
 
@@ -122,9 +157,16 @@ The link is at `ws://192.168.4.1/link`. Its messages are the ones of [Mower-Prot
 2. Join the Wi-Fi network `mower` with the laptop.
 3. Run `python tools/link_test.py` and press Enter.
 
-It tests the answer of the mower, refused commands, forward, backward, a turn, the blade, everything at full power, `stop`, setpoints that stop arriving, and a closed link. It takes about 35 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+| Option | When to use it |
+|---|---|
+| `--name mower-02.direct.rmx.lt` | The certificate is for another name than `mower-01.direct.rmx.lt` |
+| `--ca <folder>/ca.pem` | The mower has a test certificate. Without this option, only a certificate of a public issuer is accepted |
+| `--cert <folder>/next.pem` | The test also replaces the certificate of the mower |
+| `--yes` | No question before the start |
 
-Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it.
+It tests the answer of the mower, refused commands, forward, backward, a turn, the blade, everything at full power, `stop`, setpoints that stop arriving, and a closed link. It also opens other connections while the mower drives, and six new clients one after the other. It takes about 40 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+
+Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it. The text of a certificate is not in it either.
 
 ### Firmware of the C6
 

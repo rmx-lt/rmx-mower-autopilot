@@ -35,7 +35,12 @@ esp_err_t access_point_driver_open(const char *name, const char *password)
     esp_err_t err = esp_netif_init();
     if (err == ESP_OK) err = esp_event_loop_create_default();
     if (err != ESP_OK) return err;
-    if (!esp_netif_create_default_wifi_ap()) return ESP_ERR_NO_MEM;
+    esp_netif_t *network = esp_netif_create_default_wifi_ap();
+    if (!network) return ESP_ERR_NO_MEM;
+    /* Without a router in the address offer, a phone keeps its mobile internet. */
+    uint8_t router = 0;
+    err = esp_netif_dhcps_option(network, ESP_NETIF_OP_SET, ESP_NETIF_ROUTER_SOLICITATION_ADDRESS, &router, sizeof router);
+    if (err != ESP_OK) return err;
 
     const wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&init);

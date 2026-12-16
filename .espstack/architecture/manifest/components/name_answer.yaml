@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: name_answer
+subsystem: link
+feature: direct_link
+layer: algorithms
+description: "Writes the answer to a DNS question: the address for the own name, a refusal for the others."
+interfaces: [{header: name_answer.h}]

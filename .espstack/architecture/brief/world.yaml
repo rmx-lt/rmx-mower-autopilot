@@ -15,7 +15,7 @@ context:
     - {from: computer, to: system, data: commands}
     - {from: system, to: computer, data: "live values, test results"}
     - {from: tester, to: system, data: start button}
-    - {from: phone, to: system, data: driving commands}
+    - {from: phone, to: system, data: "driving commands, new certificate"}
     - {from: system, to: phone, data: "state, wheel speeds, battery"}
     - {from: system, to: mower, data: motor power}
     - {from: mower, to: system, data: "shaft angles, battery voltage"}
@@ -51,7 +51,7 @@ hardware:
       name: Wi-Fi chip
       bus: wifi_sdio
       description: "ESP32-C6 on the module, with ESP-Hosted firmware: https://github.com/jRmx0/esp-knowledge/blob/main/boards/jc-esp32p4-m3-dev.md#what-it-is"
-    - {id: flash_memory, name: flash, bus: flash_spi, description: Holds the settings and the last test record.}
+    - {id: flash_memory, name: flash, bus: flash_spi, description: "Holds the settings, the certificate and the last test record."}
 interfaces:
   - id: test_console
     name: Test console
@@ -64,6 +64,6 @@ interfaces:
     name: Direct Wi-Fi link
     change: evolving
     owner: blade-of-grass
-    other_side: [the laptop script, the driving page of the app]
+    other_side: [the laptop script, the app]
     between: [phone]
     description: "Wiki Mower-Protocol, Direct link (Wi-Fi)."

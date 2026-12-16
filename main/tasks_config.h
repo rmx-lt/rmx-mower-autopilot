@@ -7,6 +7,7 @@
 #define TASK_CONTROL_PRIORITY 8
 #define TASK_CONTROL_STACK 6144
 #define TASK_LINK_PRIORITY 7
-#define TASK_LINK_STACK 8192
+/* The encryption and the check of a certificate need most of it. */
+#define TASK_LINK_STACK 16384
 #define TASK_TEST_PRIORITY 5
-#define TASK_TEST_STACK 6144
+#define TASK_TEST_STACK 10240

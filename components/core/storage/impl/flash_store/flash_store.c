@@ -1,10 +1,12 @@
 #include <math.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 #include "esp_partition.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "storage_boot.h"
+#include "storage_certificate.h"
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -16,6 +18,7 @@
 #define PASSWORD_KEY "wifi_password"
 #define PASSWORD_MIN 12
 #define BOOT_KEY "boot"
+#define CERTIFICATE_KEY "certificate"
 
 /* Names are NVS keys: at most 15 characters. */
 static const storage_list_item_t s_table[SETTING_COUNT] = {
@@ -136,6 +139,25 @@ esp_err_t storage_password_edit_set(const char *password)
         if (password[i] < ' ' || password[i] > '~') return ESP_ERR_INVALID_ARG;
     }
     const esp_err_t err = nvs_set_str(s_nvs, PASSWORD_KEY, password);
+    return err == ESP_OK ? nvs_commit(s_nvs) : err;
+}
+
+esp_err_t storage_certificate_init(void) { return storage_settings_init(); }
+
+char *storage_certificate_get(void)
+{
+    size_t size = 0;
+    if (nvs_get_blob(s_nvs, CERTIFICATE_KEY, NULL, &size) != ESP_OK) return NULL;
+    char *text = calloc(1, size + 1);
+    if (text && nvs_get_blob(s_nvs, CERTIFICATE_KEY, text, &size) == ESP_OK) return text;
+    free(text);
+    return NULL;
+}
+
+/* A blob: a string of NVS has at most 4000 bytes. NVS removes the old one only after the new one is whole. */
+esp_err_t storage_certificate_set(const char *text)
+{
+    const esp_err_t err = nvs_set_blob(s_nvs, CERTIFICATE_KEY, text, strlen(text));
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
 

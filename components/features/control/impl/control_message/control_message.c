@@ -1,10 +1,13 @@
 #include "control_message.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
 
 #define ID_CHARACTERS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+#define MAX_PARTS 8
+#define MAX_PART 2048
 
 static const char *const s_limit[CONTROL_MESSAGE_LIMITS] = {"max", "transit", "edge", "fill", "manual"};
 
@@ -15,6 +18,7 @@ static const struct { const char *name; control_message_kind_t kind; } s_command
     {"blade", CONTROL_MESSAGE_BLADE},
     {"clear_fault", CONTROL_MESSAGE_CLEAR_FAULT},
     {"speed_limit", CONTROL_MESSAGE_SPEED_LIMIT},
+    {"cert", CONTROL_MESSAGE_CERT},
 };
 
 static bool read_limits(const cJSON *limits, control_message_command_t *out)
@@ -30,6 +34,26 @@ static bool read_limits(const cJSON *limits, control_message_command_t *out)
         out->limit[i] = cJSON_IsNull(field) ? 0 : field->valuedouble;
     }
     return true;
+}
+
+/* 0 if it is not a whole number from 1 to max */
+static int read_count(const cJSON *number, int max)
+{
+    const double v = cJSON_IsNumber(number) ? number->valuedouble : 0;
+    return v >= 1 && v <= max && v == floor(v) ? (int)v : 0;
+}
+
+static bool read_part(const cJSON *root, control_message_command_t *out)
+{
+    const char *data = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "data"));
+    out->parts = read_count(cJSON_GetObjectItemCaseSensitive(root, "parts"), MAX_PARTS);
+    out->part = read_count(cJSON_GetObjectItemCaseSensitive(root, "part"), out->parts);
+    const size_t length = data ? strlen(data) : 0;
+    if (!out->part || !length || length > MAX_PART) return false;
+    for (size_t i = 0; i < length; i++) if ((unsigned char)data[i] > 127) return false;
+    out->data = malloc(length + 1);
+    if (out->data) memcpy(out->data, data, length + 1);
+    return out->data;
 }
 
 static control_message_kind_t read_kind(const cJSON *root, control_message_command_t *out)
@@ -50,6 +74,7 @@ static control_message_kind_t read_kind(const cJSON *root, control_message_comma
     if (s_commands[i].kind == CONTROL_MESSAGE_BLADE && !cJSON_IsBool(on)) return CONTROL_MESSAGE_BAD;
     if (s_commands[i].kind == CONTROL_MESSAGE_SPEED_LIMIT &&
         !read_limits(cJSON_GetObjectItemCaseSensitive(root, "limits"), out)) return CONTROL_MESSAGE_BAD;
+    if (s_commands[i].kind == CONTROL_MESSAGE_CERT && !read_part(root, out)) return CONTROL_MESSAGE_BAD;
     return s_commands[i].kind;
 }
 
@@ -101,7 +126,7 @@ static char *finish(cJSON *root)
     return text;
 }
 
-char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, const float *limits)
+char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result)
 {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "id", command->id);
@@ -110,14 +135,15 @@ char *control_message_write_ack(const control_message_command_t *command, const 
     cJSON_AddStringToObject(root, "state", error ? "failed" : "done");
     if (error) cJSON_AddStringToObject(root, "error", error);
     if (error && text) cJSON_AddStringToObject(root, "message", text);
-    if (limits) add_limits(root, "result", limits);
+    if (result.limits) add_limits(root, "result", result.limits);
+    if (result.key) cJSON_AddNumberToObject(cJSON_AddObjectToObject(root, "result"), result.key, result.number);
     return finish(root);
 }
 
 char *control_message_write_state(const control_message_state_t *state)
 {
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "protocol", "0.3");
+    cJSON_AddStringToObject(root, "protocol", "0.4");
     cJSON_AddNumberToObject(root, "boot", state->boot);
     cJSON_AddStringToObject(root, "firmware", state->firmware);
     cJSON_AddNullToObject(root, "previous");
@@ -135,6 +161,8 @@ char *control_message_write_state(const control_message_state_t *state)
         cJSON_AddNullToObject(root, "fault");
     }
     add_limits(root, "speed_limit", state->limit);
+    if (state->cert_until) cJSON_AddNumberToObject(root, "cert_until", state->cert_until);
+    else cJSON_AddNullToObject(root, "cert_until");
     return finish(root);
 }
 

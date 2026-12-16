@@ -75,12 +75,24 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The phone asks for the manual mode and gets an error.
 3. The phone sends `stop`. The mower stops, whoever was in control.
 
+### SC-12 The first certificate
+
+1. The person types the certificate and its key over USB, with `tools/mower_test.py`.
+2. The mower checks them, stores them, and opens the encrypted link with them.
+3. If they do not fit, the mower says why and keeps the old ones.
+
+### SC-13 The certificate is renewed
+
+1. The phone sees in the state when the certificate of the mower ends, and the server has a newer one.
+2. The phone sends the new one over the link while the mower is idle.
+3. The mower checks it, stores it, and uses it from the next connection. The open link stays open.
+
 ## Out of scope
 
 - Server link, MQTT, modem and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - Paths, positioning and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
-- The driving page for the phone: it gets its own issue after https://github.com/rmx-lt/rmx-mower-autopilot/issues/27.
+- The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves no page.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.
 
 ## Glossary

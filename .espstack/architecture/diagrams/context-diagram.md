@@ -14,7 +14,7 @@ flowchart TD
   n_tester -- "commands" --> n_computer
   n_computer <-- "↓ commands<hr/>↑ live values, test results" --> n_system
   n_tester -- "start button" --> n_system
-  n_system <-- "↓ state, wheel speeds, battery<hr/>↑ driving commands" --> n_phone
+  n_system <-- "↓ state, wheel speeds, battery<hr/>↑ driving commands,<br/>new certificate" --> n_phone
   n_system <-- "↓ motor power<hr/>↑ shaft angles,<br/>battery voltage" --> n_mower
   classDef subject stroke-width:3px
   class n_system subject

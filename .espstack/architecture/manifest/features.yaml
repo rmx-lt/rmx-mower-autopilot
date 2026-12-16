@@ -2,7 +2,7 @@
 version: 1
 core:
   - id: storage
-    description: The settings, the Wi-Fi password and the last test record in flash. Its one component is the only writer of the flash.
+    description: The settings, the Wi-Fi password, the certificate and the last test record in flash. Its one component is the only writer of the flash.
     requirements: [F-REQ-030]
     api:
       - {header: storage_settings.h, implemented_by: flash_store}
@@ -12,6 +12,15 @@ core:
       - {header: storage_password.h, implemented_by: flash_store}
       - {header: storage_password_edit.h, implemented_by: flash_store}
       - {header: storage_boot.h, implemented_by: flash_store}
+      - {header: storage_certificate.h, implemented_by: flash_store}
+  - id: certificate
+    description: "The certificate of the direct link: it checks a new one, keeps it, and gives it to the link."
+    requirements: [F-REQ-044]
+    api:
+      - {header: certificate.h, implemented_by: certificate_keeper}
+      - {header: certificate_edit.h, implemented_by: certificate_keeper}
+      - {header: certificate_name.h, implemented_by: certificate_keeper}
+      - {header: certificate_text.h, implemented_by: certificate_keeper}
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.
@@ -40,6 +49,6 @@ features:
       - {header: control_local.h, implemented_by: control_task}
   - id: direct_link
     description: The mower's own Wi-Fi network and the link over it for a phone or a laptop.
-    requirements: [F-REQ-040, F-REQ-041, F-REQ-042]
+    requirements: [F-REQ-040, F-REQ-041, F-REQ-042, F-REQ-043, F-REQ-045]
     api:
       - {header: direct_link.h, implemented_by: link_server}

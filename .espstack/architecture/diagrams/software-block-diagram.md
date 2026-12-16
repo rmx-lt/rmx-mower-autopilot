@@ -29,7 +29,7 @@ flowchart TD
     a_wifi_chip_wifi_sdio["access point"]
   end
   subgraph n_flash_memory["flash"]
-    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>boot counter<br/>test record"]
+    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificate<br/>boot counter<br/>test record"]
   end
   subgraph cpu_box["ESP32-P4"]
     n_motor_i2c["I2C0"]
@@ -65,7 +65,7 @@ flowchart TD
     n_encoder["encoder"]
     n_battery_voltage["battery voltage"]
     n_motor_link["motor link"]
-    n_flash_storage["flash storage<hr/>settings<br/>Wi-Fi password<br/>boot counter<br/>test record"]
+    n_flash_storage["flash storage<hr/>settings<br/>Wi-Fi password<br/>certificate<br/>boot counter<br/>test record"]
     subgraph n_control["control"]
       n_control_message["control message"]
       n_control_task["control task"]
@@ -74,7 +74,19 @@ flowchart TD
       n_control_message ~~~ n_mower_mode
       n_control_task ~~~ p_n_control_message
     end
-    n_link["link"]
+    subgraph n_link["link"]
+      n_link_encryption["link encryption"]
+      n_link_server["link server"]
+      n_name_answer["name answer"]
+      n_name_server["name server"]
+      n_link_encryption ~~~ n_name_answer
+      n_link_server ~~~ n_name_server
+    end
+    subgraph n_certificates["certificates"]
+      n_certificate_check["certificate check"]
+      n_certificate_keeper["certificate keeper"]
+      n_certificate_check ~~~ n_certificate_keeper
+    end
     n_wifi["wifi"]
   end
   a_i2c_hub_motor_i2c --- n_motor_i2c
@@ -95,10 +107,13 @@ flowchart TD
   n_board_gpio --- n_motor_output
   n_battery_voltage --- n_power
   n_flash_storage --- n_power
+  n_certificates --- n_flash_storage
   n_control --- n_drive
   n_control --- n_power
   n_control --- n_flash_storage
+  n_certificates --- n_control
   n_encoder --- n_motor_link
+  n_certificates --- n_link
   n_link --- n_wifi
   n_flash_storage --- n_link
   n_control --- n_link
@@ -114,12 +129,13 @@ flowchart TD
   n_console --- n_tests
   n_button --- n_tests
   n_flash_storage --- n_tests
+  n_certificates --- n_tests
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_flash_spi bus
   classDef driver stroke:#3fb950,stroke-width:2px
   class n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_control,n_link owner
+  class n_tests,n_drive,n_power,n_control,n_link,n_certificates owner
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_flash_memory,a_flash_memory_flash_spi device
   classDef pad fill:none,stroke:none

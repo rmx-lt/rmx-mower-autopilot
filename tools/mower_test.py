@@ -1,12 +1,14 @@
 """Runs a test on the mower over USB, saves its record and prints the measured limits.
 
 usage: python tools/mower_test.py <port> <command...>      e.g. COM5 run steps
+       python tools/mower_test.py <port> wifi              asks for the Wi-Fi password and stores it on the mower
        python tools/mower_test.py --file <record.csv>      the limits and chart files of a saved record
 
 Needs pyserial, which the Python of ESP-IDF has. Ctrl+C sends `stop`. Records go to logs/, which git ignores.
 Each record gets two files for charts: -time.csv (one row per 40 ms) and -steps.csv (one row per step and shaft).
 """
 import csv
+import getpass
 import math
 import pathlib
 import sys
@@ -144,6 +146,8 @@ def main(argv):
     port.port, port.dtr, port.rts = argv[1], False, False  # both off: opening does not reset the board
     port.open()
     command = " ".join(argv[2:])
+    if command == "wifi":
+        command += " " + getpass.getpass("new Wi-Fi password, 12 to 63 characters without spaces: ")
     runs = argv[2] in ("run", "duty", "drive")
     try:
         text = talk(port, command, 10 if runs else 1)

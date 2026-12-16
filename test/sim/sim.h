@@ -17,6 +17,8 @@ extern bool sim_sda_stuck;       /* nine clock pulses free it */
 extern int sim_disturbed_writes; /* the next writes to the PWM board that fail */
 extern int sim_bus_speed;
 extern int sim_saves_while_moving;
+extern char sim_wifi_name[33], sim_wifi_password[65]; /* of the open network */
+extern bool sim_wifi_broken;
 
 void sim_boot(void); /* runs app_main */
 void sim_run(double seconds);

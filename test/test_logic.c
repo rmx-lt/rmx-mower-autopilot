@@ -121,8 +121,11 @@ static void command_tests(void)
     CHECK(c.kind == TEST_COMMAND_SET && strcmp(c.name, "wheel_diameter") == 0 && c.value[0] == 0.27f);
     c = test_command_parse("run steps");
     CHECK(c.kind == TEST_COMMAND_RUN && strcmp(c.name, "steps") == 0);
+    c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
+    CHECK(c.kind == TEST_COMMAND_WIFI && strlen(c.name) == 63);
     const char *const bad[] = {"", "run", "run steps now", "duty 1 2 3", "duty 1 2 3 x", "duty 1 2 3 nan", "duty 1 2 3 4 5",
-                               "set kp", "stopp", "run abcdefghijklmnopqrstuvwxyz"};
+                               "set kp", "stopp", "wifi", "wifi two words",
+                               "wifi 0123456789012345678901234567890123456789012345678901234567890123"};
     for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(test_command_parse(bad[i]).kind == TEST_COMMAND_INVALID);
 }
 

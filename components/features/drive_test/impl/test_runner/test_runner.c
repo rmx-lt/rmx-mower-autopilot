@@ -15,6 +15,7 @@
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
+#include "storage_password_edit.h"
 #include "storage_settings.h"
 #include "test_command.h"
 #include "test_sequence.h"
@@ -256,7 +257,8 @@ static void print_help(void)
            "drive <m/s> <rad/s> <blade %%> <s>        positive turn = left\n"
            "button <sequence>                        what the BOOT button starts: hold it 1 to 4 s, it runs 5 s later\n"
            "settings\n"
-           "set <name> <value>\n");
+           "set <name> <value>\n"
+           "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n");
 }
 
 static void print_status(void)
@@ -288,6 +290,13 @@ static void change(const char *name, float value)
         return;
     }
     printf("no setting %s. Type settings\n", name);
+}
+
+static void set_password(const char *password)
+{
+    const esp_err_t err = storage_password_edit_set(password);
+    if (err == ESP_OK) printf("the password is saved. Restart the mower to use it\n");
+    else printf("not changed: %s\n", err == ESP_ERR_INVALID_ARG ? "the password must have 12 to 63 characters" : esp_err_to_name(err));
 }
 
 static void print_log(void)
@@ -364,6 +373,7 @@ static void obey(const char *line)
     case TEST_COMMAND_SETTINGS: print_settings(); break;
     case TEST_COMMAND_LOG: print_log(); break;
     case TEST_COMMAND_SET: change(c.name, c.value[0]); break;
+    case TEST_COMMAND_WIFI: set_password(c.name); break;
     case TEST_COMMAND_RUN:
         if ((sequence = find(c.name, &index))) start(sequence);
         break;
@@ -372,7 +382,7 @@ static void obey(const char *line)
         break;
     case TEST_COMMAND_DUTY:
     case TEST_COMMAND_DRIVE: run_typed(&c); break;
-    default: printf("not understood: %s. Type help\n", line);
+    default: printf("not understood. Type help\n"); /* the line can hold the Wi-Fi password */
     }
 }
 
@@ -423,6 +433,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_log_init();
+    if (err == ESP_OK) err = storage_password_edit_init();
     if (err == ESP_OK) err = battery_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();

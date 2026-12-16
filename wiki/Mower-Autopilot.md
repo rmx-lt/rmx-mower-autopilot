@@ -78,6 +78,29 @@ The motor voltage is duty times battery voltage, not a measurement. The ground s
 2. Hold the BOOT button for 1 to 4 seconds and release it. The sequence starts 5 seconds later.
 3. Connect USB again and type `log`.
 
+## Wi-Fi network
+
+The mower opens its own Wi-Fi network `mower` through the ESP32-C6 on the board. The link over it is defined in [Mower-Protocol §17](Mower-Protocol#17-direct-link-wi-fi).
+
+1. Run `python tools/mower_test.py COM5 wifi` and type a password of 12 to 63 characters. The password is stored only on the mower.
+2. Restart the board. The log says `network mower is open`.
+3. Join the network `mower`. The mower has the address `192.168.4.1`.
+
+Without a password, or when the C6 does not answer, there is no network and everything else works.
+
+### Firmware of the C6
+
+The P4 uses the C6 through [`esp_hosted`](https://components.espressif.com/components/espressif/esp_hosted) 2.13.1, the major version that the Wi-Fi example of ESP-IDF 6.1 uses. Both sides need the same version. At each start the log shows both: `firmware of the Wi-Fi chip 2.13.1, this side 2.13.1`.
+
+If the versions are different, update the C6 through the P4. No other cable is needed:
+
+1. Download `esp_hosted` 2.13.1 from the component registry and unpack it in a short path.
+2. Build `slave/` for `esp32c6`. The result is `network_adapter.bin`.
+3. Copy that file to `examples/host_performs_slave_ota/components/ota_partition/slave_fw_bin/`.
+4. In `examples/host_performs_slave_ota`, add `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y`, `CONFIG_ESP32P4_REV_MIN_0=y` and `CONFIG_OTA_METHOD_PARTITION=y` to `sdkconfig.defaults`, and set the version of `esp_hosted` to `==2.13.1` in `main/idf_component.yml`.
+5. Build it for `esp32p4` and flash it to the P4. It writes the C6 and restarts.
+6. Flash the mower firmware again. The example has its own partition table, so erase nothing else and set the password again if it is gone.
+
 ## Settings
 
 `settings` lists all values with their limits. `set <name> <value>` changes one. It works at once, only while no run is active, and stays after a restart.

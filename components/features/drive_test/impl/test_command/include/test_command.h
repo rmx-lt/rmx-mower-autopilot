@@ -17,12 +17,13 @@ typedef enum {
     TEST_COMMAND_DRIVE,    /* value: m/s, rad/s, blade %, seconds */
     TEST_COMMAND_SETTINGS,
     TEST_COMMAND_SET,      /* name, value[0] */
-    TEST_COMMAND_LOG
+    TEST_COMMAND_LOG,
+    TEST_COMMAND_WIFI      /* name: the password */
 } test_command_kind_t;
 
 typedef struct {
     test_command_kind_t kind;
-    char name[24];
+    char name[64];
     float value[4];
 } test_command_t;
 

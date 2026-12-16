@@ -27,8 +27,8 @@ The owner let the agent fill in these requirements on 2026-12-16. A number witho
 | ID | Title | Requirement |
 |---|---|---|
 | F-REQ-020 | Self-test | One command tests the I2C parts, the battery voltage and each motor with its encoder, and gives pass or fail for each. |
-| F-REQ-021 | Sequences | One command runs a sequence: speed steps to full power, fast start and stop, reversal, turn on the spot, long full-power run, blade alone, wheels with blade, speed control, and driving on the ground. |
-| F-REQ-022 | Record | Duty, speed and battery voltage are recorded during a sequence, with pass or fail for each step. The last record stays after a restart and can be saved over USB. |
+| F-REQ-021 | Sequences | One command runs a sequence: speed steps to full power, fast start and stop, reversal, turn on the spot, long full-power run, blade alone, wheels with blade, speed control, driving on the ground, and a benchmark that measures speed against duty cycle in steps of 5 %. |
+| F-REQ-022 | Record | Duty, speed, encoder turns and battery voltage are recorded during a sequence, with pass or fail for each step and the settings of the run, so that charts need only the record. The last record stays after a restart and can be saved over USB. |
 | F-REQ-023 | Stop command | A stop command or the button ends a sequence at once. |
 | F-REQ-024 | Start without USB | The button starts a selected sequence after 5 s. |
 

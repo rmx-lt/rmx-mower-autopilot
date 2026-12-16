@@ -51,12 +51,24 @@ A serial terminal at 115200 baud also works. Type `help` for all commands. The t
 | `blade` | Blade: duty steps up to 100 %, both directions |
 | `all` | Wheels and blade at 100 % together |
 | `speed` | Wheels: speed control from 10 to 80 % of the top speed |
+| `benchmark` | Wheels: 10 to 100 % in steps of 5 %, both directions, 80 s. Data for charts |
+| `benchmark_blade` | Blade: 20 to 100 % in steps of 5 %, both directions, 110 s. Data for charts |
 | `ground` | On the ground: 4 s forward, 4 s back, two slow turns, with speed control |
 | `ground_full` | On the ground: 4 s forward and 4 s back at full power |
 
 - `duty <left %> <right %> <blade %> <s>` and `drive <m/s> <rad/s> <blade %> <s>` run one step.
 - `stop` or a press of the BOOT button ends a run at once.
 - `log` prints the last record as CSV. It stays in flash after a restart.
+
+### Data for charts
+
+`selftest` only tells if the parts work. `benchmark` and `benchmark_blade` measure what the mower can do. For each run, `tools/mower_test.py` saves three files in `logs/`:
+
+- `<time>-<name>.csv`: the record of the firmware, every 40 ms, with the settings of the run.
+- `<time>-<name>-time.csv`: the same rows in chart units. It has duty, motor voltage, battery voltage, wheel and blade RPM, speed of each wheel, ground speed, turn rate and distance.
+- `<time>-<name>-steps.csv`: one row for each step and shaft, with the steady values. Use it for charts such as ground speed against duty.
+
+The motor voltage is duty times battery voltage, not a measurement. The ground speed comes from the wheel turns, so it is the real speed only if no wheel slips. Power in watts needs the current sensor: [rmx-mower-autopilot#41](https://github.com/rmx-lt/rmx-mower-autopilot/issues/41).
 
 ### Without USB
 

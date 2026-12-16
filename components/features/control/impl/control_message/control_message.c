@@ -1,0 +1,167 @@
+#include "control_message.h"
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "cJSON.h"
+
+#define ID_CHARACTERS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+
+static const char *const s_limit[CONTROL_MESSAGE_LIMITS] = {"max", "transit", "edge", "fill", "manual"};
+
+static const struct { const char *name; control_message_kind_t kind; } s_commands[] = {
+    {"stop", CONTROL_MESSAGE_STOP},
+    {"manual_start", CONTROL_MESSAGE_MANUAL_START},
+    {"manual_stop", CONTROL_MESSAGE_MANUAL_STOP},
+    {"blade", CONTROL_MESSAGE_BLADE},
+    {"clear_fault", CONTROL_MESSAGE_CLEAR_FAULT},
+    {"speed_limit", CONTROL_MESSAGE_SPEED_LIMIT},
+};
+
+static bool read_limits(const cJSON *limits, control_message_command_t *out)
+{
+    if (!cJSON_IsObject(limits) || !limits->child) return false;
+    const cJSON *field;
+    cJSON_ArrayForEach(field, limits) {
+        int i = 0;
+        while (i < CONTROL_MESSAGE_LIMITS && strcmp(field->string, s_limit[i]) != 0) i++;
+        if (i == CONTROL_MESSAGE_LIMITS) return false;
+        if (!cJSON_IsNull(field) && !(cJSON_IsNumber(field) && field->valuedouble >= 0)) return false;
+        out->change[i] = cJSON_IsNull(field) ? CONTROL_MESSAGE_DEFAULT : CONTROL_MESSAGE_SET;
+        out->limit[i] = cJSON_IsNull(field) ? 0 : field->valuedouble;
+    }
+    return true;
+}
+
+static control_message_kind_t read_kind(const cJSON *root, control_message_command_t *out)
+{
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "id"));
+    const size_t length = id ? strlen(id) : 0;
+    if (!length || length >= sizeof out->id || strspn(id, ID_CHARACTERS) != length) return CONTROL_MESSAGE_BAD;
+    memcpy(out->id, id, length + 1);
+    const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "cmd"));
+    if (!cmd) return CONTROL_MESSAGE_BAD;
+    strncpy(out->cmd, cmd, sizeof out->cmd - 1);
+    out->expires = cJSON_HasObjectItem(root, "expires_at");
+    size_t i = 0;
+    while (i < sizeof s_commands / sizeof *s_commands && strcmp(cmd, s_commands[i].name) != 0) i++;
+    if (i == sizeof s_commands / sizeof *s_commands) return CONTROL_MESSAGE_UNKNOWN;
+    const cJSON *on = cJSON_GetObjectItemCaseSensitive(root, "on");
+    out->on = cJSON_IsTrue(on);
+    if (s_commands[i].kind == CONTROL_MESSAGE_BLADE && !cJSON_IsBool(on)) return CONTROL_MESSAGE_BAD;
+    if (s_commands[i].kind == CONTROL_MESSAGE_SPEED_LIMIT &&
+        !read_limits(cJSON_GetObjectItemCaseSensitive(root, "limits"), out)) return CONTROL_MESSAGE_BAD;
+    return s_commands[i].kind;
+}
+
+void control_message_read_command(const char *json, control_message_command_t *out)
+{
+    memset(out, 0, sizeof *out);
+    cJSON *root = cJSON_Parse(json);
+    out->kind = read_kind(root, out);
+    cJSON_Delete(root);
+}
+
+bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out)
+{
+    cJSON *root = cJSON_Parse(json);
+    const cJSON *seq = cJSON_GetObjectItemCaseSensitive(root, "seq"), *v = cJSON_GetObjectItemCaseSensitive(root, "v"),
+                *w = cJSON_GetObjectItemCaseSensitive(root, "w");
+    const bool valid = cJSON_IsNumber(seq) && cJSON_IsNumber(v) && cJSON_IsNumber(w);
+    if (valid) *out = (control_message_setpoint_t){seq->valuedouble, v->valuedouble, w->valuedouble};
+    cJSON_Delete(root);
+    return valid && isfinite(out->seq) && isfinite(out->forward) && isfinite(out->turn);
+}
+
+static void add_text(cJSON *to, const char *key, const char *text)
+{
+    if (text) cJSON_AddStringToObject(to, key, text);
+    else cJSON_AddNullToObject(to, key);
+}
+
+/* Four significant digits: a float as a double would fill the message with digits that mean nothing. */
+static void add_number(cJSON *to, const char *key, float v)
+{
+    char text[24];
+    snprintf(text, sizeof text, "%.4g", v);
+    if (isfinite(v)) cJSON_AddRawToObject(to, key, text);
+    else cJSON_AddNullToObject(to, key);
+}
+
+static void add_limits(cJSON *to, const char *key, const float *limits)
+{
+    cJSON *object = cJSON_AddObjectToObject(to, key);
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) add_number(object, s_limit[i], limits[i]);
+}
+
+static char *finish(cJSON *root)
+{
+    cJSON_AddNullToObject(root, "time"); /* the clock is not set without the server link */
+    char *text = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return text;
+}
+
+char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, const float *limits)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "id", command->id);
+    cJSON_AddStringToObject(root, "cmd", command->cmd);
+    cJSON_AddBoolToObject(root, "ok", !error);
+    cJSON_AddStringToObject(root, "state", error ? "failed" : "done");
+    if (error) cJSON_AddStringToObject(root, "error", error);
+    if (error && text) cJSON_AddStringToObject(root, "message", text);
+    if (limits) add_limits(root, "result", limits);
+    return finish(root);
+}
+
+char *control_message_write_state(const control_message_state_t *state)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "protocol", "0.3");
+    cJSON_AddNumberToObject(root, "boot", state->boot);
+    cJSON_AddStringToObject(root, "firmware", state->firmware);
+    cJSON_AddNullToObject(root, "previous");
+    cJSON_AddStringToObject(root, "partition", "factory"); /* shortcut: the only one, until the firmware can update itself */
+    cJSON_AddStringToObject(root, "mode", state->mode);
+    add_text(root, "control", state->control);
+    cJSON_AddNullToObject(root, "paused");
+    cJSON_AddNullToObject(root, "path");
+    cJSON_AddNullToObject(root, "recording");
+    if (state->fault) {
+        cJSON *fault = cJSON_AddObjectToObject(root, "fault");
+        cJSON_AddStringToObject(fault, "code", state->fault);
+        cJSON_AddStringToObject(fault, "message", state->fault_text);
+    } else {
+        cJSON_AddNullToObject(root, "fault");
+    }
+    add_limits(root, "speed_limit", state->limit);
+    return finish(root);
+}
+
+char *control_message_write_telemetry(const control_message_telemetry_t *t)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "boot", t->boot);
+    cJSON *metrics = cJSON_AddObjectToObject(root, "metrics");
+    add_number(metrics, "battery.v", t->volts);
+    add_number(metrics, "battery.pct", t->level);
+    add_number(metrics, "drive.left.speed", t->speed[0]);
+    add_number(metrics, "drive.right.speed", t->speed[1]);
+    add_number(metrics, "drive.left.rpm", t->rpm[0]);
+    add_number(metrics, "drive.right.rpm", t->rpm[1]);
+    cJSON_AddBoolToObject(metrics, "blade.on", t->blade);
+    add_number(metrics, "blade.rpm", t->rpm[2]);
+    return finish(root);
+}
+
+char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text, const float *volts)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "boot", boot);
+    cJSON_AddNumberToObject(root, "seq", seq);
+    cJSON_AddStringToObject(root, "event", event);
+    if (code) cJSON_AddStringToObject(root, "code", code);
+    if (text) cJSON_AddStringToObject(root, "message", text);
+    if (volts) add_number(root, "v", *volts);
+    return finish(root);
+}

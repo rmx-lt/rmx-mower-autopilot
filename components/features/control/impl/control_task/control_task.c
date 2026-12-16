@@ -1,0 +1,371 @@
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include "battery_last.h"
+#include "control.h"
+#include "control_local.h"
+#include "control_message.h"
+#include "control_start.h"
+#include "esp_app_desc.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "motion.h"
+#include "mower_mode.h"
+#include "storage_boot.h"
+#include "storage_edit.h"
+#include "storage_list.h"
+#include "storage_settings.h"
+
+#define TICK_MS 20
+#define TICKS_PER_TELEMETRY 10
+#define PI 3.14159265f
+#define REMEMBERED 64 /* shortcut: more commands than this in 2 minutes drop the oldest id. Raise it if a side sends that many */
+
+typedef struct {
+    control_side_t side;
+    char id[65];
+    char *ack;
+} remembered_t;
+
+typedef struct {
+    const char *code; /* NULL: none */
+    const char *text;
+    bool battery, motor_side;
+} fault_t;
+
+typedef struct {
+    mower_mode_kind_t mode;
+    int control;
+    const char *fault;
+    float limit[CONTROL_MESSAGE_LIMITS];
+} shown_t;
+
+static TaskHandle_t s_task;
+static SemaphoreHandle_t s_mutex; /* everything below */
+static mower_mode_t s_mode;
+static fault_t s_fault;
+static control_send_t s_send[CONTROL_SIDES];
+static control_wake_t s_wake[CONTROL_SIDES];
+static remembered_t s_remembered[REMEMBERED];
+static unsigned s_next_remembered;
+static float s_new_limit[CONTROL_MESSAGE_LIMITS]; /* not in flash yet, or negative */
+static shown_t s_shown;
+static motion_status_t s_motion;
+static battery_status_t s_battery;
+static battery_state_t s_battery_before;
+static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
+
+static void lock(void) { xSemaphoreTake(s_mutex, portMAX_DELAY); }
+static void unlock(void) { xSemaphoreGive(s_mutex); }
+
+static void send(control_side_t only, const char *type, char *json)
+{
+    for (unsigned side = 0; json && side < CONTROL_SIDES; side++) {
+        if (s_send[side] && (only == CONTROL_NONE || only == side)) s_send[side](type, json);
+    }
+    free(json);
+}
+
+static void send_event(const char *event, const char *code, const char *text, const float *volts)
+{
+    send(CONTROL_NONE, "event", control_message_write_event(storage_boot_count(), s_events++, event, code, text, volts));
+}
+
+static float limit(int i) { return s_new_limit[i] >= 0 ? s_new_limit[i] : storage_settings_get(SETTING_LIMIT_MAX + i); }
+
+static shown_t show(void)
+{
+    shown_t now;
+    memset(&now, 0, sizeof now); /* also the padding: memcmp reads it */
+    now.mode = s_mode.mode;
+    now.control = s_mode.control;
+    now.fault = s_fault.code;
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) now.limit[i] = limit(i);
+    return now;
+}
+
+static void send_state(control_side_t only)
+{
+    static const char *const mode[] = {"idle", "manual", "fault"};
+    static const char *const control[] = {NULL, "server", "link"};
+    control_message_state_t state = {
+        .boot = storage_boot_count(),
+        .firmware = esp_app_get_description()->version,
+        .mode = mode[s_mode.mode],
+        .control = control[s_mode.control],
+        .fault = s_fault.code,
+        .fault_text = s_fault.text,
+    };
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) state.limit[i] = limit(i);
+    send(only, "state", control_message_write_state(&state));
+}
+
+static void send_changes(void)
+{
+    const shown_t now = show();
+    if (memcmp(&now, &s_shown, sizeof now) == 0) return;
+    s_shown = now;
+    send_state(CONTROL_NONE);
+}
+
+static void send_telemetry(void)
+{
+    const float around = PI * storage_settings_get(SETTING_WHEEL_DIAMETER), ratio = storage_settings_get(SETTING_WHEEL_RATIO);
+    const float left = s_motion.speed[MOTION_LEFT] / ratio, right = s_motion.speed[MOTION_RIGHT] / ratio;
+    const control_message_telemetry_t telemetry = {
+        .boot = storage_boot_count(),
+        .volts = s_battery.volts,
+        .level = s_battery.level,
+        .speed = {left * around, right * around},
+        .rpm = {left * 60, right * 60, s_motion.speed[MOTION_BLADE] * 60},
+        .blade = s_motion.duty[MOTION_BLADE] != 0,
+    };
+    send(CONTROL_NONE, "telemetry", control_message_write_telemetry(&telemetry));
+}
+
+static void expire(int64_t now)
+{
+    if (!mower_mode_expire(&s_mode, now)) return;
+    motion_stop();
+    send_event("drive_timeout", NULL, NULL, NULL);
+}
+
+static void drive(void)
+{
+    const float max = limit(0), manual = limit(CONTROL_MESSAGE_LIMITS - 1);
+    const float top = fminf(max > 0 ? max : INFINITY, manual > 0 ? manual : INFINITY);
+    const float top_turn = 2 * top / storage_settings_get(SETTING_TRACK_WIDTH); /* on the spot, the wheels then run at top */
+    motion_drive(fminf(fmaxf(s_mode.forward, -top), top), fminf(fmaxf(s_mode.turn, -top_turn), top_turn), s_mode.blade ? 100 : 0);
+}
+
+static void fail(fault_t fault)
+{
+    s_fault = fault;
+    mower_mode_fail(&s_mode);
+    motion_stop();
+    send_event("fault", fault.code, fault.text, NULL);
+}
+
+static void watch(void)
+{
+    if (s_battery.state != BATTERY_OK && s_battery_before == BATTERY_OK) send_event("battery_low", NULL, NULL, &s_battery.volts);
+    s_battery_before = s_battery.state;
+    if (s_mode.mode == MOWER_MODE_FAULT || s_mode.test != MOWER_MODE_NO_TEST) return; /* a test reports its own faults */
+    switch (s_motion.fault) {
+    case MOTION_MOTOR_STALL_LEFT: fail((fault_t){.code = "motor_stall", .text = "The left wheel does not turn"}); return;
+    case MOTION_MOTOR_STALL_RIGHT: fail((fault_t){.code = "motor_stall", .text = "The right wheel does not turn"}); return;
+    case MOTION_BLADE_STALL: fail((fault_t){.code = "blade_stall", .text = "The blade does not turn"}); return;
+    case MOTION_BUS_FAILED: fail((fault_t){.code = "internal", .text = "The motor side does not answer on I2C", .motor_side = true}); return;
+    case MOTION_OK: break;
+    }
+    if (s_battery.state == BATTERY_CRITICAL) fail((fault_t){.code = "battery_low", .text = "The battery is empty", .battery = true});
+}
+
+static bool fault_remains(void)
+{
+    motion_read(&s_motion);
+    battery_last_read(&s_battery);
+    return (s_fault.battery && s_battery.state == BATTERY_CRITICAL) || (s_fault.motor_side && !s_motion.bus_ready);
+}
+
+/* Returns the error code of the ack, or NULL. */
+static const char *move(control_side_t side, mower_mode_command_t command, const char **text)
+{
+    if (command == MOWER_MODE_CLEAR_FAULT && s_mode.mode == MOWER_MODE_FAULT && fault_remains()) {
+        *text = s_fault.text;
+        return s_fault.code;
+    }
+    const mower_mode_kind_t before = s_mode.mode;
+    const mower_mode_result_t result = mower_mode_obey(&s_mode, side, command);
+    if (command == MOWER_MODE_STOP || s_mode.mode != before) motion_stop();
+    if (before == MOWER_MODE_FAULT && s_mode.mode != before) {
+        s_fault = (fault_t){0};
+        send_event("fault_cleared", NULL, NULL, NULL);
+    }
+    switch (result) {
+    case MOWER_MODE_DONE: break;
+    case MOWER_MODE_WRONG_MODE: return "wrong_mode";
+    case MOWER_MODE_NOT_IN_CONTROL: return "not_in_control";
+    case MOWER_MODE_TEST_RUNS: *text = "A test over USB runs"; return "failed";
+    case MOWER_MODE_NO_SETPOINTS: *text = "The blade needs setpoints that arrive"; return "failed";
+    }
+    return NULL;
+}
+
+static const char *obey(control_side_t side, const control_message_command_t *c, const char **text)
+{
+    if (c->kind == CONTROL_MESSAGE_BAD) return "bad_request";
+    if (c->kind == CONTROL_MESSAGE_UNKNOWN) return "unknown_cmd";
+    if (c->expires) return "no_clock";
+    switch (c->kind) {
+    case CONTROL_MESSAGE_STOP: return move(side, MOWER_MODE_STOP, text);
+    case CONTROL_MESSAGE_MANUAL_START: return move(side, MOWER_MODE_MANUAL_START, text);
+    case CONTROL_MESSAGE_MANUAL_STOP: return move(side, MOWER_MODE_MANUAL_STOP, text);
+    case CONTROL_MESSAGE_BLADE: return move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
+    case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
+    default: break;
+    }
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
+        if (c->change[i] == CONTROL_MESSAGE_SET && c->limit[i] > storage_list_item(SETTING_LIMIT_MAX + i).max) return "bad_request";
+    }
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
+        if (c->change[i] == CONTROL_MESSAGE_SET) s_new_limit[i] = c->limit[i];
+        if (c->change[i] == CONTROL_MESSAGE_DEFAULT) s_new_limit[i] = storage_list_item(SETTING_LIMIT_MAX + i).initial;
+    }
+    return NULL;
+}
+
+static void receive_command(control_side_t side, const char *json)
+{
+    control_message_command_t command;
+    control_message_read_command(json, &command);
+    for (int i = 0; command.id[0] && i < REMEMBERED; i++) {
+        const remembered_t *r = &s_remembered[i];
+        if (r->side != side || strcmp(r->id, command.id) != 0) continue;
+        if (r->ack && s_send[side]) s_send[side]("cmd/ack", r->ack);
+        return;
+    }
+    const char *text = NULL;
+    const char *error = obey(side, &command, &text);
+    float limits[CONTROL_MESSAGE_LIMITS];
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) limits[i] = limit(i);
+    const bool result = !error && command.kind == CONTROL_MESSAGE_SPEED_LIMIT;
+    char *ack = control_message_write_ack(&command, error, text, result ? limits : NULL);
+    if (ack && s_send[side]) s_send[side]("cmd/ack", ack);
+    if (!command.id[0]) {
+        free(ack);
+        return;
+    }
+    remembered_t *r = &s_remembered[s_next_remembered++ % REMEMBERED];
+    free(r->ack);
+    r->side = side;
+    r->ack = ack;
+    strcpy(r->id, command.id);
+}
+
+/* A write to the flash stops both cores for a moment, so it waits until the motors are off. */
+static void save_limits(void)
+{
+    if (s_mode.mode == MOWER_MODE_MANUAL || s_mode.test != MOWER_MODE_NO_TEST) return;
+    for (int i = 0; i < MOTION_SHAFTS; i++) if (s_motion.duty[i] != 0) return;
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
+        if (s_new_limit[i] < 0) continue;
+        if (storage_edit_set(SETTING_LIMIT_MAX + i, s_new_limit[i]) == ESP_OK) s_new_limit[i] = -1;
+    }
+}
+
+static void run(void *arg)
+{
+    TickType_t wake = xTaskGetTickCount();
+    for (unsigned tick = 0;; tick++) {
+        lock();
+        motion_read(&s_motion);
+        battery_last_read(&s_battery);
+        watch();
+        expire(esp_timer_get_time());
+        if (s_mode.moving) drive();
+        save_limits();
+        send_changes();
+        if (tick % TICKS_PER_TELEMETRY == 0) send_telemetry();
+        control_wake_t wake_side[CONTROL_SIDES];
+        memcpy(wake_side, s_wake, sizeof wake_side);
+        unlock();
+        for (int side = 0; side < CONTROL_SIDES; side++) if (wake_side[side]) wake_side[side]();
+        if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS))) wake = xTaskGetTickCount();
+    }
+}
+
+esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
+{
+    if (s_task) return ESP_OK;
+    esp_err_t err = motion_init();
+    if (err == ESP_OK) err = battery_last_init();
+    if (err == ESP_OK) err = storage_settings_init();
+    if (err == ESP_OK) err = storage_edit_init();
+    if (err == ESP_OK) err = storage_list_init();
+    if (err == ESP_OK) err = storage_boot_init();
+    if (err != ESP_OK) return err;
+    if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
+    if (!s_mutex) return ESP_ERR_NO_MEM;
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) s_new_limit[i] = -1;
+    s_shown = show();
+    return xTaskCreate(run, "control", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+esp_err_t control_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
+
+void control_open(control_side_t side, control_send_t send_message, control_wake_t wake)
+{
+    lock();
+    s_send[side] = send_message;
+    s_wake[side] = wake;
+    send_state(side);
+    unlock();
+}
+
+void control_close(control_side_t side)
+{
+    lock();
+    s_send[side] = NULL;
+    s_wake[side] = NULL;
+    if (mower_mode_lose(&s_mode, side)) motion_stop();
+    unlock();
+}
+
+void control_receive(control_side_t side, const char *type, const char *json)
+{
+    lock();
+    if (strcmp(type, "cmd") == 0) {
+        receive_command(side, json);
+        send_changes();
+    } else if (strcmp(type, "drive") == 0) {
+        control_message_setpoint_t p;
+        const int64_t now = esp_timer_get_time();
+        expire(now);
+        if (control_message_read_setpoint(json, &p) && mower_mode_steer(&s_mode, side, p.seq, p.forward, p.turn, now)) drive();
+    }
+    unlock();
+}
+
+esp_err_t control_local_init(void) { return control_init(); }
+
+bool control_local_take(void)
+{
+    lock();
+    const bool taken = mower_mode_lend(&s_mode);
+    unlock();
+    return taken;
+}
+
+void control_local_release(void)
+{
+    lock();
+    s_mode.test = MOWER_MODE_NO_TEST;
+    unlock();
+}
+
+bool control_local_held(void)
+{
+    lock();
+    const bool held = s_mode.test == MOWER_MODE_TEST;
+    unlock();
+    return held;
+}
+
+void control_local_stop(void)
+{
+    const char *text;
+    lock();
+    move(CONTROL_NONE, MOWER_MODE_STOP, &text);
+    unlock();
+}
+
+bool control_local_remote(void)
+{
+    lock();
+    const bool remote = s_mode.mode == MOWER_MODE_MANUAL;
+    unlock();
+    return remote;
+}

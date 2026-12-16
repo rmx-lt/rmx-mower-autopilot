@@ -1,6 +1,7 @@
 # Host tests, without ESP-IDF:
 # cmake -S test -B build/test -G Ninja && cmake --build build/test && ctest --test-dir build/test --output-on-failure
-cmake_minimum_required(VERSION 3.22)
+cmake_minimum_required(VERSION 3.24)
+cmake_policy(SET CMP0135 NEW)
 project(host_tests C)
 set(CMAKE_C_STANDARD 17)
 add_compile_options(-Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Werror)
@@ -11,9 +12,19 @@ get_filename_component(ROOT ${CMAKE_CURRENT_SOURCE_DIR} DIRECTORY)
 file(GLOB COMPONENTS ${ROOT}/components/*/*/impl/*/*.c)
 file(GLOB INCLUDES LIST_DIRECTORIES true ${ROOT}/components/*/*/*_api/include ${ROOT}/components/*/*/impl/*/include)
 
+# The version of components/features/control/impl/control_message/idf_component.yml
+include(FetchContent)
+FetchContent_Declare(cjson
+    URL https://github.com/DaveGamble/cJSON/archive/refs/tags/v1.7.19.tar.gz
+    URL_HASH SHA256=7fa616e3046edfa7a28a32d5f9eacfd23f92900fe1f8ccd988c1662f30454562
+    SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(cjson)
+add_library(cjson STATIC ${cjson_SOURCE_DIR}/cJSON.c)
+target_include_directories(cjson SYSTEM PUBLIC ${cjson_SOURCE_DIR})
+
 # The pure logic alone
 add_executable(test_logic test_logic.c)
-foreach(name shaft_motion wheel_control motor_guard battery_level test_command test_sequence)
+foreach(name shaft_motion wheel_control motor_guard battery_level test_command test_sequence mower_mode)
     file(GLOB source ${ROOT}/components/*/*/impl/${name}/${name}.c)
     target_sources(test_logic PRIVATE ${source})
 endforeach()
@@ -25,7 +36,8 @@ add_test(NAME logic COMMAND test_logic)
 add_library(firmware OBJECT ${COMPONENTS} ${ROOT}/main/main.c)
 target_include_directories(firmware PRIVATE sim sim/include ${INCLUDES} ${ROOT}/main)
 target_compile_options(firmware PRIVATE -include sim_console.h)
+target_link_libraries(firmware PRIVATE cjson)
 add_executable(test_firmware test_firmware.c sim/sim.c $<TARGET_OBJECTS:firmware>)
 target_include_directories(test_firmware PRIVATE sim sim/include ${INCLUDES})
-target_link_libraries(test_firmware PRIVATE Threads::Threads m)
+target_link_libraries(test_firmware PRIVATE Threads::Threads cjson m)
 add_test(NAME firmware COMMAND test_firmware)

@@ -10,6 +10,7 @@ typedef struct {
     const char *name;
     float min;
     float max;
+    float initial;
 } storage_list_item_t;
 
 esp_err_t storage_list_init(void);

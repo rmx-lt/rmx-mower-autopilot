@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motor_bus, motion_control.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, motor_bus, control_task.
 
 ```mermaid
 flowchart TD
@@ -29,6 +29,11 @@ flowchart TD
   n_battery_sensor_driver["battery sensor driver"]
   n_motor_bus["motor bus"]
   n_flash_store["flash store"]
+  subgraph n_control["control"]
+    n_control_message["control message"]
+    n_control_task["control task"]
+    n_mower_mode["mower mode"]
+  end
   n_link_server["link server"]
   n_access_point_driver["access point driver"]
   n_wifi_sdio["SDMMC slot 1"]
@@ -40,10 +45,17 @@ flowchart TD
   n_battery_monitor --> n_battery_sensor_driver
   n_battery_monitor --> n_battery_level
   n_battery_monitor --> n_flash_store
+  n_control_task --> n_mower_mode
+  n_control_task --> n_control_message
+  n_control_task --> n_motion_control
+  n_control_task --> n_battery_monitor
+  n_control_task --> n_flash_store
   n_encoder_driver --> n_motor_bus
   n_link_server --> n_access_point_driver
   n_link_server --> n_flash_store
+  n_link_server --> n_control_task
   n_main --> n_motion_control
+  n_main --> n_control_task
   n_main --> n_test_runner
   n_main --> n_link_server
   n_motion_control --> n_motor_bus
@@ -59,6 +71,7 @@ flowchart TD
   n_test_runner --> n_test_sequence
   n_test_runner --> n_motion_control
   n_test_runner --> n_battery_monitor
+  n_test_runner --> n_control_task
   n_test_runner --> n_console_driver
   n_test_runner --> n_button_driver
   n_test_runner --> n_flash_store
@@ -76,12 +89,14 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_motor_bus,n_motion_control shared
+  class n_flash_store,n_motion_control,n_battery_monitor,n_motor_bus,n_control_task shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power owner
+  class n_tests,n_drive,n_power,n_control owner
 ```
 
 | Task | Component | Purpose |
 |---|---|---|
 | `motion` | motion_control | Reads the encoders, controls the motors and stops them on a fault. The only task that uses the motor bus. It is on the task watchdog. |
 | `test` | test_runner | Reads commands and the button, runs the sequences, updates the battery level, and writes the settings and the record. |
+| `control` | control_task | Stops the motors when the setpoints stop, watches for faults, and sends the state and the telemetry. |
+| `link` | link_server | The web server of ESP-IDF. It receives and sends the messages of the direct link. |

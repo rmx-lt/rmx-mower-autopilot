@@ -56,10 +56,29 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. The person joins the network with the password and gets an address from the mower.
 4. If no password is stored, or the Wi-Fi chip does not answer, there is no network. Everything else works.
 
+### SC-09 Driving over Wi-Fi
+
+1. The phone opens the link and gets the state of the mower.
+2. The phone starts the manual mode and sends the wanted speed and turn rate about 10 times per second.
+3. The phone switches the blade on and off.
+4. The phone shows the wheel speeds, the blade and the battery while the mower drives.
+
+### SC-10 The phone is gone
+
+1. The Wi-Fi ends while the mower drives.
+2. The wheels and the blade stop after 0.5 s.
+3. After 5 s the mower is idle again. The phone connects again and starts the manual mode.
+
+### SC-11 Two sides want control
+
+1. A test over USB runs, or the server controls the mower.
+2. The phone asks for the manual mode and gets an error.
+3. The phone sends `stop`. The mower stops, whoever was in control.
+
 ## Out of scope
 
 - Server link, MQTT, modem and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- State machine, telemetry and live driving from the server: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
+- The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - Paths, positioning and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it gets its own issue after https://github.com/rmx-lt/rmx-mower-autopilot/issues/27.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.

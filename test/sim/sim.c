@@ -11,9 +11,12 @@
 #include "esp_adc/adc_oneshot.h"
 #include "esp_partition.h"
 #include "esp_hosted.h"
+#include "esp_http_server.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -57,7 +60,7 @@ static void physics(double dt)
 struct sim_timer { esp_timer_create_args_t args; int64_t at; } s_timer[4];
 static int s_timers;
 
-static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[4];
+static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[6];
 static int s_tasks, s_turn = -1; /* -1: the test itself */
 static __thread int s_me = -1;
 static pthread_mutex_t s_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -114,6 +117,8 @@ int xTaskDelayUntil(TickType_t *wake, TickType_t period)
     return 1;
 }
 
+static void server_turn(void);
+
 void sim_run(double seconds)
 {
     const int64_t end = s_us + (int64_t)(seconds * 1e6);
@@ -128,6 +133,7 @@ void sim_run(double seconds)
         }
         s_us = (s_us / 1000 + 1) * 1000;
         physics(0.001);
+        server_turn();
         for (int i = 0; i < s_timers; i++) {
             if (!s_timer[i].at || s_timer[i].at > s_us) continue;
             s_timer[i].at = 0;
@@ -175,7 +181,9 @@ int sim_printf(const char *format, ...)
 }
 size_t sim_strlcpy(char *to, const char *from, size_t size) { return snprintf(to, size, "%s", from); }
 const char *sim_output(void) { return s_out; }
-void sim_clear(void) { s_out[s_out_size = 0] = 0; }
+static char s_link_out[1 << 20];
+static size_t s_link_out_size;
+void sim_clear(void) { s_out_size = s_link_out_size = 0; s_out[0] = s_link_out[0] = 0; }
 void sim_type(const char *line) { snprintf(s_in, sizeof s_in, "%s\r\n", line); s_in_at = 0; }
 bool uart_is_driver_installed(int port) { return false; }
 esp_err_t uart_driver_install(int port, int rx, int tx, int queue, void *handle, int flags) { return ESP_OK; }
@@ -393,3 +401,141 @@ esp_err_t esp_wifi_start(void)
     snprintf(sim_wifi_password, sizeof sim_wifi_password, "%s", (char *)s_wifi.ap.password);
     return ESP_OK;
 }
+
+/* ---- queues and mutexes: a task never waits in them here, because it never gives its turn away inside */
+
+struct sim_queue { size_t size; unsigned length, count, first; char *data; };
+QueueHandle_t xQueueCreate(unsigned length, size_t size)
+{
+    struct sim_queue *q = calloc(1, sizeof *q);
+    *q = (struct sim_queue){size, length, 0, 0, malloc(length * size)};
+    return q;
+}
+int xQueueSend(QueueHandle_t q, const void *item, TickType_t wait)
+{
+    if (q->count == q->length) return 0;
+    memcpy(q->data + (q->first + q->count++) % q->length * q->size, item, q->size);
+    return pdTRUE;
+}
+int xQueueReceive(QueueHandle_t q, void *item, TickType_t wait)
+{
+    if (!q->count) return 0;
+    memcpy(item, q->data + q->first * q->size, q->size);
+    q->first = (q->first + 1) % q->length;
+    q->count--;
+    return pdTRUE;
+}
+unsigned uxQueueMessagesWaiting(QueueHandle_t q) { return q->count; }
+
+int sim_mutex_errors;
+struct sim_mutex { bool taken; };
+SemaphoreHandle_t xSemaphoreCreateMutex(void) { return calloc(1, sizeof(struct sim_mutex)); }
+int xSemaphoreTake(SemaphoreHandle_t m, TickType_t wait) { sim_mutex_errors += m->taken; m->taken = true; return 1; }
+int xSemaphoreGive(SemaphoreHandle_t m) { sim_mutex_errors += !m->taken; m->taken = false; return 1; }
+
+/* ---- web server with one WebSocket address */
+
+#define SOCKETS 600
+#define WORKS 6 /* CONFIG_LWIP_UDP_RECVMBOX_SIZE */
+bool sim_client_alive = true, sim_send_blocks;
+static httpd_config_t s_http;
+static httpd_uri_t s_uri;
+static bool s_open[SOCKETS];
+static int s_newest = 500; /* the socket of the client. The firmware really closes it, so it must not be one of this program */
+static const char *s_origin;
+static httpd_ws_frame_t s_incoming;
+static struct { void (*work)(void *); void *arg; int close; } s_work[WORKS];
+static int s_works;
+static bool s_sending;
+
+static void close_fd(int fd)
+{
+    if (!s_open[fd]) return;
+    s_open[fd] = false;
+    s_http.close_fn(&s_http, fd);
+}
+
+static void deliver(httpd_ws_frame_t frame)
+{
+    httpd_req_t request = {s_newest};
+    if (!s_open[s_newest]) return;
+    s_incoming = frame;
+    if (s_uri.handler(&request) != ESP_OK) close_fd(s_newest);
+}
+
+static void server_turn(void)
+{
+    for (int count = s_sending ? 0 : s_works; count > 0; count--) {
+        const typeof(s_work[0]) next = s_work[0];
+        memmove(s_work, s_work + 1, --s_works * sizeof *s_work);
+        if (next.work) next.work(next.arg);
+        else close_fd(next.close);
+    }
+}
+
+esp_err_t httpd_start(httpd_handle_t *out, const httpd_config_t *config) { s_http = *config; *out = &s_http; return ESP_OK; }
+esp_err_t httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *uri) { s_uri = *uri; return ESP_OK; }
+esp_err_t httpd_queue_work(httpd_handle_t server, void (*work)(void *), void *arg)
+{
+    if (s_works == WORKS) return ESP_FAIL;
+    s_work[s_works].work = work;
+    s_work[s_works++].arg = arg;
+    return ESP_OK;
+}
+esp_err_t httpd_sess_trigger_close(httpd_handle_t server, int fd)
+{
+    if (s_works == WORKS) return ESP_FAIL;
+    s_work[s_works].work = NULL;
+    s_work[s_works++].close = fd;
+    return ESP_OK;
+}
+int httpd_req_to_sockfd(httpd_req_t *request) { return request->fd; }
+size_t httpd_req_get_hdr_value_len(httpd_req_t *request, const char *name) { return s_origin ? strlen(s_origin) : 0; }
+esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *request, const char *name, char *out, size_t size)
+{
+    snprintf(out, size, "%s", s_origin);
+    return strlen(s_origin) < size ? ESP_OK : ESP_FAIL;
+}
+esp_err_t httpd_resp_send_err(httpd_req_t *request, int error, const char *text) { return ESP_OK; }
+esp_err_t httpd_ws_recv_frame(httpd_req_t *request, httpd_ws_frame_t *frame, size_t size)
+{
+    uint8_t *to = frame->payload;
+    if (size && size < s_incoming.len) return ESP_ERR_INVALID_SIZE;
+    if (size) memcpy(to, s_incoming.payload, s_incoming.len);
+    *frame = s_incoming;
+    frame->payload = to;
+    return ESP_OK;
+}
+esp_err_t httpd_ws_send_frame_async(httpd_handle_t server, int fd, httpd_ws_frame_t *frame)
+{
+    if (!s_open[fd]) return ESP_FAIL;
+    if (sim_send_blocks) {
+        s_sending = true;
+        sim_run(1);
+        s_sending = false;
+        return ESP_FAIL;
+    }
+    if (frame->type == HTTPD_WS_TYPE_PING) {
+        if (sim_client_alive) deliver((httpd_ws_frame_t){.final = true, .type = HTTPD_WS_TYPE_PONG});
+        return ESP_OK;
+    }
+    const int n = snprintf(s_link_out + s_link_out_size, sizeof s_link_out - s_link_out_size, "%.*s\n", (int)frame->len, (char *)frame->payload);
+    if (s_link_out_size + n < sizeof s_link_out) s_link_out_size += n;
+    return ESP_OK;
+}
+
+bool sim_link_open(const char *origin)
+{
+    httpd_req_t request = {s_newest + 1};
+    s_origin = origin;
+    if (s_uri.ws_pre_handshake_cb(&request) != ESP_OK) return false;
+    s_open[++s_newest] = true;
+    return s_uri.ws_post_handshake_cb(&request) == ESP_OK;
+}
+void sim_link_send(const char *text)
+{
+    deliver((httpd_ws_frame_t){.final = true, .type = HTTPD_WS_TYPE_TEXT, .payload = (uint8_t *)text, .len = strlen(text)});
+}
+void sim_link_leave(void) { close_fd(s_newest); }
+bool sim_link_is_open(void) { return s_open[s_newest]; }
+const char *sim_link_output(void) { return s_link_out; }

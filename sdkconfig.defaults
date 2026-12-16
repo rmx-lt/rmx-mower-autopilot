@@ -22,3 +22,5 @@ CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
 CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
 # The chip computes the curve P-256 in hardware, and X25519 would take most of the time of a new connection
 CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=n
+# The certificates go out in one message. A text of 8192 bytes holds less than 6000 bytes of them
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=6144

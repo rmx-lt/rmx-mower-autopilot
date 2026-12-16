@@ -2,6 +2,7 @@
 /* A mower on the desk: motors, encoders, hub, PWM board, battery, button, console and flash, in simulated time.
  * The wiring is the table on wiki Mower-Hardware. */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 typedef struct {

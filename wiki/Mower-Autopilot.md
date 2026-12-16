@@ -102,7 +102,7 @@ The mower checks that it can read everything, that the key fits the certificate,
 
 Later the app replaces the certificate over the link with the command `cert` ([Mower-Protocol §17.6](Mower-Protocol#176-certificate-of-the-link)). There, the name must be the name of the stored certificate. Over USB, any name under `direct.rmx.lt` is accepted.
 
-Use a key of the type ECDSA P-256. The chip computes this curve in hardware, and a new connection takes about 85 ms. With an RSA key it took 0.75 s, and the setpoints of an open link would stop.
+Use a key of the type ECDSA P-256. The chip computes this curve in hardware, and a new connection takes about 100 ms. With an RSA key it took 0.75 s, and the setpoints of an open link would stop.
 
 For a test without a real certificate, run `python test/make_certificates.py <folder>`. It makes a CA (the issuer that a client trusts) and test certificates for `mower-01.direct.rmx.lt`. Keep the folder outside of the repository.
 
@@ -119,16 +119,16 @@ Measured on 2026-12-16 with a laptop next to the mower, and the mower lifted:
 | Wi-Fi cut at 0.3 m/s with the blade on | Wheels still after 0.56 s. The blade has no power either, and turns without it until 2.0 s |
 | Longest motor control cycle with Wi-Fi traffic, motors off | 5.2 ms in place of 3 ms |
 
-Those values are without encryption. Measured on 2026-12-17 with the encrypted link and a test certificate of 3 KB:
+Those values are without encryption. Measured on 2026-12-17 with the encrypted link and a test certificate as large as the real one, 5 KB with four certificates:
 
 | What | Result |
 |---|---|
-| Delay of an answer over the link while the motors run | 5 ms, 99 % below 12 ms. Once it was 318 ms, when another client connected and said nothing |
-| New connection | 75 to 95 ms in the mower, about 150 ms for the laptop |
-| Six new clients, one after the other | No restart. Each one was open after at most 160 ms |
-| Free memory | 300 KB with one connection, 270 KB with two, 156 KB with two connections while `benchmark_blade` runs |
+| Delay of an answer over the link while the motors run | 5 ms, 99 % below 15 ms. Once it was 310 ms, when another client connected and said nothing |
+| New connection | 87 to 112 ms in the mower, about 170 ms for the laptop |
+| Six new clients, one after the other | No restart. Each one was open after at most 172 ms |
+| Free memory | 295 KB with one connection, 260 KB with two, 138 KB with two connections while `benchmark_blade` runs |
 | Setpoints stop | Motors off after 0.51 s |
-| New certificate over the link | Used from the next connection, no restart |
+| New certificate over the link | Used from the next connection, no restart. Tested with 8192 bytes, the largest one |
 
 The range outdoors is not measured yet.
 

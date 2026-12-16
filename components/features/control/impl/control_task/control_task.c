@@ -35,7 +35,6 @@ typedef struct {
     bool battery, motor_side;
 } fault_t;
 
-/* What a change of makes a new state message. */
 typedef struct {
     mower_mode_kind_t mode;
     int control;

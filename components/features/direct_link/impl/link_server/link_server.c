@@ -18,7 +18,7 @@
 #define MAX_MESSAGE 4096
 #define MAX_NESTING 16
 #define QUEUED 32
-#define QUEUED_TELEMETRY 8 /* a slow link loses telemetry first, never an ack */
+#define QUEUED_TELEMETRY 8 /* a slow link loses telemetry first, acks only when all places are taken */
 #define PING_US 1000000
 #define SILENCE_US 5000000
 #define SOCKET_WAIT_S 1

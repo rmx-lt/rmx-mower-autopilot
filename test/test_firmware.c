@@ -99,6 +99,19 @@ int main(void)
     CHECK(sim_shaft[0].speed < -1 && sim_shaft[1].speed > 1); /* positive turns left */
     sim_run(4);
 
+    /* Each direction has its own full speed. Without feedback, the duty shows which one is used. */
+    const double turns = 0.4 / (3.14159 * 0.30) * 50;
+    type("set kp 0", 0.5);
+    type("set ki 0", 0.5);
+    type("set full_left 100", 0.5);
+    type("set back_left 50", 0.5);
+    type("drive 0.4 0 0 2", 2);
+    CHECK_NEAR(sim_power(0), 5 + 95 * turns / 100, 0.5);
+    sim_run(4);
+    type("drive -0.4 0 0 2", 2);
+    CHECK_NEAR(sim_power(0), -(5 + 95 * turns / 50), 0.5);
+    sim_run(4);
+
     /* Stop */
     type("run long", 3);
     CHECK(sim_power(0) == 100);

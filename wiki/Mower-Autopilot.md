@@ -85,7 +85,8 @@ The motor voltage is duty times battery voltage, not a measurement. The ground s
 | `wheel_diameter` | 0.30 m | Measured by the owner on 2026-12-16 |
 | `track_width` | 0.37 m | Between the tire centers: 0.32 m between the tires plus one tire width of 0.05 m, measured by the owner on 2026-12-16 |
 | `wheel_ratio` | 66 | Encoder turns for one wheel turn. Measured on the right wheel on 2026-12-16: 1833.39 encoder turns for 27.77 wheel turns. Then 116 wheel turns at 60 % duty (77 encoder turns per second) ended at the same spot. Both wheel motors are the same type (Bosch 0 390 241 509) |
-| `full_left`, `full_right` | 100 | Encoder turns per second at 100 % duty. Take them from `steps` |
+| `full_left`, `full_right` | 98, 140 | Encoder turns per second at 100 % duty, forward. From `benchmark` on 2026-12-16, without load |
+| `back_left`, `back_right` | 120, 107 | The same backward. Each wheel motor is faster in one direction |
 | `dead_left`, `dead_right` | 5 %, 8 % | Duty at which the motor starts to turn, from the bench test of 2026-12-16 |
 | `kp`, `ki` | 0.3, 1.5 | Gains of the speed control |
 | `wheel_ramp`, `blade_ramp` | 300, 100 %/s | How fast the duty changes |

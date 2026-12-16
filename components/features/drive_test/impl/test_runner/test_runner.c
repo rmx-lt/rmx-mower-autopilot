@@ -25,7 +25,7 @@
 #define TICKS_PER_PRINT 25
 #define MAX_ROWS 6000 /* 240 s */
 #define MAX_STEPS 40
-#define RECORD_MAGIC 0x4D4F5732 /* change it with the layout of the record */
+#define RECORD_MAGIC 0x4D4F5733 /* change it with the layout of the record */
 #define COUNTDOWN_US 5000000
 #define BUTTON_STOP_US 40000
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */

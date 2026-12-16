@@ -15,8 +15,10 @@ typedef enum {
     SETTING_WHEEL_DIAMETER,    /* m */
     SETTING_TRACK_WIDTH,       /* m, between the centers of the two tires */
     SETTING_WHEEL_RATIO,       /* encoder turns for one wheel turn */
-    SETTING_FULL_LEFT,         /* encoder turns per second at 100 % duty */
+    SETTING_FULL_LEFT,         /* encoder turns per second at 100 % duty, forward */
     SETTING_FULL_RIGHT,
+    SETTING_BACK_LEFT,         /* the same backward: the wheel motors are faster in one direction */
+    SETTING_BACK_RIGHT,
     SETTING_DEADBAND_LEFT,     /* % duty at which the motor starts to turn */
     SETTING_DEADBAND_RIGHT,
     SETTING_KP,                /* % duty for an error of 1 turn per second */

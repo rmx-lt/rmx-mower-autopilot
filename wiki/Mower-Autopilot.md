@@ -88,6 +88,8 @@ The mower opens its own Wi-Fi network `mower` through the ESP32-C6 on the board.
 
 Without a password, or when the C6 does not answer, there is no network and everything else works.
 
+Measured on 2026-12-16 with a laptop next to the mower and the motors off: no lost packet, and an answer over the link in 3 ms (99 % below 27 ms). Without `TCP_NODELAY` on the socket it was 52 ms.
+
 ### Control over the link
 
 The link is at `ws://192.168.4.1/link`. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:

@@ -12,6 +12,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "lwip/sockets.h"
 #include "storage_password.h"
 
 #define OWN_PAGE "http://192.168.4.1"
@@ -117,6 +118,8 @@ static esp_err_t take_client(httpd_req_t *request)
 {
     drop_client("a new client came");
     s_client = httpd_req_to_sockfd(request);
+    /* Without it, TCP holds a small message back until the client confirms the one before, up to 0.2 s. */
+    setsockopt(s_client, IPPROTO_TCP, TCP_NODELAY, &(int){1}, sizeof(int));
     s_heard_us = esp_timer_get_time();
     s_ping_us = s_heard_us;
     ESP_LOGI(TAG, "link open");

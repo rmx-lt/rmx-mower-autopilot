@@ -19,7 +19,6 @@ esp_err_t control_init(void);
 
 void control_open(control_side_t side, control_send_t send, control_wake_t wake);
 
-/* The link to this side is lost. */
 void control_close(control_side_t side);
 
 /* The types are the ones of wiki Mower-Protocol, for example "cmd". */

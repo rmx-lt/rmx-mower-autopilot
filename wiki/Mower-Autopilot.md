@@ -88,7 +88,18 @@ The mower opens its own Wi-Fi network `mower` through the ESP32-C6 on the board.
 
 Without a password, or when the C6 does not answer, there is no network and everything else works.
 
-Measured on 2026-12-16 with a laptop next to the mower and the motors off: no lost packet, and an answer over the link in 3 ms (99 % below 27 ms). Without `TCP_NODELAY` on the socket it was 52 ms.
+Measured on 2026-12-16 with a laptop next to the mower, and the mower lifted:
+
+| What | Result |
+|---|---|
+| Delay of an answer over the link, motors off | 3 ms, 99 % below 27 ms. Without `TCP_NODELAY` on the socket it was 52 ms |
+| The same while the motors run | 4 ms, 99 % below 14 ms, longest 31 ms. At full power the longest was 12 ms |
+| Loss | 0 of 80 pings with the motors off, and every setpoint got its answer with the motors on |
+| Setpoints stop | Motors off after 0.51 s |
+| Wi-Fi cut at 0.3 m/s with the blade on | Wheels still after 0.56 s. The blade has no power either, and turns without it until 2.0 s |
+| Longest motor control cycle with Wi-Fi traffic, motors off | 5.2 ms in place of 3 ms |
+
+The range outdoors is not measured yet.
 
 ### Control over the link
 
@@ -126,7 +137,7 @@ If the versions are different, update the C6 through the P4. No other cable is n
 3. Copy that file to `examples/host_performs_slave_ota/components/ota_partition/slave_fw_bin/`.
 4. In `examples/host_performs_slave_ota`, add `CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y`, `CONFIG_ESP32P4_REV_MIN_0=y` and `CONFIG_OTA_METHOD_PARTITION=y` to `sdkconfig.defaults`, and set the version of `esp_hosted` to `==2.13.1` in `main/idf_component.yml`.
 5. Build it for `esp32p4` and flash it to the P4. It writes the C6 and restarts.
-6. Flash the mower firmware again. The example has its own partition table, so erase nothing else and set the password again if it is gone.
+6. Erase the settings with `esptool erase-region 0x9000 0x6000`, because the example writes its own data there. Then flash the mower firmware and set the password again.
 
 ## Settings
 

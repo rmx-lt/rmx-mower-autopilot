@@ -25,8 +25,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
       - name: Test
         run: |
+          pip install websockets
           cmake -S test -B build/test -DCMAKE_C_COMPILER=gcc
           cmake --build build/test -j
           ctest --test-dir build/test --output-on-failure

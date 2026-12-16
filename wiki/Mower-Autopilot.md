@@ -28,7 +28,7 @@ cmake --build build/test
 ctest --test-dir build/test --output-on-failure
 ```
 
-`test_firmware` runs the whole firmware against a simulated mower.
+`test_firmware` runs the whole firmware against a simulated mower. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
 
 ## Run a test
 
@@ -99,6 +99,18 @@ The link is at `ws://192.168.4.1/link`. Its messages are the ones of [Mower-Prot
 - The blade runs at 100 % duty.
 - A new speed limit applies at once. It goes to the flash when the mower is idle, because a write to the flash stops both processor cores for a moment.
 - The battery fault uses the setting `battery_crit`.
+
+### Test from a laptop
+
+`tools/link_test.py` drives the mower over the link and tells what works. It needs no internet. Run it in the same PowerShell as `idf.py`, because it uses the Python of ESP-IDF.
+
+1. Lift the mower. The wheels and the blade run at full power.
+2. Join the Wi-Fi network `mower` with the laptop.
+3. Run `python tools/link_test.py` and press Enter.
+
+It tests the answer of the mower, refused commands, forward, backward, a turn, the blade, everything at full power, `stop`, setpoints that stop arriving, and a closed link. It takes about 35 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+
+Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it.
 
 ### Firmware of the C6
 

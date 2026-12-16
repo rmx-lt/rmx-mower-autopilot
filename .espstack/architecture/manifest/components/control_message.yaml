@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: control_message
+subsystem: control
+feature: control
+layer: algorithms
+description: "Reads commands and setpoints, and writes acks, state, telemetry and events. JSON of wiki Mower-Protocol."
+idf_requires: [espressif/cjson]
+interfaces: [{header: control_message.h}]

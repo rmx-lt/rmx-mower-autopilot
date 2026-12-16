@@ -9,6 +9,7 @@ flowchart LR
   subgraph e_motion["motion (feature)"]
     h_motion_start["motion_start.h"]
     h_motion["motion.h"]
+    h_motion_duty["motion_duty.h"]
     subgraph n_encoder_driver["encoder driver"]
       h_encoder_driver["encoder_driver.h"]
     end
@@ -34,6 +35,7 @@ flowchart LR
   end
   subgraph e_battery["battery (feature)"]
     h_battery["battery.h"]
+    h_battery_last["battery_last.h"]
     subgraph n_battery_level["battery level"]
       h_battery_level["battery_level.h"]
     end
@@ -58,6 +60,18 @@ flowchart LR
       h_test_sequence["test_sequence.h"]
     end
   end
+  subgraph e_control["control (feature)"]
+    h_control_start["control_start.h"]
+    h_control["control.h"]
+    h_control_local["control_local.h"]
+    subgraph n_control_message["control message"]
+      h_control_message["control_message.h"]
+    end
+    n_control_task["control task"]
+    subgraph n_mower_mode["mower mode"]
+      h_mower_mode["mower_mode.h"]
+    end
+  end
   subgraph e_direct_link["direct link (feature)"]
     h_direct_link["direct_link.h"]
     subgraph n_access_point_driver["access point driver"]
@@ -72,6 +86,7 @@ flowchart LR
     h_storage_log["storage_log.h"]
     h_storage_password["storage_password.h"]
     h_storage_password_edit["storage_password_edit.h"]
+    h_storage_boot["storage_boot.h"]
     n_flash_store["flash store"]
   end
   n_main["main"]
@@ -79,10 +94,20 @@ flowchart LR
   n_battery_monitor --> h_battery_level
   n_battery_monitor --> h_storage_settings
   n_battery_monitor --> h_storage_edit
+  n_control_task --> h_mower_mode
+  n_control_task --> h_control_message
+  n_control_task --> h_motion
+  n_control_task --> h_battery_last
+  n_control_task --> h_storage_settings
+  n_control_task --> h_storage_edit
+  n_control_task --> h_storage_list
+  n_control_task --> h_storage_boot
   n_encoder_driver --> h_motor_bus
   n_link_server --> h_access_point_driver
   n_link_server --> h_storage_password
+  n_link_server --> h_control
   n_main --> h_motion_start
+  n_main --> h_control_start
   n_main --> h_drive_test
   n_main --> h_direct_link
   n_motion_control --> h_motor_bus_close
@@ -99,7 +124,9 @@ flowchart LR
   n_test_runner --> h_test_command
   n_test_runner --> h_test_sequence
   n_test_runner --> h_motion
+  n_test_runner --> h_motion_duty
   n_test_runner --> h_battery
+  n_test_runner --> h_control_local
   n_test_runner --> h_console_driver
   n_test_runner --> h_button_driver
   n_test_runner --> h_storage_settings
@@ -109,8 +136,13 @@ flowchart LR
   n_test_runner --> h_storage_password_edit
   n_motion_control ==>|implements| h_motion_start
   n_motion_control ==>|implements| h_motion
+  n_motion_control ==>|implements| h_motion_duty
   n_battery_monitor ==>|implements| h_battery
+  n_battery_monitor ==>|implements| h_battery_last
   n_test_runner ==>|implements| h_drive_test
+  n_control_task ==>|implements| h_control_start
+  n_control_task ==>|implements| h_control
+  n_control_task ==>|implements| h_control_local
   n_link_server ==>|implements| h_direct_link
   n_flash_store ==>|implements| h_storage_settings
   n_flash_store ==>|implements| h_storage_edit
@@ -118,10 +150,12 @@ flowchart LR
   n_flash_store ==>|implements| h_storage_log
   n_flash_store ==>|implements| h_storage_password
   n_flash_store ==>|implements| h_storage_password_edit
+  n_flash_store ==>|implements| h_storage_boot
+  h_battery -.-> h_battery_last
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_direct_link,e_storage entry
+  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_battery,h_drive_test,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot api
   classDef main stroke-width:3px
   class n_main main
 ```

@@ -8,13 +8,16 @@ Layers from the top; each box joined to what it uses below.
 flowchart TD
   subgraph n_product_functions["product functions"]
     n_battery_monitor["battery monitor"]
+    n_control_task["control task"]
     n_link_server["link server"]
     n_motion_control["motion control"]
     n_test_runner["test runner"]
   end
   subgraph n_algorithms["algorithms"]
     n_battery_level["battery level"]
+    n_control_message["control message"]
     n_motor_guard["motor guard"]
+    n_mower_mode["mower mode"]
     n_shaft_motion["shaft motion"]
     n_test_command["test command"]
     n_test_sequence["test sequence"]
@@ -44,9 +47,15 @@ flowchart TD
   n_battery_monitor --- n_battery_sensor_driver
   n_battery_monitor --- n_battery_level
   n_battery_monitor --- n_flash_store
+  n_control_task --- n_mower_mode
+  n_control_task --- n_control_message
+  n_control_task --- n_motion_control
+  n_control_task --- n_battery_monitor
+  n_control_task --- n_flash_store
   n_encoder_driver --- n_motor_bus
   n_link_server --- n_access_point_driver
   n_link_server --- n_flash_store
+  n_link_server --- n_control_task
   n_motion_control --- n_motor_bus
   n_motion_control --- n_motor_output_driver
   n_motion_control --- n_encoder_driver
@@ -60,6 +69,7 @@ flowchart TD
   n_test_runner --- n_test_sequence
   n_test_runner --- n_motion_control
   n_test_runner --- n_battery_monitor
+  n_test_runner --- n_control_task
   n_test_runner --- n_console_driver
   n_test_runner --- n_button_driver
   n_test_runner --- n_flash_store
@@ -75,12 +85,12 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_motor_bus large
+  class n_flash_store,n_motion_control,n_battery_monitor,n_motor_bus,n_control_task large
 ```
 
 | Layer | Holds |
 |---|---|
-| `product_functions` | What the mower does: motion, battery and the tests. |
-| `algorithms` | Pure logic without ESP-IDF, with host tests. |
+| `product_functions` | What the mower does: motion, battery, the tests and control. |
+| `algorithms` | Pure logic without ESP-IDF drivers, with host tests. |
 | `drivers` | One driver per device, and the owner of the motor I2C bus. |
 | `communication` | The buses and pins that go off the processor. |

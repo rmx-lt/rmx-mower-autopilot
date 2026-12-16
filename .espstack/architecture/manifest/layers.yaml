@@ -2,7 +2,7 @@
 version: 1
 allow_sideways: true
 layers:
-  - {id: product_functions, description: "What the mower does: motion, battery and the tests."}
-  - {id: algorithms, description: "Pure logic without ESP-IDF, with host tests."}
+  - {id: product_functions, description: "What the mower does: motion, battery, the tests and control."}
+  - {id: algorithms, description: "Pure logic without ESP-IDF drivers, with host tests."}
   - {id: drivers, drivers: true, description: "One driver per device, and the owner of the motor I2C bus."}
   - {id: communication, description: The buses and pins that go off the processor.}

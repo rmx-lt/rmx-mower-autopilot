@@ -10,7 +10,9 @@ uses:
   - test_command.h
   - test_sequence.h
   - motion.h
+  - motion_duty.h
   - battery.h
+  - control_local.h
   - console_driver.h
   - button_driver.h
   - storage_settings.h

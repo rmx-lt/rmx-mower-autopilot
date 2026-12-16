@@ -44,6 +44,16 @@ The owner let the agent fill in these requirements on 2026-12-16. A number witho
 |---|---|---|
 | F-REQ-040 | Wi-Fi network | The mower has its own Wi-Fi network with WPA2 or WPA3. A phone or a laptop joins it and gets an address. Without the Wi-Fi chip, the rest of the firmware works. |
 | F-REQ-041 | Wi-Fi password | Each mower has its own password of 12 to 63 characters. It is set over USB, stays after a restart and is never shown. Without a password there is no network. |
+| F-REQ-042 | Direct link | One phone or laptop at a time controls the mower over a WebSocket, with the messages of wiki Mower-Protocol §17. A web page from another address cannot use the link. |
+
+## Control
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-050 | Modes and commands | The mower is `idle`, `manual` or in `fault`. It obeys `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault` and `speed_limit` by the rules of wiki Mower-Protocol §5 and §8, the same for each side that sends them. |
+| F-REQ-051 | Live driving | In `manual` the mower follows setpoints of forward speed and turn rate. After 0.5 s without one, the wheels and the blade stop, and the blade stays off until it is switched on again. |
+| F-REQ-052 | State and measurements | The controlling side gets the state on each change, the wheel speeds, blade and battery 5 times per second, and the events. |
+| F-REQ-053 | One side in control | The phone, the server and the tests over USB never drive at the same time. `stop` works from each of them at any time. |
 
 ## Quality
 

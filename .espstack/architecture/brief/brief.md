@@ -16,7 +16,7 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 ### SC-02 Full-power sequence over USB
 
 1. The person types `run <sequence>`.
-2. The firmware runs the steps, prints the live values, and records duty cycle, speed and battery voltage.
+2. The firmware runs the steps, prints the live values, and records duty cycle, speed, encoder turns and battery voltage.
 3. The firmware prints the result of each step and saves the record.
 4. The person types `log` and saves the record on the computer.
 

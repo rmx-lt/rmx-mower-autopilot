@@ -23,7 +23,7 @@
 #define CHANNEL0 0x06
 #define ALL_OFF_H 0xFD
 #define PRESCALE 0xFE
-#define PRESCALE_200_HZ 0x1E
+#define PRESCALE_1017_HZ 0x05 /* 25 MHz / 4096 / (5 + 1) */
 #define FULL 0x10
 
 static const uint8_t s_forward[MOTOR_OUTPUT_COUNT] = {1, 0, 4};
@@ -49,7 +49,7 @@ esp_err_t motor_output_driver_open(void)
     if (err == ESP_OK) err = motor_bus_open();
     if (err == ESP_OK) err = set(ALL_OFF_H, FULL);
     if (err == ESP_OK) err = set(MODE1, MODE1_RUN | MODE1_SLEEP); /* PRESCALE needs the sleep bit */
-    if (err == ESP_OK) err = set(PRESCALE, PRESCALE_200_HZ);
+    if (err == ESP_OK) err = set(PRESCALE, PRESCALE_1017_HZ);
     if (err == ESP_OK) err = set(MODE1, MODE1_RUN);
     if (err == ESP_OK) err = set(MODE2, MODE2_PUSH_PULL);
     if (err != ESP_OK) return err;

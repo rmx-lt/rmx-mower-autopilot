@@ -101,10 +101,16 @@ static bool read_shafts(void)
     return s_failed_reads < READ_TRIES;
 }
 
-static wheel_control_gains_t gains(int wheel)
+static float full_speed(int wheel, float direction)
+{
+    if (direction < 0) return storage_settings_get(wheel == MOTION_LEFT ? SETTING_BACK_LEFT : SETTING_BACK_RIGHT);
+    return storage_settings_get(wheel == MOTION_LEFT ? SETTING_FULL_LEFT : SETTING_FULL_RIGHT);
+}
+
+static wheel_control_gains_t gains(int wheel, float direction)
 {
     return (wheel_control_gains_t){
-        .full_speed = storage_settings_get(wheel == MOTION_LEFT ? SETTING_FULL_LEFT : SETTING_FULL_RIGHT),
+        .full_speed = full_speed(wheel, direction),
         .deadband = storage_settings_get(wheel == MOTION_LEFT ? SETTING_DEADBAND_LEFT : SETTING_DEADBAND_RIGHT),
         .kp = storage_settings_get(SETTING_KP),
         .ki = storage_settings_get(SETTING_KI),
@@ -123,9 +129,10 @@ static void follow(const command_t *command, const wheel_control_size_t *size, f
             s_now.duty[i] = motor_guard_ramp(s_now.duty[i], wanted[i], step);
             continue;
         }
-        const wheel_control_gains_t g = gains(i);
-        const float limited = fminf(fmaxf(wanted[i], -g.full_speed), g.full_speed);
-        s_now.target[i] = motor_guard_ramp(s_now.target[i], limited, step * g.full_speed / 100);
+        const float full = full_speed(i, wanted[i]);
+        const float limited = fminf(fmaxf(wanted[i], -full), full);
+        s_now.target[i] = motor_guard_ramp(s_now.target[i], limited, step * full / 100);
+        const wheel_control_gains_t g = gains(i, s_now.target[i]);
         s_now.duty[i] = wheel_control_step(&g, &s_integral[i], s_now.target[i], s_now.speed[i], dt);
     }
     s_now.duty[MOTION_BLADE] = motor_guard_ramp(s_now.duty[MOTION_BLADE], command->blade,
@@ -167,7 +174,9 @@ static void cycle(int64_t now, float dt)
     };
     float per_m, unused;
     wheel_control_mix(&size, 1, 0, &per_m, &unused);
-    s_now.top_speed = fminf(storage_settings_get(SETTING_FULL_LEFT), storage_settings_get(SETTING_FULL_RIGHT)) / per_m;
+    const float forward = fminf(full_speed(MOTION_LEFT, 1), full_speed(MOTION_RIGHT, 1));
+    const float backward = fminf(full_speed(MOTION_LEFT, -1), full_speed(MOTION_RIGHT, -1));
+    s_now.top_speed = fminf(forward, backward) / per_m; /* reached in both directions */
     s_now.top_turn_rate = 2 * s_now.top_speed / size.track_width;
 
     const command_t command = take_command(now);

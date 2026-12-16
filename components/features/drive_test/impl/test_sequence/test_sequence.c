@@ -37,6 +37,19 @@ static const test_step_t s_ground[] = {
     GO(30, 0, 4000), OFF, GO(-30, 0, 4000), OFF, GO(0, 20, 3000), OFF, GO(0, -20, 3000), OFF};
 static const test_step_t s_ground_full[] = {WHEELS(100, 100, 4000), OFF, WHEELS(-100, -100, 4000), OFF};
 
+#define BOTH(duty) WHEELS(duty, duty, 2000)
+#define CUT(duty) BLADE(duty, 3000)
+static const test_step_t s_benchmark[] = {
+    BOTH(10), BOTH(15), BOTH(20), BOTH(25), BOTH(30), BOTH(35), BOTH(40), BOTH(45), BOTH(50), BOTH(55),
+    BOTH(60), BOTH(65), BOTH(70), BOTH(75), BOTH(80), BOTH(85), BOTH(90), BOTH(95), BOTH(100), OFF,
+    BOTH(-10), BOTH(-15), BOTH(-20), BOTH(-25), BOTH(-30), BOTH(-35), BOTH(-40), BOTH(-45), BOTH(-50), BOTH(-55),
+    BOTH(-60), BOTH(-65), BOTH(-70), BOTH(-75), BOTH(-80), BOTH(-85), BOTH(-90), BOTH(-95), BOTH(-100), OFF};
+static const test_step_t s_benchmark_blade[] = {
+    CUT(20), CUT(25), CUT(30), CUT(35), CUT(40), CUT(45), CUT(50), CUT(55), CUT(60), CUT(65), CUT(70), CUT(75),
+    CUT(80), CUT(85), CUT(90), CUT(95), CUT(100), BLADE(0, 4000),
+    CUT(-20), CUT(-25), CUT(-30), CUT(-35), CUT(-40), CUT(-45), CUT(-50), CUT(-55), CUT(-60), CUT(-65), CUT(-70), CUT(-75),
+    CUT(-80), CUT(-85), CUT(-90), CUT(-95), CUT(-100), BLADE(0, 4000)};
+
 #define SEQUENCE(name, about) {#name, about, s_##name, sizeof s_##name / sizeof *s_##name}
 static const test_sequence_t s_sequences[] = {
     SEQUENCE(ground, "ground: 4 s forward, 4 s back, two slow turns, speed control"),
@@ -50,6 +63,8 @@ static const test_sequence_t s_sequences[] = {
     SEQUENCE(blade, "blade: duty steps up to 100 %, both directions"),
     SEQUENCE(all, "wheels and blade at 100 % together"),
     SEQUENCE(speed, "wheels: speed control from 10 to 80 % of the top speed"),
+    SEQUENCE(benchmark, "wheels: 10 to 100 % in steps of 5 %, both directions, data for charts"),
+    SEQUENCE(benchmark_blade, "blade: 20 to 100 % in steps of 5 %, both directions, data for charts"),
 };
 
 const test_sequence_t *test_sequence_get(unsigned index)

@@ -6,7 +6,7 @@
 - All communications. It drives the SIM7600G-H modem through the gateway board's modem bridge ([Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart)): esp_modem with CMUX and PPP, and the modem pins through the control channel. On top of that it runs MQTT over TLS to the server with the device key and certificate, the NTRIP client, firmware updates, and later a phone link through the C6.
 - On MQTT the mower is one device: the autopilot publishes and receives the `mower/<name>/...` topics, and the gateway board has no MQTT connection ([Mower-Protocol](Mower-Protocol) §1, §3).
 
-**Status:** the first firmware drives the wheels and the blade, measures the battery and runs the test sequences below. It passes its host tests on a simulated mower. It did not run on the mower yet: [rmx-mower-autopilot#36](https://github.com/rmx-lt/rmx-mower-autopilot/issues/36). The design is in [`.espstack/architecture/`](https://github.com/rmx-lt/rmx-mower-autopilot/tree/development/.espstack/architecture). The communications follow in [rmx-mower-autopilot#16](https://github.com/rmx-lt/rmx-mower-autopilot/issues/16).
+**Status:** the first firmware drives the wheels and the blade, measures the battery and runs the test sequences below. It ran all full-power tests on the mower on 2026-12-16, with the mower lifted: [results](Mower-Hardware#what-the-mower-can-do-without-load). Tests on the ground follow in [rmx-mower-autopilot#44](https://github.com/rmx-lt/rmx-mower-autopilot/issues/44). The design is in [`.espstack/architecture/`](https://github.com/rmx-lt/rmx-mower-autopilot/tree/development/.espstack/architecture). The communications follow in [rmx-mower-autopilot#16](https://github.com/rmx-lt/rmx-mower-autopilot/issues/16).
 
 **Reference code:** the full gateway firmware ran the communications on the gateway's ESP32 and was verified on hardware. The tag [`gateway-full-final`](https://github.com/rmx-lt/rmx-mower-gateway/tree/gateway-full-final) of rmx-mower-gateway keeps it, with its pages `Mower-Gateway-Server-Contract` (broker, TLS chain, ACL, firmware chunks) and `Mower-Gateway-Plan` (certificate dates, risks). The modem facts stay on [Mower-Gateway-SIM7600](Mower-Gateway-SIM7600) and [Mower-Gateway-PPP](Mower-Gateway-PPP).
 
@@ -51,12 +51,24 @@ A serial terminal at 115200 baud also works. Type `help` for all commands. The t
 | `blade` | Blade: duty steps up to 100 %, both directions |
 | `all` | Wheels and blade at 100 % together |
 | `speed` | Wheels: speed control from 10 to 80 % of the top speed |
+| `benchmark` | Wheels: 10 to 100 % in steps of 5 %, both directions, 80 s. Data for charts |
+| `benchmark_blade` | Blade: 20 to 100 % in steps of 5 %, both directions, 110 s. Data for charts |
 | `ground` | On the ground: 4 s forward, 4 s back, two slow turns, with speed control |
 | `ground_full` | On the ground: 4 s forward and 4 s back at full power |
 
 - `duty <left %> <right %> <blade %> <s>` and `drive <m/s> <rad/s> <blade %> <s>` run one step.
 - `stop` or a press of the BOOT button ends a run at once.
 - `log` prints the last record as CSV. It stays in flash after a restart.
+
+### Data for charts
+
+`selftest` only tells if the parts work. `benchmark` and `benchmark_blade` measure what the mower can do. For each run, `tools/mower_test.py` saves three files in `logs/`:
+
+- `<time>-<name>.csv`: the record of the firmware, every 40 ms, with the settings of the run.
+- `<time>-<name>-time.csv`: the same rows in chart units. It has duty, motor voltage, battery voltage, wheel and blade RPM, speed of each wheel, ground speed, turn rate and distance.
+- `<time>-<name>-steps.csv`: one row for each step and shaft, with the steady values. Use it for charts such as ground speed against duty.
+
+The motor voltage is duty times battery voltage, not a measurement. The ground speed comes from the wheel turns, so it is the real speed only if no wheel slips. Power in watts needs the current sensor: [rmx-mower-autopilot#41](https://github.com/rmx-lt/rmx-mower-autopilot/issues/41).
 
 ### Without USB
 
@@ -70,12 +82,14 @@ A serial terminal at 115200 baud also works. Type `help` for all commands. The t
 
 | Setting | Start value | Meaning |
 |---|---|---|
-| `wheel_diameter`, `track_width` | 0.25 m, 0.45 m | **Not measured yet** |
-| `wheel_ratio` | 50 | Encoder turns for one wheel turn. **Not measured yet** |
-| `full_left`, `full_right` | 100 | Encoder turns per second at 100 % duty. Take them from `steps` |
+| `wheel_diameter` | 0.30 m | Measured by the owner on 2026-12-16 |
+| `track_width` | 0.37 m | Between the tire centers: 0.32 m between the tires plus one tire width of 0.05 m, measured by the owner on 2026-12-16 |
+| `wheel_ratio` | 66 | Encoder turns for one wheel turn. Measured on the right wheel on 2026-12-16: 1833.39 encoder turns for 27.77 wheel turns. Then 116 wheel turns at 60 % duty (77 encoder turns per second) ended at the same spot. Both wheel motors are the same type (Bosch 0 390 241 509) |
+| `full_left`, `full_right` | 98, 140 | Encoder turns per second at 100 % duty, forward. From `benchmark` on 2026-12-16, without load |
+| `back_left`, `back_right` | 120, 107 | The same backward. Each wheel motor is faster in one direction |
 | `dead_left`, `dead_right` | 5 %, 8 % | Duty at which the motor starts to turn, from the bench test of 2026-12-16 |
 | `kp`, `ki` | 0.3, 1.5 | Gains of the speed control |
-| `wheel_ramp`, `blade_ramp` | 300, 100 %/s | How fast the duty changes |
+| `wheel_ramp`, `blade_ramp` | 150, 100 %/s | How fast the duty changes. A stop or a fault does not use the ramp |
 | `stall_duty`, `stall_time` | 30 %, 0.7 s | A shaft that does not turn at this duty for this time is a stall |
 | `battery_scale` | 5.01 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter |
 | `battery_warn`, `battery_crit` | 60 %, 50 % | Below `battery_crit`, no run starts |
@@ -85,6 +99,7 @@ A serial terminal at 115200 baud also works. Type `help` for all commands. The t
 ## How it behaves
 
 - The motion task reads the three encoders and sets the motors every 3 ms. With this cycle it can follow a shaft up to about 160 turns per second.
+- The PWM frequency of the motors is 1017 Hz. The benchmark and the dead-band values of 2026-12-16 were measured at 200 Hz.
 - The outputs go off when no command came for 0.5 s, when the I2C bus fails, on a stall, and 0.1 s after the motion task stops writing.
 - After a fault, the next `run` clears it. No motor starts by itself.
 - The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 12.7 V = 100 %. A drop under load does not change it.

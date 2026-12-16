@@ -130,7 +130,7 @@ static void sequence_tests(void)
 {
     const test_sequence_t *q;
     for (unsigned i = 0; (q = test_sequence_get(i)); i++) {
-        CHECK(strlen(q->name) < 16 && q->count > 0 && q->count <= 16);
+        CHECK(strlen(q->name) < 16 && q->count > 0 && q->count <= 40);
         const test_step_t *last = &q->steps[q->count - 1];
         CHECK(last->a == 0 && last->b == 0 && last->blade == 0); /* ends with all motors off */
     }

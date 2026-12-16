@@ -24,8 +24,8 @@
 #define TICKS_PER_BATTERY 5
 #define TICKS_PER_PRINT 25
 #define MAX_ROWS 6000 /* 240 s */
-#define MAX_STEPS 16
-#define RECORD_MAGIC 0x4D4F5731
+#define MAX_STEPS 40
+#define RECORD_MAGIC 0x4D4F5733 /* change it with the layout of the record */
 #define COUNTDOWN_US 5000000
 #define BUTTON_STOP_US 40000
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */
@@ -39,6 +39,7 @@ typedef struct {
     int16_t duty[MOTION_SHAFTS];   /* 0.01 % */
     int16_t speed[MOTION_SHAFTS];  /* 0.01 turns per second */
     int16_t target[MOTION_BLADE];  /* 0.01 turns per second */
+    int32_t turns[MOTION_SHAFTS];  /* 0.01 turns since the start of the run */
     uint16_t mv;
 } row_t;
 
@@ -59,6 +60,9 @@ typedef struct {
     float start_level;
     uint32_t steps;
     uint32_t rows;
+    uint32_t read_errors;
+    float cycle_max_ms;
+    float setting[SETTING_COUNT]; /* at the start, so that the record explains itself */
     result_t result[MAX_STEPS];
 } record_t;
 
@@ -78,6 +82,8 @@ static test_sequence_t s_typed = {.steps = s_typed_step, .count = 2};
 static int64_t s_start_us, s_step_us, s_pressed_us;
 static bool s_press_used; /* this press already stopped a run */
 static unsigned s_step, s_tick;
+static double s_start_turns[MOTION_SHAFTS];
+static unsigned s_start_errors;
 static double s_sum[MOTION_SHAFTS], s_sum_target[MOTION_SHAFTS];
 static unsigned s_samples;
 
@@ -127,7 +133,14 @@ static void start(const test_sequence_t *sequence)
         return;
     }
     if (s_battery.state == BATTERY_WARNING) printf("warning: battery level %.0f %%\n", s_battery.level);
-    s_record = (record_t){.magic = RECORD_MAGIC, .steps = sequence->count, .start_volts = s_battery.volts, .start_level = s_battery.level};
+    memset(&s_record, 0, sizeof s_record);
+    s_record.magic = RECORD_MAGIC;
+    s_record.steps = sequence->count;
+    s_record.start_volts = s_battery.volts;
+    s_record.start_level = s_battery.level;
+    for (int i = 0; i < SETTING_COUNT; i++) s_record.setting[i] = storage_settings_get(i);
+    memcpy(s_start_turns, s_motion.turns, sizeof s_start_turns);
+    s_start_errors = s_motion.read_errors;
     strlcpy(s_record.name, sequence->name, sizeof s_record.name);
     strlcpy(s_record.version, esp_app_get_description()->version, sizeof s_record.version);
     for (unsigned i = 0; i < sequence->count; i++) s_record.result[i].step = sequence->steps[i];
@@ -141,6 +154,9 @@ static void start(const test_sequence_t *sequence)
 
 static void finish(const char *why)
 {
+    motion_read(&s_motion);
+    s_record.read_errors = s_motion.read_errors - s_start_errors;
+    s_record.cycle_max_ms = s_motion.cycle_max_ms;
     motion_stop();
     s_state = IDLE;
     vTaskDelay(pdMS_TO_TICKS(300)); /* the flash is written only after the motors stopped */
@@ -172,6 +188,7 @@ static void add_row(int64_t now)
     for (int i = 0; i < MOTION_SHAFTS; i++) {
         row->duty[i] = hundredths(s_motion.duty[i]);
         row->speed[i] = hundredths(s_motion.speed[i]);
+        row->turns[i] = (int32_t)lround((s_motion.turns[i] - s_start_turns[i]) * 100);
     }
     for (int i = 0; i < MOTION_BLADE; i++) row->target[i] = hundredths(s_motion.target[i]);
 }
@@ -282,17 +299,19 @@ static void print_log(void)
         return;
     }
     printf("# LOG %s, firmware %s, start %.2f V, level %.0f %%\n", record.name, record.version, record.start_volts, record.start_level);
+    printf("# read errors %" PRIu32 ", longest cycle %.1f ms\n", record.read_errors, record.cycle_max_ms);
+    for (int i = 0; i < SETTING_COUNT; i++) printf("# set %s=%g\n", storage_list_item(i).name, record.setting[i]);
     for (unsigned i = 0; i < record.steps; i++) {
         printf("# ");
         print_result(i, &record.result[i]);
     }
-    printf("ms,step,fault,duty_left,duty_right,duty_blade,speed_left,speed_right,speed_blade,target_left,target_right,volts\n");
+    printf("ms,step,fault,duty_left,duty_right,duty_blade,speed_left,speed_right,speed_blade,target_left,target_right,volts,turns_left,turns_right,turns_blade\n");
     for (uint32_t i = 0; i < record.rows; i++) {
         row_t r;
         if (storage_log_load(sizeof record + i * sizeof r, &r, sizeof r) != ESP_OK) break;
-        printf("%" PRIu32 ",%u,%u,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f\n", r.ms, r.step, r.fault, r.duty[0] / 100.0,
+        printf("%" PRIu32 ",%u,%u,%.1f,%.1f,%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%.3f,%.2f,%.2f,%.2f\n", r.ms, r.step, r.fault, r.duty[0] / 100.0,
                r.duty[1] / 100.0, r.duty[2] / 100.0, r.speed[0] / 100.0, r.speed[1] / 100.0, r.speed[2] / 100.0, r.target[0] / 100.0,
-               r.target[1] / 100.0, r.mv / 1000.0);
+               r.target[1] / 100.0, r.mv / 1000.0, r.turns[0] / 100.0, r.turns[1] / 100.0, r.turns[2] / 100.0);
         if (i % 16 == 0) vTaskDelay(1);
     }
     printf("# END\n");

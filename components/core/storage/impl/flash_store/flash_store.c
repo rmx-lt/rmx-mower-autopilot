@@ -21,7 +21,7 @@ static const struct {
     [SETTING_BATTERY_WARN] = {{"battery_warn", 0, 100}, 60},
     [SETTING_BATTERY_CRITICAL] = {{"battery_crit", 0, 100}, 50},
     [SETTING_BATTERY_LEVEL] = {{"battery_level", 0, 100}, 100},
-    [SETTING_WHEEL_DIAMETER] = {{"wheel_diameter", 0.05f, 1}, 0.25f},
+    [SETTING_WHEEL_DIAMETER] = {{"wheel_diameter", 0.05f, 1}, 0.30f},
     [SETTING_TRACK_WIDTH] = {{"track_width", 0.1f, 2}, 0.45f},
     [SETTING_WHEEL_RATIO] = {{"wheel_ratio", 1, 500}, 50},
     [SETTING_FULL_LEFT] = {{"full_left", 5, 200}, 100},

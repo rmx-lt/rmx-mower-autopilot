@@ -86,7 +86,7 @@ int main(void)
     /* Forward speed in m/s. */
     type("set wheel_ratio 50", 1);
     type("drive 0.4 0 0 3", 3);
-    CHECK_NEAR(sim_shaft[0].speed, 0.4 / (3.14159 * 0.25) * 50, 0.5);
+    CHECK_NEAR(sim_shaft[0].speed, 0.4 / (3.14159 * 0.30) * 50, 0.5);
     CHECK_NEAR(sim_shaft[1].speed, sim_shaft[0].speed, 0.5);
     sim_run(4);
     type("drive 0 0.5 0 2", 2);

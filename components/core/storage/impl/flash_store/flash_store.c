@@ -4,6 +4,7 @@
 #include "esp_partition.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include "storage_boot.h"
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -14,43 +15,47 @@
 #define SECTOR 4096
 #define PASSWORD_KEY "wifi_password"
 #define PASSWORD_MIN 12
+#define BOOT_KEY "boot"
 
 /* Names are NVS keys: at most 15 characters. */
-static const struct {
-    storage_list_item_t item;
-    float initial;
-} s_table[SETTING_COUNT] = {
-    [SETTING_BUS_KHZ] = {{"bus_khz", 50, 400}, 400},
-    [SETTING_BATTERY_SCALE] = {{"battery_scale", 4, 6}, 5.01f},
-    [SETTING_BATTERY_WARN] = {{"battery_warn", 0, 100}, 60},
-    [SETTING_BATTERY_CRITICAL] = {{"battery_crit", 0, 100}, 50},
-    [SETTING_BATTERY_LEVEL] = {{"battery_level", 0, 100}, 100},
-    [SETTING_WHEEL_DIAMETER] = {{"wheel_diameter", 0.05f, 1}, 0.30f},
-    [SETTING_TRACK_WIDTH] = {{"track_width", 0.1f, 2}, 0.37f},
-    [SETTING_WHEEL_RATIO] = {{"wheel_ratio", 1, 500}, 66},
-    [SETTING_FULL_LEFT] = {{"full_left", 5, 200}, 98},
-    [SETTING_FULL_RIGHT] = {{"full_right", 5, 200}, 140},
-    [SETTING_BACK_LEFT] = {{"back_left", 5, 200}, 120},
-    [SETTING_BACK_RIGHT] = {{"back_right", 5, 200}, 107},
-    [SETTING_DEADBAND_LEFT] = {{"dead_left", 0, 50}, 5},
-    [SETTING_DEADBAND_RIGHT] = {{"dead_right", 0, 50}, 8},
-    [SETTING_KP] = {{"kp", 0, 10}, 0.3f},
-    [SETTING_KI] = {{"ki", 0, 50}, 1.5f},
-    [SETTING_WHEEL_RAMP] = {{"wheel_ramp", 10, 2000}, 150},
-    [SETTING_BLADE_RAMP] = {{"blade_ramp", 10, 2000}, 100},
-    [SETTING_STALL_DUTY] = {{"stall_duty", 5, 100}, 30},
-    [SETTING_STALL_TIME] = {{"stall_time", 0.1f, 10}, 0.7f},
-    [SETTING_LONG_RUN] = {{"long_run", 1, 200}, 60},
-    [SETTING_BUTTON_SEQUENCE] = {{"button_seq", 0, 50}, 50}, /* none: a serial terminal can pull the button's pin low */
+static const storage_list_item_t s_table[SETTING_COUNT] = {
+    [SETTING_BUS_KHZ] = {"bus_khz", 50, 400, 400},
+    [SETTING_BATTERY_SCALE] = {"battery_scale", 4, 6, 5.01f},
+    [SETTING_BATTERY_WARN] = {"battery_warn", 0, 100, 60},
+    [SETTING_BATTERY_CRITICAL] = {"battery_crit", 0, 100, 50},
+    [SETTING_BATTERY_LEVEL] = {"battery_level", 0, 100, 100},
+    [SETTING_WHEEL_DIAMETER] = {"wheel_diameter", 0.05f, 1, 0.30f},
+    [SETTING_TRACK_WIDTH] = {"track_width", 0.1f, 2, 0.37f},
+    [SETTING_WHEEL_RATIO] = {"wheel_ratio", 1, 500, 66},
+    [SETTING_FULL_LEFT] = {"full_left", 5, 200, 98},
+    [SETTING_FULL_RIGHT] = {"full_right", 5, 200, 140},
+    [SETTING_BACK_LEFT] = {"back_left", 5, 200, 120},
+    [SETTING_BACK_RIGHT] = {"back_right", 5, 200, 107},
+    [SETTING_DEADBAND_LEFT] = {"dead_left", 0, 50, 5},
+    [SETTING_DEADBAND_RIGHT] = {"dead_right", 0, 50, 8},
+    [SETTING_KP] = {"kp", 0, 10, 0.3f},
+    [SETTING_KI] = {"ki", 0, 50, 1.5f},
+    [SETTING_WHEEL_RAMP] = {"wheel_ramp", 10, 2000, 150},
+    [SETTING_BLADE_RAMP] = {"blade_ramp", 10, 2000, 100},
+    [SETTING_STALL_DUTY] = {"stall_duty", 5, 100, 30},
+    [SETTING_STALL_TIME] = {"stall_time", 0.1f, 10, 0.7f},
+    [SETTING_LONG_RUN] = {"long_run", 1, 200, 60},
+    [SETTING_BUTTON_SEQUENCE] = {"button_seq", 0, 50, 50}, /* none: a serial terminal can pull the button's pin low */
+    [SETTING_LIMIT_MAX] = {"limit_max", 0, 1000, 1.0f},
+    [SETTING_LIMIT_TRANSIT] = {"limit_transit", 0, 1000, 0.8f},
+    [SETTING_LIMIT_EDGE] = {"limit_edge", 0, 1000, 0.3f},
+    [SETTING_LIMIT_FILL] = {"limit_fill", 0, 1000, 0.5f},
+    [SETTING_LIMIT_MANUAL] = {"limit_manual", 0, 1000, 0.8f},
 };
 
 static float s_value[SETTING_COUNT];
 static nvs_handle_t s_nvs;
+static uint32_t s_boot;
 static const esp_partition_t *s_log;
 
 static bool in_range(storage_setting_t id, float v)
 {
-    return isfinite(v) && v >= s_table[id].item.min && v <= s_table[id].item.max;
+    return isfinite(v) && v >= s_table[id].min && v <= s_table[id].max;
 }
 
 esp_err_t storage_settings_init(void)
@@ -66,10 +71,14 @@ esp_err_t storage_settings_init(void)
     for (int i = 0; i < SETTING_COUNT; i++) {
         float v;
         uint32_t bits;
-        bool found = nvs_get_u32(s_nvs, s_table[i].item.name, &bits) == ESP_OK;
+        bool found = nvs_get_u32(s_nvs, s_table[i].name, &bits) == ESP_OK;
         if (found) memcpy(&v, &bits, sizeof v);
         s_value[i] = found && in_range(i, v) ? v : s_table[i].initial;
     }
+    nvs_get_u32(s_nvs, BOOT_KEY, &s_boot);
+    err = nvs_set_u32(s_nvs, BOOT_KEY, ++s_boot);
+    if (err == ESP_OK) err = nvs_commit(s_nvs);
+    if (err != ESP_OK) return err;
     s_log = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, 0x40, "test_log");
     return s_log ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
@@ -83,7 +92,7 @@ esp_err_t storage_edit_set(storage_setting_t id, float value)
     if (id >= SETTING_COUNT || !in_range(id, value)) return ESP_ERR_INVALID_ARG;
     uint32_t bits;
     memcpy(&bits, &value, sizeof bits);
-    esp_err_t err = nvs_set_u32(s_nvs, s_table[id].item.name, bits);
+    esp_err_t err = nvs_set_u32(s_nvs, s_table[id].name, bits);
     if (err == ESP_OK) err = nvs_commit(s_nvs);
     if (err == ESP_OK) s_value[id] = value;
     return err;
@@ -91,7 +100,7 @@ esp_err_t storage_edit_set(storage_setting_t id, float value)
 
 esp_err_t storage_list_init(void) { return storage_settings_init(); }
 
-storage_list_item_t storage_list_item(storage_setting_t id) { return s_table[id].item; }
+storage_list_item_t storage_list_item(storage_setting_t id) { return s_table[id]; }
 
 esp_err_t storage_log_init(void) { return storage_settings_init(); }
 
@@ -129,3 +138,7 @@ esp_err_t storage_password_edit_set(const char *password)
     const esp_err_t err = nvs_set_str(s_nvs, PASSWORD_KEY, password);
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
+
+esp_err_t storage_boot_init(void) { return storage_settings_init(); }
+
+uint32_t storage_boot_count(void) { return s_boot; }

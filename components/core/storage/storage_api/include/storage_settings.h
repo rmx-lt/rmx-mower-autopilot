@@ -29,6 +29,11 @@ typedef enum {
     SETTING_STALL_TIME,        /* s */
     SETTING_LONG_RUN,          /* s */
     SETTING_BUTTON_SEQUENCE,   /* index of the sequence that the button starts */
+    SETTING_LIMIT_MAX,         /* m/s, 0 for no limit. The order of the five limits is the one of wiki Mower-Protocol */
+    SETTING_LIMIT_TRANSIT,
+    SETTING_LIMIT_EDGE,
+    SETTING_LIMIT_FILL,
+    SETTING_LIMIT_MANUAL,
     SETTING_COUNT
 } storage_setting_t;
 

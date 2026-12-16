@@ -1,2 +1,2 @@
 idf_component_register(SRCS "link_server.c"
-                       PRIV_REQUIRES direct_link_api storage_api access_point_driver log)
+                       PRIV_REQUIRES direct_link_api storage_api control_api access_point_driver esp_http_server esp_timer freertos log espressif__cjson)

@@ -6,12 +6,14 @@
 #include "battery.h"
 #include "button_driver.h"
 #include "console_driver.h"
+#include "control_local.h"
 #include "drive_test.h"
 #include "esp_app_desc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "motion.h"
+#include "motion_duty.h"
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -26,7 +28,7 @@
 #define TICKS_PER_PRINT 25
 #define MAX_ROWS 6000 /* 240 s */
 #define MAX_STEPS 40
-#define RECORD_MAGIC 0x4D4F5733 /* change it with the layout of the record */
+#define RECORD_MAGIC 0x4D4F5734 /* change it with the layout of the record */
 #define COUNTDOWN_US 5000000
 #define BUTTON_STOP_US 40000
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */
@@ -119,19 +121,18 @@ static void begin_step(int64_t now)
     s_record.result[s_step].min_volts = s_battery.volts;
 }
 
-static void start(const test_sequence_t *sequence)
+static bool begin(const test_sequence_t *sequence)
 {
-    s_state = IDLE;
     motion_stop(); /* clears an old fault */
     vTaskDelay(pdMS_TO_TICKS(600)); /* the motor side can need a new setup */
     motion_read(&s_motion);
     if (!s_motion.bus_ready) {
         printf("FAIL: the motor side does not answer on I2C (hub, PWM board or an encoder)\n");
-        return;
+        return false;
     }
     if (s_battery.state == BATTERY_CRITICAL) {
         printf("FAIL: battery_low, level %.0f %%. The limit is the setting battery_crit\n", s_battery.level);
-        return;
+        return false;
     }
     if (s_battery.state == BATTERY_WARNING) printf("warning: battery level %.0f %%\n", s_battery.level);
     memset(&s_record, 0, sizeof s_record);
@@ -151,6 +152,17 @@ static void start(const test_sequence_t *sequence)
     begin_step(s_start_us);
     s_state = RUNNING;
     printf("run %s: %u steps, battery %.2f V\n", sequence->name, sequence->count, s_battery.volts);
+    return true;
+}
+
+static void start(const test_sequence_t *sequence)
+{
+    s_state = IDLE;
+    if (!control_local_take()) {
+        printf("busy. The mower is driven over the link. Type stop first\n");
+        return;
+    }
+    if (!begin(sequence)) control_local_release();
 }
 
 static void finish(const char *why)
@@ -165,6 +177,7 @@ static void finish(const char *why)
     for (unsigned i = 0; i < s_record.steps; i++) pass = pass && s_record.result[i].done && s_record.result[i].pass;
     const esp_err_t err = storage_log_save(&s_record, sizeof s_record, s_rows, s_record.rows * sizeof *s_rows);
     if (err != ESP_OK) printf("the record is not saved: %s\n", esp_err_to_name(err));
+    control_local_release();
     printf("RESULT %s: %s (%s)\n", s_record.name, pass ? "PASS" : "FAIL", why);
 }
 
@@ -196,13 +209,17 @@ static void add_row(int64_t now)
 
 static void send(const test_step_t *step)
 {
-    if (step->kind == TEST_STEP_DUTY) motion_set_duty(step->a, step->b, step->blade);
+    if (step->kind == TEST_STEP_DUTY) motion_duty_set(step->a, step->b, step->blade);
     else motion_drive(step->a / 100 * s_motion.top_speed, step->b / 100 * s_motion.top_turn_rate, step->blade);
 }
 
 static void run_tick(int64_t now)
 {
     result_t *r = &s_record.result[s_step];
+    if (!control_local_held()) {
+        finish("stopped over the link");
+        return;
+    }
     motion_read(&s_motion);
     const int64_t in_step_ms = (now - s_step_us) / 1000;
     if (s_battery.volts < r->min_volts) r->min_volts = s_battery.volts;
@@ -348,7 +365,7 @@ static void run_typed(const test_command_t *c)
 
 static void stop(void)
 {
-    motion_stop();
+    control_local_stop();
     if (s_state == RUNNING) finish("stopped");
     else printf("stopped\n");
     s_state = IDLE;
@@ -365,6 +382,11 @@ static void obey(const char *line)
     }
     if (s_state != IDLE) {
         printf("busy. Type stop first\n");
+        return;
+    }
+    const bool writes = c.kind == TEST_COMMAND_SET || c.kind == TEST_COMMAND_BUTTON || c.kind == TEST_COMMAND_WIFI;
+    if (writes && !control_local_take()) {
+        printf("busy. The mower is driven over the link. Type stop first\n");
         return;
     }
     switch (c.kind) {
@@ -384,6 +406,7 @@ static void obey(const char *line)
     case TEST_COMMAND_DRIVE: run_typed(&c); break;
     default: printf("not understood. Type help\n"); /* the line can hold the Wi-Fi password */
     }
+    if (writes) control_local_release();
 }
 
 static void watch_button(int64_t now)
@@ -413,9 +436,10 @@ static void run(void *arg)
     char line[96];
     TickType_t wake = xTaskGetTickCount();
     for (unsigned tick = 0;; tick++) {
-        if (tick % TICKS_PER_BATTERY == 0 && battery_update(s_state == RUNNING, &s_battery) != ESP_OK && s_state == IDLE) {
+        if (tick % TICKS_PER_BATTERY == 0 && battery_update(s_state == RUNNING || control_local_remote()) != ESP_OK && s_state == IDLE) {
             printf("battery: no reading\n");
         }
+        battery_last_read(&s_battery);
         if (console_driver_read(line, sizeof line)) obey(line);
         const int64_t now = esp_timer_get_time();
         watch_button(now);
@@ -429,12 +453,15 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
     esp_err_t err = motion_init();
+    if (err == ESP_OK) err = motion_duty_init();
     if (err == ESP_OK) err = storage_settings_init();
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_log_init();
     if (err == ESP_OK) err = storage_password_edit_init();
     if (err == ESP_OK) err = battery_init();
+    if (err == ESP_OK) err = battery_last_init();
+    if (err == ESP_OK) err = control_local_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();
     if (err != ESP_OK) return err;

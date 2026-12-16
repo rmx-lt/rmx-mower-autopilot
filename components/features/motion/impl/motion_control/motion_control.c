@@ -7,6 +7,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "motion.h"
+#include "motion_duty.h"
 #include "motion_start.h"
 #include "motor_bus_close.h"
 #include "motor_guard.h"
@@ -239,6 +240,8 @@ esp_err_t motion_start_init(unsigned priority, uint32_t stack_size)
 
 esp_err_t motion_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
+esp_err_t motion_duty_init(void) { return motion_init(); }
+
 static void command(motion_mode_t mode, float a, float b, float blade)
 {
     const int64_t now = esp_timer_get_time();
@@ -249,7 +252,7 @@ static void command(motion_mode_t mode, float a, float b, float blade)
 
 static float percent(float v) { return fminf(fmaxf(v, -100), 100); }
 
-void motion_set_duty(float left, float right, float blade) { command(DUTY, percent(left), percent(right), percent(blade)); }
+void motion_duty_set(float left, float right, float blade) { command(DUTY, percent(left), percent(right), percent(blade)); }
 
 void motion_drive(float forward_m_s, float turn_rad_s, float blade_duty) { command(DRIVE, forward_m_s, turn_rad_s, percent(blade_duty)); }
 

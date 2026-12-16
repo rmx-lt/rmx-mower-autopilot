@@ -1,16 +1,187 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 #include "access_point_driver.h"
+#include "cJSON.h"
+#include "control.h"
 #include "direct_link.h"
+#include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "storage_password.h"
 
-static const char *TAG = "link";
+#define OWN_PAGE "http://192.168.4.1"
+#define MAX_MESSAGE 4096
+#define MAX_NESTING 16
+#define QUEUED 32
+#define QUEUED_TELEMETRY 8 /* a slow link loses telemetry first, never an ack */
+#define PING_US 1000000
+#define SILENCE_US 5000000
+#define SOCKET_WAIT_S 1
 
-esp_err_t direct_link_init(void)
+static const char *TAG = "link";
+static httpd_handle_t s_server;
+static QueueHandle_t s_queue; /* texts for the client, each one allocated */
+
+/* Only the server task uses these. */
+static int s_client = -1;
+static int64_t s_heard_us, s_ping_us;
+static char s_frame[MAX_MESSAGE + 1];
+
+static void empty_queue(void)
 {
+    char *text;
+    while (xQueueReceive(s_queue, &text, 0) == pdTRUE) free(text);
+}
+
+static esp_err_t write_frame(httpd_ws_type_t type, char *text)
+{
+    httpd_ws_frame_t frame = {.type = type, .payload = (uint8_t *)text, .len = text ? strlen(text) : 0};
+    return httpd_ws_send_frame_async(s_server, s_client, &frame);
+}
+
+static void drop_client(const char *why)
+{
+    if (s_client < 0) return;
+    ESP_LOGI(TAG, "link closed: %s", why);
+    const int fd = s_client;
+    s_client = -1;
+    control_close(CONTROL_LINK);
+    empty_queue();
+    httpd_sess_trigger_close(s_server, fd);
+}
+
+/* Runs in the server task, at least with each telemetry message. If one request for it is lost, the next one does the work. */
+static void serve_client(void *arg)
+{
+    if (s_client < 0) {
+        empty_queue();
+        return;
+    }
+    const int64_t now = esp_timer_get_time();
+    if (now - s_heard_us > SILENCE_US) {
+        drop_client("nothing heard for 5 s");
+        return;
+    }
+    esp_err_t err = ESP_OK;
+    if (now - s_ping_us >= PING_US) {
+        s_ping_us = now;
+        err = write_frame(HTTPD_WS_TYPE_PING, NULL);
+    }
+    char *text;
+    while (err == ESP_OK && xQueueReceive(s_queue, &text, 0) == pdTRUE) {
+        err = write_frame(HTTPD_WS_TYPE_TEXT, text);
+        free(text);
+    }
+    if (err != ESP_OK) drop_client("cannot send");
+}
+
+static void queue_message(const char *type, const char *json)
+{
+    if (strcmp(type, "telemetry") == 0 && uxQueueMessagesWaiting(s_queue) >= QUEUED_TELEMETRY) return;
+    const size_t size = strlen(type) + strlen(json) + sizeof "{\"type\":\"\",\"data\":}";
+    char *text = malloc(size);
+    if (!text) return;
+    snprintf(text, size, "{\"type\":\"%s\",\"data\":%s}", type, json);
+    if (xQueueSend(s_queue, &text, 0) != pdTRUE) free(text);
+    httpd_queue_work(s_server, serve_client, NULL);
+}
+
+/* Keeps the web pages of other addresses away. A program that is not a browser sends no Origin. */
+static esp_err_t check_origin(httpd_req_t *request)
+{
+    char origin[sizeof OWN_PAGE];
+    if (httpd_req_get_hdr_value_len(request, "Origin") == 0) return ESP_OK;
+    if (httpd_req_get_hdr_value_str(request, "Origin", origin, sizeof origin) == ESP_OK && strcmp(origin, OWN_PAGE) == 0) return ESP_OK;
+    httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, NULL);
+    return ESP_FAIL;
+}
+
+static esp_err_t take_client(httpd_req_t *request)
+{
+    drop_client("a new client came");
+    s_client = httpd_req_to_sockfd(request);
+    s_heard_us = esp_timer_get_time();
+    s_ping_us = s_heard_us;
+    ESP_LOGI(TAG, "link open");
+    control_open(CONTROL_LINK, queue_message);
+    return ESP_OK;
+}
+
+static void read_message(const char *text)
+{
+    /* The JSON reader calls itself for each level, and the stack is small. */
+    int levels = 0;
+    for (const char *c = text; *c; c++) levels += *c == '[' || *c == '{';
+    if (levels > MAX_NESTING) return;
+    cJSON *root = cJSON_Parse(text);
+    const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "type"));
+    char *data = type ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(root, "data")) : NULL;
+    if (data) control_receive(CONTROL_LINK, type, data);
+    free(data);
+    cJSON_Delete(root);
+}
+
+static esp_err_t receive(httpd_req_t *request)
+{
+    httpd_ws_frame_t frame = {0};
+    esp_err_t err = httpd_ws_recv_frame(request, &frame, 0);
+    if (err != ESP_OK || frame.len > MAX_MESSAGE) return ESP_FAIL; /* closes the link */
+    frame.payload = (uint8_t *)s_frame;
+    if (frame.len) err = httpd_ws_recv_frame(request, &frame, frame.len);
+    if (err != ESP_OK) return err;
+    if (httpd_req_to_sockfd(request) != s_client) return ESP_OK; /* an older client that is about to close */
+    s_heard_us = esp_timer_get_time();
+    s_frame[frame.len] = 0;
+    if (frame.type == HTTPD_WS_TYPE_TEXT && frame.final) read_message(s_frame);
+    return ESP_OK;
+}
+
+static void close_socket(httpd_handle_t server, int fd)
+{
+    if (fd == s_client) {
+        s_client = -1;
+        ESP_LOGI(TAG, "link closed by the client");
+        control_close(CONTROL_LINK);
+        empty_queue();
+    }
+    close(fd);
+}
+
+esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
+{
+    if (s_server) return ESP_OK;
     char password[STORAGE_PASSWORD_SIZE];
-    esp_err_t err = storage_password_init();
-    if (err == ESP_OK) err = storage_password_get(password);
+    esp_err_t err = control_init();
+    if (err == ESP_OK) err = storage_password_init();
+    if (err != ESP_OK) return err;
+    err = storage_password_get(password);
     if (err == ESP_ERR_NOT_FOUND) ESP_LOGW(TAG, "no Wi-Fi network: no password is stored. Type wifi <password>");
     if (err == ESP_OK) err = access_point_driver_open("mower", password);
+    if (err != ESP_OK) return err;
+
+    if (!s_queue) s_queue = xQueueCreate(QUEUED, sizeof(char *));
+    if (!s_queue) return ESP_ERR_NO_MEM;
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.task_priority = priority;
+    config.stack_size = stack_size;
+    config.lru_purge_enable = true;
+    config.recv_wait_timeout = SOCKET_WAIT_S;
+    config.send_wait_timeout = SOCKET_WAIT_S;
+    config.close_fn = close_socket;
+    static const httpd_uri_t link = {
+        .uri = "/link",
+        .method = HTTP_GET,
+        .handler = receive,
+        .is_websocket = true,
+        .ws_pre_handshake_cb = check_origin,
+        .ws_post_handshake_cb = take_client,
+    };
+    err = httpd_start(&s_server, &config);
+    if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &link);
+    if (err != ESP_OK) ESP_LOGE(TAG, "the link does not start: %s", esp_err_to_name(err));
     return err;
 }

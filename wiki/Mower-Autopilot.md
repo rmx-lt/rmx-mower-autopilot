@@ -88,6 +88,18 @@ The mower opens its own Wi-Fi network `mower` through the ESP32-C6 on the board.
 
 Without a password, or when the C6 does not answer, there is no network and everything else works.
 
+### Control over the link
+
+The link is at `ws://192.168.4.1/link`. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:
+
+- It supports the modes `idle`, `manual` and `fault`. The server link is not built yet, so the only sides that can drive are the direct link and the tests over USB.
+- While a test runs over USB, `manual_start` fails with `failed`. `stop` over the link ends the test.
+- While the link drives, `run` and `set` over USB answer `busy`. `stop` over USB ends the mode `manual`.
+- `blade` with `on: true` fails with `failed` while no setpoints arrive, because the blade runs only together with them.
+- The blade runs at 100 % duty.
+- A new speed limit applies at once. It goes to the flash when the mower is idle, because a write to the flash stops both processor cores for a moment.
+- The battery fault uses the setting `battery_crit`.
+
 ### Firmware of the C6
 
 The P4 uses the C6 through [`esp_hosted`](https://components.espressif.com/components/espressif/esp_hosted) 2.13.1, the major version that the Wi-Fi example of ESP-IDF 6.1 uses. Both sides need the same version. At each start the log shows both: `firmware of the Wi-Fi chip 2.13.1, this side 2.13.1`.
@@ -119,6 +131,7 @@ If the versions are different, update the C6 through the P4. No other cable is n
 | `battery_scale` | 5.01 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter |
 | `battery_warn`, `battery_crit` | 60 %, 50 % | Below `battery_crit`, no run starts |
 | `long_run` | 60 s | Time of the sequence `long` |
+| `limit_max`, `limit_manual`, `limit_transit`, `limit_edge`, `limit_fill` | 1.0, 0.8, 0.8, 0.3, 0.5 m/s | The speed limits of Mower-Protocol §7.1, 0 for no limit. Only the first two have an effect now. The tests over USB do not use them |
 | `bus_khz` | 400 | I2C speed, used when the bus opens. The bench programs used 100, but then one control cycle takes about 5 ms |
 
 ## How it behaves

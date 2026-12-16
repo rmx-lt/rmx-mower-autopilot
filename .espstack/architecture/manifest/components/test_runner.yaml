@@ -20,3 +20,4 @@ uses:
   - storage_list.h
   - storage_log.h
   - storage_password_edit.h
+  - certificate_edit.h

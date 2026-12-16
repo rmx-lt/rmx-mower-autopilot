@@ -15,3 +15,5 @@ uses:
   - storage_edit.h
   - storage_list.h
   - storage_boot.h
+  - certificate.h
+  - certificate_edit.h

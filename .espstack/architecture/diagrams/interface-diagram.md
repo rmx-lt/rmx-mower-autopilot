@@ -77,7 +77,16 @@ flowchart LR
     subgraph n_access_point_driver["access point driver"]
       h_access_point_driver["access_point_driver.h"]
     end
+    subgraph n_link_encryption["link encryption"]
+      h_link_encryption["link_encryption.h"]
+    end
     n_link_server["link server"]
+    subgraph n_name_answer["name answer"]
+      h_name_answer["name_answer.h"]
+    end
+    subgraph n_name_server["name server"]
+      h_name_server["name_server.h"]
+    end
   end
   subgraph e_storage["storage (core)"]
     h_storage_settings["storage_settings.h"]
@@ -87,13 +96,26 @@ flowchart LR
     h_storage_password["storage_password.h"]
     h_storage_password_edit["storage_password_edit.h"]
     h_storage_boot["storage_boot.h"]
+    h_storage_certificate["storage_certificate.h"]
     n_flash_store["flash store"]
+  end
+  subgraph e_certificate["certificate (core)"]
+    h_certificate["certificate.h"]
+    h_certificate_edit["certificate_edit.h"]
+    h_certificate_name["certificate_name.h"]
+    h_certificate_text["certificate_text.h"]
+    subgraph n_certificate_check["certificate check"]
+      h_certificate_check["certificate_check.h"]
+    end
+    n_certificate_keeper["certificate keeper"]
   end
   n_main["main"]
   n_battery_monitor --> h_battery_sensor_driver
   n_battery_monitor --> h_battery_level
   n_battery_monitor --> h_storage_settings
   n_battery_monitor --> h_storage_edit
+  n_certificate_keeper --> h_certificate_check
+  n_certificate_keeper --> h_storage_certificate
   n_control_task --> h_mower_mode
   n_control_task --> h_control_message
   n_control_task --> h_motion
@@ -102,8 +124,13 @@ flowchart LR
   n_control_task --> h_storage_edit
   n_control_task --> h_storage_list
   n_control_task --> h_storage_boot
+  n_control_task --> h_certificate
+  n_control_task --> h_certificate_edit
   n_encoder_driver --> h_motor_bus
+  n_link_encryption --> h_certificate_text
   n_link_server --> h_access_point_driver
+  n_link_server --> h_link_encryption
+  n_link_server --> h_name_server
   n_link_server --> h_storage_password
   n_link_server --> h_control
   n_main --> h_motion_start
@@ -121,6 +148,8 @@ flowchart LR
   n_motor_bus --> h_storage_settings
   n_motor_output_driver --> h_motor_bus
   n_motor_output_driver --> h_motor_bus_out
+  n_name_server --> h_name_answer
+  n_name_server --> h_certificate_name
   n_test_runner --> h_test_command
   n_test_runner --> h_test_sequence
   n_test_runner --> h_motion
@@ -134,6 +163,7 @@ flowchart LR
   n_test_runner --> h_storage_list
   n_test_runner --> h_storage_log
   n_test_runner --> h_storage_password_edit
+  n_test_runner --> h_certificate_edit
   n_motion_control ==>|implements| h_motion_start
   n_motion_control ==>|implements| h_motion
   n_motion_control ==>|implements| h_motion_duty
@@ -151,11 +181,16 @@ flowchart LR
   n_flash_store ==>|implements| h_storage_password
   n_flash_store ==>|implements| h_storage_password_edit
   n_flash_store ==>|implements| h_storage_boot
+  n_flash_store ==>|implements| h_storage_certificate
+  n_certificate_keeper ==>|implements| h_certificate
+  n_certificate_keeper ==>|implements| h_certificate_edit
+  n_certificate_keeper ==>|implements| h_certificate_name
+  n_certificate_keeper ==>|implements| h_certificate_text
   h_battery -.-> h_battery_last
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage entry
+  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text api
   classDef main stroke-width:3px
   class n_main main
 ```

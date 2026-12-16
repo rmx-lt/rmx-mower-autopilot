@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: link_encryption
+subsystem: link
+feature: direct_link
+layer: product_functions
+description: Encrypts a new connection of the web server with the stored certificate, in a limited time.
+idf_requires: [esp_http_server, esp-tls, esp_timer, lwip, log]
+interfaces: [{header: link_encryption.h}]
+uses: [certificate_text.h]

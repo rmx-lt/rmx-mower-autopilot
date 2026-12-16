@@ -14,4 +14,5 @@ subsystems:
   - {id: flash_storage, class: driver, description: Settings and the last test record.}
   - {id: control, class: owner, description: "Decides who controls the mower, and follows the commands."}
   - {id: link, class: owner, description: The link for a phone or a laptop over the mower's own Wi-Fi.}
+  - {id: certificates, class: owner, description: The certificate of the link and its key.}
   - {id: wifi, class: driver, description: The access point on the Wi-Fi chip.}

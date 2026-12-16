@@ -71,7 +71,7 @@ A serial terminal at 115200 baud also works. Type `help` for all commands. The t
 | Setting | Start value | Meaning |
 |---|---|---|
 | `wheel_diameter` | 0.30 m | Measured by the owner on 2026-12-16 |
-| `track_width` | 0.45 m | Between the tire centers. **Not measured yet** |
+| `track_width` | 0.37 m | Between the tire centers: 0.32 m between the tires plus one tire width of 0.05 m, measured by the owner on 2026-12-16 |
 | `wheel_ratio` | 50 | Encoder turns for one wheel turn. **Not measured yet** |
 | `full_left`, `full_right` | 100 | Encoder turns per second at 100 % duty. Take them from `steps` |
 | `dead_left`, `dead_right` | 5 %, 8 % | Duty at which the motor starts to turn, from the bench test of 2026-12-16 |

@@ -89,7 +89,7 @@ The motor voltage is duty times battery voltage, not a measurement. The ground s
 | `back_left`, `back_right` | 120, 107 | The same backward. Each wheel motor is faster in one direction |
 | `dead_left`, `dead_right` | 5 %, 8 % | Duty at which the motor starts to turn, from the bench test of 2026-12-16 |
 | `kp`, `ki` | 0.3, 1.5 | Gains of the speed control |
-| `wheel_ramp`, `blade_ramp` | 300, 100 %/s | How fast the duty changes |
+| `wheel_ramp`, `blade_ramp` | 150, 100 %/s | How fast the duty changes. A stop or a fault does not use the ramp |
 | `stall_duty`, `stall_time` | 30 %, 0.7 s | A shaft that does not turn at this duty for this time is a stall |
 | `battery_scale` | 5.01 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter |
 | `battery_warn`, `battery_crit` | 60 %, 50 % | Below `battery_crit`, no run starts |
@@ -99,6 +99,7 @@ The motor voltage is duty times battery voltage, not a measurement. The ground s
 ## How it behaves
 
 - The motion task reads the three encoders and sets the motors every 3 ms. With this cycle it can follow a shaft up to about 160 turns per second.
+- The PWM frequency of the motors is 1017 Hz. The benchmark and the dead-band values of 2026-12-16 were measured at 200 Hz.
 - The outputs go off when no command came for 0.5 s, when the I2C bus fails, on a stall, and 0.1 s after the motion task stops writing.
 - After a fault, the next `run` clears it. No motor starts by itself.
 - The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 12.7 V = 100 %. A drop under load does not change it.

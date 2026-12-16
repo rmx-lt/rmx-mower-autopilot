@@ -32,7 +32,7 @@ static const struct {
     [SETTING_DEADBAND_RIGHT] = {{"dead_right", 0, 50}, 8},
     [SETTING_KP] = {{"kp", 0, 10}, 0.3f},
     [SETTING_KI] = {{"ki", 0, 50}, 1.5f},
-    [SETTING_WHEEL_RAMP] = {{"wheel_ramp", 10, 2000}, 300},
+    [SETTING_WHEEL_RAMP] = {{"wheel_ramp", 10, 2000}, 150},
     [SETTING_BLADE_RAMP] = {{"blade_ramp", 10, 2000}, 100},
     [SETTING_STALL_DUTY] = {{"stall_duty", 5, 100}, 30},
     [SETTING_STALL_TIME] = {{"stall_time", 0.1f, 10}, 0.7f},

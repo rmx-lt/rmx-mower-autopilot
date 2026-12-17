@@ -30,7 +30,7 @@ features:
       - {header: motion.h, implemented_by: motion_control}
       - {header: motion_duty.h, implemented_by: motion_control}
   - id: battery
-    description: Battery voltage, level at rest and the low states.
+    description: Battery voltage and level at rest.
     requirements: [F-REQ-010, F-REQ-011, F-REQ-012]
     api:
       - {header: battery.h, includes: [battery_last.h], implemented_by: battery_monitor}

@@ -113,7 +113,6 @@ flowchart LR
   n_battery_monitor --> h_battery_sensor_driver
   n_battery_monitor --> h_battery_level
   n_battery_monitor --> h_storage_settings
-  n_battery_monitor --> h_storage_edit
   n_certificate_keeper --> h_certificate_check
   n_certificate_keeper --> h_storage_certificate
   n_control_task --> h_mower_mode

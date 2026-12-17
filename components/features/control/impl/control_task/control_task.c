@@ -34,7 +34,7 @@ typedef struct {
 typedef struct {
     const char *code; /* NULL: none */
     const char *text;
-    bool battery, motor_side;
+    bool motor_side;
 } fault_t;
 
 typedef struct {
@@ -61,7 +61,6 @@ static unsigned s_new_certs;
 static shown_t s_shown;
 static motion_status_t s_motion;
 static battery_status_t s_battery;
-static battery_state_t s_battery_before;
 static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
 
 static void lock(void) { xSemaphoreTake(s_mutex, portMAX_DELAY); }
@@ -75,9 +74,9 @@ static void send(control_side_t only, const char *type, char *json)
     free(json);
 }
 
-static void send_event(const char *event, const char *code, const char *text, const float *volts)
+static void send_event(const char *event, const char *code, const char *text)
 {
-    send(CONTROL_NONE, "event", control_message_write_event(storage_boot_count(), s_events++, event, code, text, volts));
+    send(CONTROL_NONE, "event", control_message_write_event(storage_boot_count(), s_events++, event, code, text));
 }
 
 static float limit(int i) { return s_new_limit[i] >= 0 ? s_new_limit[i] : storage_settings_get(SETTING_LIMIT_MAX + i); }
@@ -139,7 +138,7 @@ static void expire(int64_t now)
 {
     if (!mower_mode_expire(&s_mode, now)) return;
     motion_stop();
-    send_event("drive_timeout", NULL, NULL, NULL);
+    send_event("drive_timeout", NULL, NULL);
 }
 
 static void drive(void)
@@ -155,13 +154,11 @@ static void fail(fault_t fault)
     s_fault = fault;
     mower_mode_fail(&s_mode);
     motion_stop();
-    send_event("fault", fault.code, fault.text, NULL);
+    send_event("fault", fault.code, fault.text);
 }
 
 static void watch(void)
 {
-    if (s_battery.state != BATTERY_OK && s_battery_before == BATTERY_OK) send_event("battery_low", NULL, NULL, &s_battery.volts);
-    s_battery_before = s_battery.state;
     if (s_mode.mode == MOWER_MODE_FAULT || s_mode.test != MOWER_MODE_NO_TEST) return; /* a test reports its own faults */
     switch (s_motion.fault) {
     case MOTION_MOTOR_STALL_LEFT: fail((fault_t){.code = "motor_stall", .text = "The left wheel does not turn"}); return;
@@ -170,14 +167,12 @@ static void watch(void)
     case MOTION_BUS_FAILED: fail((fault_t){.code = "internal", .text = "The motor side does not answer on I2C", .motor_side = true}); return;
     case MOTION_OK: break;
     }
-    if (s_battery.state == BATTERY_CRITICAL) fail((fault_t){.code = "battery_low", .text = "The battery is empty", .battery = true});
 }
 
 static bool fault_remains(void)
 {
     motion_read(&s_motion);
-    battery_last_read(&s_battery);
-    return (s_fault.battery && s_battery.state == BATTERY_CRITICAL) || (s_fault.motor_side && !s_motion.bus_ready);
+    return s_fault.motor_side && !s_motion.bus_ready;
 }
 
 /* Returns the error code of the ack, or NULL. */
@@ -192,7 +187,7 @@ static const char *move(control_side_t side, mower_mode_command_t command, const
     if (command == MOWER_MODE_STOP || s_mode.mode != before) motion_stop();
     if (before == MOWER_MODE_FAULT && s_mode.mode != before) {
         s_fault = (fault_t){0};
-        send_event("fault_cleared", NULL, NULL, NULL);
+        send_event("fault_cleared", NULL, NULL);
     }
     switch (result) {
     case MOWER_MODE_DONE: break;

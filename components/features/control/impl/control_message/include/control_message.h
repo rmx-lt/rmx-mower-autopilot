@@ -76,8 +76,8 @@ char *control_message_write_state(const control_message_state_t *state);
 
 char *control_message_write_telemetry(const control_message_telemetry_t *telemetry);
 
-/* code and text of a fault, or NULL. volts is the field v, or NULL. */
-char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text, const float *volts);
+/* code and text of a fault, or NULL. */
+char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text);
 
 #ifdef __cplusplus
 }

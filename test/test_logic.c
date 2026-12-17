@@ -103,18 +103,24 @@ static void guard_tests(void)
 
 static void battery_tests(void)
 {
-    battery_level_t b;
-    battery_level_start(&b, 80);
-    battery_level_update(&b, 12.2f, false, 1);
-    CHECK(b.level == 80); /* not at rest long enough */
+    battery_level_t b = {0};
+    for (int i = 0; i < 3; i++) battery_level_update(&b, 12.75f, false, 1);
+    CHECK(b.level == 100); /* soon after the start */
+    battery_level_update(&b, 12.2f, true, 1);
+    for (int i = 0; i < 50; i++) battery_level_update(&b, 12.2f, false, 1);
+    CHECK(b.level == 100); /* not at rest long enough after the motors */
     for (int i = 0; i < 200; i++) battery_level_update(&b, 12.2f, false, 1);
     CHECK_NEAR(b.level, 50, 0.5);
     for (int i = 0; i < 600; i++) battery_level_update(&b, 10.5f, true, 1);
     CHECK_NEAR(b.level, 50, 0.5); /* the drop under load does not count */
     for (int i = 0; i < 200; i++) battery_level_update(&b, 0.1f, false, 1);
     CHECK_NEAR(b.level, 50, 0.5); /* no battery connected */
-    for (int i = 0; i < 400; i++) battery_level_update(&b, 12.9f, false, 1);
-    CHECK_NEAR(b.level, 100, 0.01);
+    for (int i = 0; i < 100; i++) battery_level_update(&b, 12.7f, false, 1);
+    CHECK_NEAR(b.level, 100, 0.5);
+    for (int i = 0; i < 60; i++) battery_level_update(&b, 12.7f - i * 0.2f, false, 1); /* switched off: the voltage falls slowly */
+    CHECK(b.level < 1);
+    for (int i = 0; i < 3; i++) battery_level_update(&b, 12.9f, false, 1);
+    CHECK(b.level == 100); /* connected again */
 }
 
 static void mode_tests(void)

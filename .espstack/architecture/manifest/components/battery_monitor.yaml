@@ -4,6 +4,6 @@ id: battery_monitor
 subsystem: power
 feature: battery
 layer: product_functions
-description: Battery voltage, level and low states. It keeps the last level at rest in the settings.
+description: Battery voltage and level.
 idf_requires: [esp_timer, freertos]
-uses: [battery_sensor_driver.h, battery_level.h, storage_settings.h, storage_edit.h]
+uses: [battery_sensor_driver.h, battery_level.h, storage_settings.h]

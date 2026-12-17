@@ -191,7 +191,7 @@ char *control_message_write_telemetry(const control_message_telemetry_t *t)
     return finish(root);
 }
 
-char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text, const float *volts)
+char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text)
 {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "boot", boot);
@@ -199,6 +199,5 @@ char *control_message_write_event(uint32_t boot, unsigned seq, const char *event
     cJSON_AddStringToObject(root, "event", event);
     if (code) cJSON_AddStringToObject(root, "code", code);
     if (text) cJSON_AddStringToObject(root, "message", text);
-    if (volts) add_number(root, "v", *volts);
     return finish(root);
 }

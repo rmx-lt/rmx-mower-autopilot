@@ -6,12 +6,9 @@
 extern "C" {
 #endif
 
-typedef enum { BATTERY_OK, BATTERY_WARNING, BATTERY_CRITICAL } battery_state_t;
-
 typedef struct {
     float volts;
     float level; /* %, at rest */
-    battery_state_t state;
 } battery_status_t;
 
 esp_err_t battery_last_init(void);

@@ -779,15 +779,14 @@ int main(void)
     type("set nothing 1", 1);
     SAID("no setting");
 
-    /* A battery that is low at rest refuses a run. */
-    sim_battery_volts = 12.0;
+    /* An empty battery blocks nothing: no fault, and a run starts. */
+    sim_battery_volts = 11.0;
+    sim_clear();
     sim_run(180);
-    type("run steps", 2);
-    SAID("battery_low");
-    CHECK(all_off());
-    type("set battery_crit 10", 1);
+    CHECK(!heard("battery_low") && !heard("\"mode\":\"fault\""));
+    type("status", 1);
+    SAID("level 0 %");
     type("run selftest", 22);
-    SAID("warning: battery level");
     SAID("PASS");
 
     CHECK(sim_saves_while_moving == 0);

@@ -252,6 +252,81 @@ static void link_certificate_tests(void)
     free(new);
 }
 
+/* The blade holds its speed within 5 %. */
+#define BLADE_AT(rpm) CHECK_NEAR(sim_shaft[2].speed * 60, rpm, 0.05 * (rpm))
+
+static void blade_tests(void)
+{
+    steer(0.2, 0, 4); /* the blade stands still */
+    command("blade\",\"on\":true,\"rpm\":1000");
+    steer(0.2, 0, 0.1);
+    CHECK(sim_power(2) > 0 && sim_power(2) < 14); /* no hard start: 100 % per second */
+    steer(0.2, 0, 4);
+    BLADE_AT(1000);
+    command("blade\",\"on\":true,\"rpm\":2800");
+    steer(0.2, 0, 4);
+    BLADE_AT(2800);
+
+    /* A lower speed, without a stop on the way. */
+    command("blade\",\"on\":true,\"rpm\":2000");
+    for (int i = 0; i < 40; i++) {
+        steer(0.2, 0, 0.1);
+        CHECK(sim_shaft[2].speed * 60 > 1700);
+    }
+    BLADE_AT(2000);
+    command("blade\",\"on\":true,\"rpm\":5000");
+    HEARD("bad_request");
+    steer(0.2, 0, 1);
+    BLADE_AT(2000);
+
+    /* A load comes and goes. */
+    const double power = sim_power(2);
+    sim_shaft[2].load = 8;
+    steer(0.2, 0, 3);
+    BLADE_AT(2000);
+    CHECK(sim_power(2) > power + 10);
+    sim_shaft[2].load = 0;
+    steer(0.2, 0, 3);
+    BLADE_AT(2000);
+
+    /* Too much load: full power, as fast as it can, and no fault. Then back without a jump far above the speed. */
+    sim_shaft[2].load = 30;
+    sim_clear();
+    steer(0.2, 0, 5);
+    CHECK(sim_power(2) == 100);
+    CHECK_NEAR(sim_shaft[2].speed, 25, 1);
+    CHECK(!heard("fault"));
+    sim_shaft[2].load = 0;
+    for (int i = 0; i < 40; i++) {
+        steer(0.2, 0, 0.1);
+        CHECK(sim_shaft[2].speed * 60 < 2500);
+    }
+    BLADE_AT(2000);
+
+    /* At 0 it is switched on and stands still. */
+    command("blade\",\"on\":true,\"rpm\":0");
+    steer(0.2, 0, 4);
+    CHECK(sim_power(2) == 0 && sim_shaft[2].speed < 1);
+    sim_clear();
+    steer(0.2, 0, 0.5);
+    HEARD("\"blade.on\":true");
+    command("blade\",\"on\":false,\"rpm\":\"x\"");
+    HEARD("\"ok\":true");
+    steer(0.2, 0, 0.5);
+    HEARD("\"blade.on\":false");
+
+    /* A blade that does not turn is a fault. */
+    sim_shaft[2].blocked = true;
+    command("blade\",\"on\":true,\"rpm\":1000");
+    steer(0.2, 0, 2);
+    HEARD("blade_stall");
+    CHECK(all_off());
+    sim_shaft[2].blocked = false;
+    command("clear_fault\"");
+    command("manual_start\"");
+    steer(0.2, 0, 0.5);
+}
+
 static void link_tests(void)
 {
     /* Only the page of the app and programs that are not browsers get in. */
@@ -280,9 +355,13 @@ static void link_tests(void)
     HEARD("unknown_cmd");
     command("dance\",\"note\":\"\\\"{{{{{{{{{{{{{{{{{{{{{{\""); /* deep only inside a text */
     HEARD("unknown_cmd");
-    command("blade\"");
-    HEARD("bad_request");
-    command("blade\",\"on\":true");
+    const char *const no_blade[] = {"blade\"", "blade\",\"rpm\":1000", "blade\",\"on\":true", "blade\",\"on\":true,\"rpm\":\"1000\"",
+                                    "blade\",\"on\":true,\"rpm\":-1", "blade\",\"on\":true,\"rpm\":3000.5", "blade\",\"on\":1,\"rpm\":1000"};
+    for (size_t i = 0; i < sizeof no_blade / sizeof *no_blade; i++) {
+        command(no_blade[i]);
+        HEARD("bad_request");
+    }
+    command("blade\",\"on\":true,\"rpm\":2400");
     HEARD("wrong_mode");
     command("stop\",\"expires_at\":1");
     HEARD("no_clock");
@@ -293,7 +372,7 @@ static void link_tests(void)
     command("manual_start\"");
     HEARD("\"ok\":true,\"state\":\"done\"");
     HEARD("\"mode\":\"manual\",\"control\":\"link\"");
-    command("blade\",\"on\":true"); /* no setpoints yet */
+    command("blade\",\"on\":true,\"rpm\":2400"); /* no setpoints yet */
     HEARD("\"error\":\"failed\"");
     steer(0.4, 0, 2.5);
     const double per_m = 66 / (3.14159 * 0.30);
@@ -318,20 +397,22 @@ static void link_tests(void)
     HEARD("bad_request");
 
     /* Blade, and a command that arrives twice. */
-    command("blade\",\"on\":true");
+    command("blade\",\"on\":true,\"rpm\":2400");
     HEARD("\"ok\":true");
     steer(0.2, 0, 2);
-    CHECK(sim_power(2) == 100);
+    CHECK(sim_shaft[2].speed > 35);
     HEARD("\"blade.on\":true");
     command("blade\",\"on\":false");
     steer(0.2, 0, 1.5);
     CHECK(sim_power(2) == 0);
     s_command -= 2;
-    command("blade\",\"on\":true"); /* the same id as the first one: only its ack comes again */
+    command("blade\",\"on\":true,\"rpm\":2400"); /* the same id as the first one: only its ack comes again */
     HEARD("\"ok\":true");
     steer(0.2, 0, 0.5);
     CHECK(sim_power(2) == 0);
     s_command++;
+
+    blade_tests();
 
     /* USB cannot start a test or write the flash now, but it can stop. */
     type("run long", 0.1);
@@ -348,7 +429,7 @@ static void link_tests(void)
     /* The setpoints stop: everything is off after 0.5 s, the mode stays, and the blade does not come back. */
     command("manual_start\"");
     steer(0.2, 0, 0.3);
-    command("blade\",\"on\":true");
+    command("blade\",\"on\":true,\"rpm\":2400");
     steer(0.2, 0, 1.5);
     sim_clear();
     sim_run(0.35); /* the last setpoint is 0.1 s old */
@@ -362,7 +443,7 @@ static void link_tests(void)
     CHECK(sim_power(0) != 0 && sim_power(2) == 0);
 
     /* The Wi-Fi is cut: first the same stop, then the link closes and the mower is idle. */
-    command("blade\",\"on\":true");
+    command("blade\",\"on\":true,\"rpm\":2400");
     steer(0.2, 0, 1);
     sim_client_alive = false;
     sim_run(0.45);
@@ -555,7 +636,8 @@ int main(void)
 
     run_all_sequences();
 
-    /* The record of the last sequence comes back whole. */
+    /* The longest record comes back whole. */
+    type("run benchmark_blade", 113);
     type("log", 20);
     SAID("# LOG benchmark_blade");
     SAID("# step 36:");
@@ -576,6 +658,10 @@ int main(void)
     sim_run(4);
     type("drive 0 0.5 0 2", 2);
     CHECK(sim_shaft[0].speed < -1 && sim_shaft[1].speed > 1); /* positive turns left */
+    sim_run(4);
+
+    type("drive 0 0 1500 5", 4.5);
+    BLADE_AT(1500);
     sim_run(4);
 
     /* Each direction has its own full speed. Without feedback, the duty shows which one is used. */

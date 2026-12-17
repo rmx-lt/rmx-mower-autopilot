@@ -53,10 +53,11 @@ A serial terminal at 115200 baud also works. Type `help` for all commands. The t
 | `speed` | Wheels: speed control from 10 to 80 % of the top speed |
 | `benchmark` | Wheels: 10 to 100 % in steps of 5 %, both directions, 80 s. Data for charts |
 | `benchmark_blade` | Blade: 20 to 100 % in steps of 5 %, both directions, 110 s. Data for charts |
+| `blade_speed` | Blade: speed control at 1000, 2000, 2800 and again 1000 RPM |
 | `ground` | On the ground: 4 s forward, 4 s back, two slow turns, with speed control |
 | `ground_full` | On the ground: 4 s forward and 4 s back at full power |
 
-- `duty <left %> <right %> <blade %> <s>` and `drive <m/s> <rad/s> <blade %> <s>` run one step.
+- `duty <left %> <right %> <blade %> <s>` and `drive <m/s> <rad/s> <blade RPM> <s>` run one step.
 - `stop` or a press of the BOOT button ends a run at once.
 - `log` prints the last record as CSV. It stays in flash after a restart.
 
@@ -140,7 +141,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 - While a test runs over USB, the button counts down, or `log` prints, `manual_start` fails with `failed`. `stop` over the link ends the test and the countdown.
 - While the link drives, `run`, `set` and `log` over USB answer `busy`. `stop` over USB and the BOOT button end the mode `manual`.
 - `blade` with `on: true` fails with `failed` while no setpoints arrive, because the blade runs only together with them.
-- The blade runs at 100 % duty.
+- `blade` with `on: true` needs `rpm`, from 0 to 3000. The blade holds that speed, and a new value changes it without a stop.
 - The speed limit also limits the turn rate: in a turn on the spot, no wheel is faster than the limit.
 - A new speed limit applies at once. It goes to the flash when the mower is idle and the motors have no power, because a write to the flash stops both processor cores for a moment.
 - The battery fault uses the setting `battery_crit`.
@@ -164,7 +165,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 | `--cert <folder>/next.pem` | The test also replaces the certificate of the mower |
 | `--yes` | No question before the start |
 
-It tests the answer of the mower, refused commands, forward, backward, a turn, the blade, everything at full power, `stop`, setpoints that stop arriving, and a closed link. It also opens other connections while the mower drives, and six new clients one after the other. It takes about 40 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+It tests the answer of the mower, refused commands, forward, backward, a turn, the blade at two speeds, everything at full power, `stop`, setpoints that stop arriving, and a closed link. It also opens other connections while the mower drives, and six new clients one after the other. It takes about 45 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
 
 Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it. The text of a certificate is not in it either.
 
@@ -192,8 +193,10 @@ If the versions are different, update the C6 through the P4. No other cable is n
 | `wheel_ratio` | 66 | Encoder turns for one wheel turn. Measured on the right wheel on 2026-12-16: 1833.39 encoder turns for 27.77 wheel turns. Then 116 wheel turns at 60 % duty (77 encoder turns per second) ended at the same spot. Both wheel motors are the same type (Bosch 0 390 241 509) |
 | `full_left`, `full_right` | 98, 140 | Encoder turns per second at 100 % duty, forward. From `benchmark` on 2026-12-16, without load |
 | `back_left`, `back_right` | 120, 107 | The same backward. Each wheel motor is faster in one direction |
+| `full_blade`, `dead_blade` | 54, 5 % | The same two values for the blade in both directions, from `benchmark_blade` on 2026-12-16 |
 | `dead_left`, `dead_right` | 5 %, 8 % | Duty at which the motor starts to turn, from the bench test of 2026-12-16 |
-| `kp`, `ki` | 0.3, 1.5 | Gains of the speed control |
+| `kp`, `ki` | 0.3, 1.5 | Gains of the speed control of the wheels |
+| `blade_kp`, `blade_ki` | 3, 5 | Gains of the speed control of the blade. It is heavy: after a change of the duty, it needs 0.6 s for 63 % of the new speed |
 | `wheel_ramp`, `blade_ramp` | 150, 100 %/s | How fast the duty changes. A stop or a fault does not use the ramp |
 | `stall_duty`, `stall_time` | 30 %, 0.7 s | A shaft that does not turn at this duty for this time is a stall |
 | `battery_scale` | 5.01 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter |
@@ -205,10 +208,23 @@ If the versions are different, update the C6 through the P4. No other cable is n
 ## How it behaves
 
 - The motion task reads the three encoders and sets the motors every 3 ms. With this cycle it can follow a shaft up to about 160 turns per second.
+- The blade holds its speed with its encoder. Under load the duty grows, up to 100 %. When that is not enough, the blade runs as fast as it can, and there is no fault. A blade that gets power and does not turn is still a fault.
+- The duty of the blade never rises faster than `blade_ramp`, also while the speed control works.
 - The PWM frequency of the motors is 1017 Hz. The benchmark and the dead-band values of 2026-12-16 were measured at 200 Hz.
 - The outputs go off when no command came for 0.5 s, when the I2C bus fails, on a stall, and 0.1 s after the motion task stops writing.
 - After a fault, the next `run` clears it. No motor starts by itself.
 - The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 12.7 V = 100 %. A drop under load does not change it.
+
+Speed of the blade, measured on 2026-12-17 on the lifted mower with `blade_speed`, at 12.3 to 12.5 V:
+
+| Selected | Within 5 % after | From 3 s on | Duty |
+|---|---|---|---|
+| 1000 RPM, from standstill | 2.1 s, highest 1083 RPM | 989 to 1021 RPM | 32 % |
+| 2000 RPM, from 1000 | 0.7 s | 1982 to 2024 RPM | 61 % |
+| 2800 RPM, from 2000 | 0.6 s | 2786 to 2827 RPM | 85 % |
+| 1000 RPM, from 2800 | 2.2 s, lowest 920 RPM | 972 to 1010 RPM | 32 % |
+
+With both wheels at full power and 3000 RPM selected, the blade ran at 2982 RPM at 11.6 V. Grass as a load is not measured yet.
 
 ## Related pages
 

@@ -10,6 +10,7 @@
 #define BLADE(duty, ms) {TEST_STEP_DUTY, 0, 0, duty, ms}
 #define ALL(l, r, blade, ms) {TEST_STEP_DUTY, l, r, blade, ms}
 #define GO(forward, turn, ms) {TEST_STEP_SPEED, forward, turn, 0, ms}
+#define HOLD(rpm, ms) {TEST_STEP_SPEED, 0, 0, rpm, ms}
 #define OFF WHEELS(0, 0, 2000)
 
 static const test_step_t s_selftest[] = {
@@ -49,6 +50,8 @@ static const test_step_t s_benchmark_blade[] = {
     CUT(80), CUT(85), CUT(90), CUT(95), CUT(100), BLADE(0, 4000),
     CUT(-20), CUT(-25), CUT(-30), CUT(-35), CUT(-40), CUT(-45), CUT(-50), CUT(-55), CUT(-60), CUT(-65), CUT(-70), CUT(-75),
     CUT(-80), CUT(-85), CUT(-90), CUT(-95), CUT(-100), BLADE(0, 4000)};
+static const test_step_t s_blade_speed[] = {
+    HOLD(1000, 6000), HOLD(2000, 6000), HOLD(2800, 6000), HOLD(1000, 6000), HOLD(0, 4000)};
 
 #define SEQUENCE(name, about) {#name, about, s_##name, sizeof s_##name / sizeof *s_##name}
 static const test_sequence_t s_sequences[] = {
@@ -65,6 +68,7 @@ static const test_sequence_t s_sequences[] = {
     SEQUENCE(speed, "wheels: speed control from 10 to 80 % of the top speed"),
     SEQUENCE(benchmark, "wheels: 10 to 100 % in steps of 5 %, both directions, data for charts"),
     SEQUENCE(benchmark_blade, "blade: 20 to 100 % in steps of 5 %, both directions, data for charts"),
+    SEQUENCE(blade_speed, "blade: speed control at 1000, 2000, 2800 and again 1000 RPM"),
 };
 
 const test_sequence_t *test_sequence_get(unsigned index)

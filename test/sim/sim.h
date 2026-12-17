@@ -8,6 +8,8 @@
 typedef struct {
     double speed, turns;   /* shaft, positive forward (blade: clockwise) */
     double full, deadband; /* turns per second at 100 %, % */
+    double load;           /* turns per second that it loses */
+    double inertia;        /* 1: as a wheel */
     bool blocked, keeps;   /* keeps: it goes on without power */
 } sim_shaft_t;
 

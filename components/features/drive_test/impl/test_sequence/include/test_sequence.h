@@ -13,7 +13,7 @@ typedef struct {
     test_step_kind_t kind;
     float a;       /* duty: left %. speed: forward, % of the top speed */
     float b;       /* duty: right %. speed: turn rate, % of the top turn rate */
-    float blade;   /* % */
+    float blade;   /* duty: %. speed: RPM */
     uint32_t ms;   /* 0: the setting for the long run */
 } test_step_t;
 

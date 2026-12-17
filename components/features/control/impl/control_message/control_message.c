@@ -8,6 +8,7 @@
 #define ID_CHARACTERS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
 #define MAX_PARTS 8
 #define MAX_PART 2048
+#define MAX_RPM 3000
 
 static const char *const s_limit[CONTROL_MESSAGE_LIMITS] = {"max", "transit", "edge", "fill", "manual"};
 
@@ -56,6 +57,16 @@ static bool read_part(const cJSON *root, control_message_command_t *out)
     return out->data;
 }
 
+static bool read_blade(const cJSON *root, control_message_command_t *out)
+{
+    const cJSON *on = cJSON_GetObjectItemCaseSensitive(root, "on"), *rpm = cJSON_GetObjectItemCaseSensitive(root, "rpm");
+    out->on = cJSON_IsTrue(on);
+    if (!out->on) return cJSON_IsFalse(on);
+    if (!cJSON_IsNumber(rpm) || !(rpm->valuedouble >= 0 && rpm->valuedouble <= MAX_RPM)) return false;
+    out->rpm = rpm->valuedouble;
+    return true;
+}
+
 static control_message_kind_t read_kind(const cJSON *root, control_message_command_t *out)
 {
     const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "id"));
@@ -69,9 +80,7 @@ static control_message_kind_t read_kind(const cJSON *root, control_message_comma
     size_t i = 0;
     while (i < sizeof s_commands / sizeof *s_commands && strcmp(cmd, s_commands[i].name) != 0) i++;
     if (i == sizeof s_commands / sizeof *s_commands) return CONTROL_MESSAGE_UNKNOWN;
-    const cJSON *on = cJSON_GetObjectItemCaseSensitive(root, "on");
-    out->on = cJSON_IsTrue(on);
-    if (s_commands[i].kind == CONTROL_MESSAGE_BLADE && !cJSON_IsBool(on)) return CONTROL_MESSAGE_BAD;
+    if (s_commands[i].kind == CONTROL_MESSAGE_BLADE && !read_blade(root, out)) return CONTROL_MESSAGE_BAD;
     if (s_commands[i].kind == CONTROL_MESSAGE_SPEED_LIMIT &&
         !read_limits(cJSON_GetObjectItemCaseSensitive(root, "limits"), out)) return CONTROL_MESSAGE_BAD;
     if (s_commands[i].kind == CONTROL_MESSAGE_CERT && !read_part(root, out)) return CONTROL_MESSAGE_BAD;

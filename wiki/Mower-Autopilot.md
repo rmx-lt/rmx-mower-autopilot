@@ -130,6 +130,8 @@ Those values are without encryption. Measured on 2026-12-17 with the encrypted l
 | Free memory | 295 KB with one connection, 260 KB with two, 138 KB with two connections while `benchmark_blade` runs |
 | Setpoints stop | Motors off after 0.51 s |
 | New certificate over the link | Used from the next connection, no restart. Tested with 8192 bytes, the largest one |
+| Wi-Fi of the client lost | The mower closes the link 2 to 5 s after the loss, and all its memory is free again |
+| Free memory without a client, over 62 connections with 20 losses of the Wi-Fi | From 324.0 to 322.3 KB. The last 64 answers to commands take that memory, and they take about 5 KB when all 64 are there |
 
 The range outdoors is not measured yet.
 
@@ -146,6 +148,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 - A new speed limit applies at once. It goes to the flash when the mower is idle and the motors have no power, because a write to the flash stops both processor cores for a moment.
 - The battery fault uses the setting `battery_crit`.
 - At most three connections are open at a time, because each one takes about 35 KB of memory. With less than 80 KB free, the mower refuses a new one.
+- A connection without a sign of life for 5 s ends. The mower then drops the messages that the lost client did not confirm. Without that, TCP keeps 25 KB for each lost client and repeats them for many minutes, and after about ten losses the mower refuses every connection.
 - A new client closes the older one with the WebSocket code 4001 and the reason `replaced`. A client that gets it must not connect again by itself.
 - While a client drives, another one has 0.3 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.5 s without a setpoint, and the setpoints wait while a connection opens.
 - `cert` fails with `failed` while a test runs over USB or the motors are not off yet. Send all parts again later.

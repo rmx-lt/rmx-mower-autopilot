@@ -54,6 +54,12 @@ static esp_err_t write_frame(httpd_ws_type_t type, char *text)
     return httpd_ws_send_frame_async(s_server, s_client, &frame);
 }
 
+/* Without it, TCP keeps what a lost client did not confirm, about 25 KB, and repeats it for many minutes after the close. */
+static void abort_at_close(int fd)
+{
+    if (setsockopt(fd, SOL_SOCKET, SO_LINGER, &(struct linger){.l_onoff = 1}, sizeof(struct linger)) != 0) ESP_LOGE(TAG, "the socket keeps its memory");
+}
+
 static void drop_client(const char *why)
 {
     if (s_client < 0) return;
@@ -62,6 +68,7 @@ static void drop_client(const char *why)
     s_client = -1;
     control_close(CONTROL_LINK);
     empty_queue();
+    abort_at_close(fd);
     if (httpd_sess_trigger_close(s_server, fd) != ESP_OK) ESP_LOGE(TAG, "the socket stays open");
 }
 
@@ -123,6 +130,7 @@ static void replace_client(void)
         return;
     }
     ESP_LOGI(TAG, "link closed: a new client came");
+    abort_at_close(s_client); /* it is often the same client, which lost the Wi-Fi and never answers */
     s_client = -1;
     control_close(CONTROL_LINK);
     empty_queue();
@@ -194,7 +202,9 @@ static esp_err_t receive(httpd_req_t *request)
 static esp_err_t open_socket(httpd_handle_t server, int fd)
 {
     const bool busy = s_client >= 0 && esp_timer_get_time() - s_heard_us < PRESENT_US;
-    return link_encryption_start(server, fd, busy ? OPEN_WAIT_BUSY_MS : OPEN_WAIT_MS);
+    const esp_err_t err = link_encryption_start(server, fd, busy ? OPEN_WAIT_BUSY_MS : OPEN_WAIT_MS);
+    if (err == ESP_ERR_TIMEOUT) abort_at_close(fd);
+    return err;
 }
 
 static void close_socket(httpd_handle_t server, int fd)
@@ -230,6 +240,10 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     config.lru_purge_enable = true;
     config.recv_wait_timeout = SOCKET_WAIT_S;
     config.send_wait_timeout = SOCKET_WAIT_S;
+    config.keep_alive_enable = true; /* ends every connection after 5 s without a sign of life, also one that is not the client */
+    config.keep_alive_idle = 3;
+    config.keep_alive_interval = 1;
+    config.keep_alive_count = 2;
     config.open_fn = open_socket;
     config.close_fn = close_socket;
     static const httpd_uri_t link = {

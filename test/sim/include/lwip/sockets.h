@@ -3,7 +3,11 @@
 #include <sys/time.h>
 #define IPPROTO_TCP 6
 #define TCP_NODELAY 1
-static inline int setsockopt(int fd, int level, int name, const void *value, unsigned size) { return 0; }
+#define SOL_SOCKET 2
+#define SO_LINGER 3
+struct linger { int l_onoff, l_linger; };
+int sim_setsockopt(int fd, int level, int name, const void *value, unsigned size);
+#define setsockopt sim_setsockopt
 #undef FD_ZERO
 #undef FD_SET
 #undef F_GETFL

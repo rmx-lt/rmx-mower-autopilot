@@ -34,6 +34,7 @@ size_t sim_ask_name(uint8_t *message, size_t size);
 /* A client of the direct link. It answers pings while sim_client_alive is set. */
 extern bool sim_client_alive;
 extern bool sim_send_blocks; /* each send waits 1 s and fails, as with full buffers */
+extern int sim_kept_connections; /* closed while the client was gone, and TCP still keeps the texts for it */
 extern double sim_handshake_s;   /* how long the client takes to open an encrypted connection */
 bool sim_link_open(const char *origin); /* NULL: not a browser. False if refused */
 const char *sim_link_certificate(void); /* what the last connection used */

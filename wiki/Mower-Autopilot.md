@@ -146,7 +146,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 - `blade` with `on: true` needs `rpm`, from 0 to 3000. The blade holds that speed, and a new value changes it without a stop.
 - The speed limit also limits the turn rate: in a turn on the spot, no wheel is faster than the limit.
 - A new speed limit applies at once. It goes to the flash when the mower is idle and the motors have no power, because a write to the flash stops both processor cores for a moment.
-- The battery fault uses the setting `battery_crit`.
+- The battery never blocks the mower: there is no battery fault, and no command or test is refused because of it. The voltage and the level are information.
 - At most three connections are open at a time, because each one takes about 35 KB of memory. With less than 80 KB free, the mower refuses a new one.
 - A connection without a sign of life for 5 s ends. The mower then drops the messages that the lost client did not confirm. Without that, TCP keeps 25 KB for each lost client and repeats them for many minutes, and after about ten losses the mower refuses every connection.
 - A new client closes the older one with the WebSocket code 4001 and the reason `replaced`. A client that gets it must not connect again by itself.
@@ -203,7 +203,6 @@ If the versions are different, update the C6 through the P4. No other cable is n
 | `wheel_ramp`, `blade_ramp` | 150, 100 %/s | How fast the duty changes. A stop or a fault does not use the ramp |
 | `stall_duty`, `stall_time` | 30 %, 0.7 s | A shaft that does not turn at this duty for this time is a stall |
 | `battery_scale` | 5.01 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter |
-| `battery_warn`, `battery_crit` | 60 %, 50 % | Below `battery_crit`, no run starts |
 | `long_run` | 60 s | Time of the sequence `long` |
 | `limit_max`, `limit_manual`, `limit_transit`, `limit_edge`, `limit_fill` | 1.0, 0.8, 0.8, 0.3, 0.5 m/s | The speed limits of Mower-Protocol §7.1, 0 for no limit. Only the first two have an effect now. The tests over USB do not use them |
 | `bus_khz` | 400 | I2C speed, used when the bus opens. The bench programs used 100, but then one control cycle takes about 5 ms |
@@ -216,7 +215,7 @@ If the versions are different, update the C6 through the P4. No other cable is n
 - The PWM frequency of the motors is 1017 Hz. The benchmark and the dead-band values of 2026-12-16 were measured at 200 Hz.
 - The outputs go off when no command came for 0.5 s, when the I2C bus fails, on a stall, and 0.1 s after the motion task stops writing.
 - After a fault, the next `run` clears it. No motor starts by itself.
-- The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 12.7 V = 100 %. A drop under load does not change it.
+- The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 12.7 V = 100 %. A drop under load does not change it. After a start, or when the battery was disconnected, the first level comes after 2 s.
 
 Speed of the blade, measured on 2026-12-17 on the lifted mower with `blade_speed`, at 12.3 to 12.5 V:
 

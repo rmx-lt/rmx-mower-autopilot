@@ -9,9 +9,6 @@ extern "C" {
 typedef enum {
     SETTING_BUS_KHZ,           /* applies when the bus opens */
     SETTING_BATTERY_SCALE,     /* battery volts for one volt at the sensor pin */
-    SETTING_BATTERY_WARN,      /* % */
-    SETTING_BATTERY_CRITICAL,  /* % */
-    SETTING_BATTERY_LEVEL,     /* %, the last level at rest, written by the battery feature */
     SETTING_WHEEL_DIAMETER,    /* m */
     SETTING_TRACK_WIDTH,       /* m, between the centers of the two tires */
     SETTING_WHEEL_RATIO,       /* encoder turns for one wheel turn */

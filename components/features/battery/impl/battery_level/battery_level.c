@@ -1,6 +1,7 @@
 #include "battery_level.h"
 
 #define REST_S 60.0f /* a lead-acid battery recovers slowly after a load */
+#define START_S 2.0f /* the first level comes early, so that an old or missing one never shows for long */
 #define SMOOTH_S 10.0f
 #define POINTS 5
 #define NO_BATTERY 8.0f /* volts: the board runs from USB and the battery is not connected */
@@ -19,15 +20,15 @@ static float level_at(float volts)
     return 100;
 }
 
-void battery_level_start(battery_level_t *battery, float saved_level) { *battery = (battery_level_t){.level = saved_level}; }
-
 void battery_level_update(battery_level_t *battery, float volts, bool motors_on, float dt)
 {
+    if (volts < NO_BATTERY) battery->known = false;
     battery->rest_s = motors_on || volts < NO_BATTERY ? 0 : battery->rest_s + dt;
-    if (battery->rest_s < REST_S) {
+    if (battery->rest_s < (battery->known ? REST_S : START_S)) {
         battery->volts = volts;
         return;
     }
     battery->volts += (volts - battery->volts) * dt / (dt + SMOOTH_S);
     battery->level = level_at(battery->volts);
+    battery->known = true;
 }

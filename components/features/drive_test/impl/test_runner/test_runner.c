@@ -31,7 +31,7 @@
 #define MAX_ROWS 6000 /* 240 s */
 #define MEMORY_LEFT 80000 /* for the Wi-Fi and a new connection */
 #define MAX_STEPS 40
-#define RECORD_MAGIC 0x4D4F5735 /* change it with the layout of the record */
+#define RECORD_MAGIC 0x4D4F5736 /* change it with the layout of the record */
 #define COUNTDOWN_US 5000000
 #define BUTTON_STOP_US 40000
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */
@@ -151,11 +151,6 @@ static bool begin(const test_sequence_t *sequence)
         printf("FAIL: the motor side does not answer on I2C (hub, PWM board or an encoder)\n");
         return false;
     }
-    if (s_battery.state == BATTERY_CRITICAL) {
-        printf("FAIL: battery_low, level %.0f %%. The limit is the setting battery_crit\n", s_battery.level);
-        return false;
-    }
-    if (s_battery.state == BATTERY_WARNING) printf("warning: battery level %.0f %%\n", s_battery.level);
     if (!get_rows(sequence)) return false;
     memset(&s_record, 0, sizeof s_record);
     s_record.magic = RECORD_MAGIC;

@@ -2,7 +2,7 @@
 
 The owner let the agent fill in these requirements on 2026-12-16. A number without a source is a starting value, which a test on the mower can change.
 
-The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-server-app/issues/196 on 2026-12-16: F-REQ-042 to F-REQ-045 and NF-REQ-003.
+The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-server-app/issues/196 on 2026-12-16: F-REQ-008, F-REQ-042 to F-REQ-045 and NF-REQ-003.
 
 ## Motors and encoders
 
@@ -15,6 +15,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-005 | Wheel speed control | Each wheel holds a commanded speed with the encoder as feedback. |
 | F-REQ-006 | Forward speed and turn rate | The mower drives at a forward speed in m/s and a turn rate in rad/s, positive to the left. |
 | F-REQ-007 | Stall | A shaft that gets power and does not turn stops all motors. The report names the shaft: `motor_stall` for a wheel, `blade_stall` for the blade. |
+| F-REQ-008 | Blade speed control | The blade holds a commanded speed from 0 to 3000 RPM with its encoder as feedback. The speed can change while the blade runs. When full power is not enough, the blade runs as fast as it can, and that is not a fault. |
 
 ## Battery
 

@@ -24,7 +24,7 @@ core:
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.
-    requirements: [F-REQ-001, F-REQ-002, F-REQ-003, F-REQ-004, F-REQ-005, F-REQ-006, F-REQ-007]
+    requirements: [F-REQ-001, F-REQ-002, F-REQ-003, F-REQ-004, F-REQ-005, F-REQ-006, F-REQ-007, F-REQ-008]
     api:
       - {header: motion_start.h, implemented_by: motion_control}
       - {header: motion.h, implemented_by: motion_control}

@@ -21,7 +21,6 @@
 #define COMMAND_LIFE_US 500000
 #define REOPEN_US 500000
 #define READ_TRIES 5 /* failed cycles in a row before the bus counts as failed */
-#define WHEELS 2
 #define CORE 1
 
 static const char *TAG = "motion";
@@ -30,7 +29,7 @@ typedef enum { STOP, DUTY, DRIVE } motion_mode_t;
 
 typedef struct {
     motion_mode_t mode;
-    float a, b, blade; /* duty: left, right. drive: m/s, rad/s */
+    float a, b, blade; /* duty: left, right, blade. drive: m/s, rad/s, turns per second */
     int64_t time_us;
     bool clear_fault;
 } command_t;
@@ -43,7 +42,7 @@ static TaskHandle_t s_task;
 /* Only the motion task uses these. */
 static motion_status_t s_now;
 static shaft_motion_t s_shaft[MOTION_SHAFTS];
-static float s_integral[WHEELS];
+static float s_integral[MOTION_SHAFTS];
 static float s_blocked[MOTION_SHAFTS];
 static int s_failed_reads;
 static int64_t s_opened_us;
@@ -102,28 +101,31 @@ static bool read_shafts(void)
     return s_failed_reads < READ_TRIES;
 }
 
-static float full_speed(int wheel, float direction)
+static float full_speed(int shaft, float direction)
 {
-    if (direction < 0) return storage_settings_get(wheel == MOTION_LEFT ? SETTING_BACK_LEFT : SETTING_BACK_RIGHT);
-    return storage_settings_get(wheel == MOTION_LEFT ? SETTING_FULL_LEFT : SETTING_FULL_RIGHT);
+    static const storage_setting_t forward[] = {SETTING_FULL_LEFT, SETTING_FULL_RIGHT, SETTING_FULL_BLADE};
+    static const storage_setting_t backward[] = {SETTING_BACK_LEFT, SETTING_BACK_RIGHT, SETTING_FULL_BLADE};
+    return storage_settings_get(direction < 0 ? backward[shaft] : forward[shaft]);
 }
 
-static wheel_control_gains_t gains(int wheel, float direction)
+static wheel_control_gains_t gains(int shaft, float direction)
 {
+    static const storage_setting_t deadband[] = {SETTING_DEADBAND_LEFT, SETTING_DEADBAND_RIGHT, SETTING_DEADBAND_BLADE};
+    const bool blade = shaft == MOTION_BLADE;
     return (wheel_control_gains_t){
-        .full_speed = full_speed(wheel, direction),
-        .deadband = storage_settings_get(wheel == MOTION_LEFT ? SETTING_DEADBAND_LEFT : SETTING_DEADBAND_RIGHT),
-        .kp = storage_settings_get(SETTING_KP),
-        .ki = storage_settings_get(SETTING_KI),
+        .full_speed = full_speed(shaft, direction),
+        .deadband = storage_settings_get(deadband[shaft]),
+        .kp = storage_settings_get(blade ? SETTING_BLADE_KP : SETTING_KP),
+        .ki = storage_settings_get(blade ? SETTING_BLADE_KI : SETTING_KI),
     };
 }
 
 static void follow(const command_t *command, const wheel_control_size_t *size, float dt)
 {
-    const float step = storage_settings_get(SETTING_WHEEL_RAMP) * dt;
-    float wanted[WHEELS] = {command->a, command->b};
+    float wanted[MOTION_SHAFTS] = {command->a, command->b, command->blade};
     if (command->mode == DRIVE) wheel_control_mix(size, command->a, command->b, &wanted[0], &wanted[1]);
-    for (int i = 0; i < WHEELS; i++) {
+    for (int i = 0; i < MOTION_SHAFTS; i++) {
+        const float step = storage_settings_get(i == MOTION_BLADE ? SETTING_BLADE_RAMP : SETTING_WHEEL_RAMP) * dt;
         if (command->mode == DUTY) {
             s_now.target[i] = 0;
             s_integral[i] = 0;
@@ -134,10 +136,16 @@ static void follow(const command_t *command, const wheel_control_size_t *size, f
         const float limited = fminf(fmaxf(wanted[i], -full), full);
         s_now.target[i] = motor_guard_ramp(s_now.target[i], limited, step * full / 100);
         const wheel_control_gains_t g = gains(i, s_now.target[i]);
-        s_now.duty[i] = wheel_control_step(&g, &s_integral[i], s_now.target[i], s_now.speed[i], dt);
+        const float before = s_integral[i];
+        const float duty = wheel_control_step(&g, &s_integral[i], s_now.target[i], s_now.speed[i], dt);
+        if (i != MOTION_BLADE || s_now.target[i] == 0) {
+            s_now.duty[i] = duty;
+            continue;
+        }
+        /* The heavy blade is far behind its target while it speeds up. The ramp also holds for the duty, or it starts hard. */
+        s_now.duty[i] = motor_guard_ramp(s_now.duty[i], duty, step);
+        if ((duty - s_now.duty[i]) * (s_now.target[i] - s_now.speed[i]) > 0) s_integral[i] = before;
     }
-    s_now.duty[MOTION_BLADE] = motor_guard_ramp(s_now.duty[MOTION_BLADE], command->blade,
-                                                storage_settings_get(SETTING_BLADE_RAMP) * dt);
 }
 
 static void check_stall(float dt)
@@ -254,7 +262,7 @@ static float percent(float v) { return fminf(fmaxf(v, -100), 100); }
 
 void motion_duty_set(float left, float right, float blade) { command(DUTY, percent(left), percent(right), percent(blade)); }
 
-void motion_drive(float forward_m_s, float turn_rad_s, float blade_duty) { command(DRIVE, forward_m_s, turn_rad_s, percent(blade_duty)); }
+void motion_drive(float forward_m_s, float turn_rad_s, float blade_rpm) { command(DRIVE, forward_m_s, turn_rad_s, blade_rpm / 60); }
 
 void motion_stop(void) { command(STOP, 0, 0, 0); }
 

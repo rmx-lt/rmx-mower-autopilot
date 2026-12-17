@@ -27,6 +27,7 @@ typedef struct {
     char cmd[32];
     bool expires;
     bool on;
+    float rpm; /* of blade, with on */
     enum { CONTROL_MESSAGE_KEEP, CONTROL_MESSAGE_SET, CONTROL_MESSAGE_DEFAULT } change[CONTROL_MESSAGE_LIMITS];
     float limit[CONTROL_MESSAGE_LIMITS];
     int part, parts;

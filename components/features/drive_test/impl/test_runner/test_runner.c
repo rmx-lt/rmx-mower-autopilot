@@ -31,7 +31,7 @@
 #define MAX_ROWS 6000 /* 240 s */
 #define MEMORY_LEFT 80000 /* for the Wi-Fi and a new connection */
 #define MAX_STEPS 40
-#define RECORD_MAGIC 0x4D4F5734 /* change it with the layout of the record */
+#define RECORD_MAGIC 0x4D4F5735 /* change it with the layout of the record */
 #define COUNTDOWN_US 5000000
 #define BUTTON_STOP_US 40000
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */
@@ -114,7 +114,7 @@ static void print_result(unsigned i, const result_t *r)
     printf("step %u: %s %.0f %.0f blade %.0f, %" PRIu32 " ms: %s, turns/s left %.1f right %.1f blade %.1f", i + 1,
            r->step.kind == TEST_STEP_DUTY ? "duty" : "speed", r->step.a, r->step.b, r->step.blade, step_ms(&r->step),
            !r->done ? "NOT DONE" : r->pass ? "pass" : "FAIL", r->mean[0], r->mean[1], r->mean[2]);
-    if (r->step.kind == TEST_STEP_SPEED) printf(", target %.1f %.1f", r->target[0], r->target[1]);
+    if (r->step.kind == TEST_STEP_SPEED) printf(", target %.1f %.1f %.1f", r->target[0], r->target[1], r->target[2]);
     printf(", battery min %.2f V\n", r->min_volts);
 }
 
@@ -298,7 +298,7 @@ static void print_help(void)
            "status\n"
            "log                                      the last record as CSV\n"
            "duty <left %%> <right %%> <blade %%> <s>\n"
-           "drive <m/s> <rad/s> <blade %%> <s>        positive turn = left\n"
+           "drive <m/s> <rad/s> <blade RPM> <s>      positive turn = left\n"
            "button <sequence>                        what the BOOT button starts: hold it 1 to 4 s, it runs 5 s later\n"
            "settings\n"
            "set <name> <value>\n"

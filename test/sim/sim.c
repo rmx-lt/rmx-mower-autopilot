@@ -26,7 +26,7 @@
 #include "nvs_flash.h"
 #include "psa/crypto.h"
 
-sim_shaft_t sim_shaft[3] = {{.full = 108, .deadband = 5}, {.full = 125, .deadband = 8}, {.full = 60, .deadband = 5}};
+sim_shaft_t sim_shaft[3] = {{.full = 108, .deadband = 5, .inertia = 1}, {.full = 125, .deadband = 8, .inertia = 1}, {.full = 55, .deadband = 3, .inertia = 4}};
 double sim_battery_volts = 12.75;
 bool sim_bus_broken, sim_pwm_lost_power, sim_button, sim_sda_stuck;
 int sim_disturbed_writes, sim_bus_speed, sim_saves_while_moving;
@@ -54,8 +54,9 @@ static void physics(double dt)
     for (int i = 0; i < 3; i++) {
         sim_shaft_t *m = &sim_shaft[i];
         const double power = sim_power(i), above = fmax(0, fabs(power) - m->deadband) / (100 - m->deadband);
-        const double wanted = copysign(above * m->full, power);
-        m->speed = m->blocked ? 0 : m->keeps && power == 0 ? m->speed : m->speed + (wanted - m->speed) * dt / (power == 0 ? 0.08 : 0.15);
+        const double wanted = copysign(fmax(0, above * m->full - m->load), power);
+        const double time = m->inertia * (power == 0 ? 0.08 : 0.15);
+        m->speed = m->blocked ? 0 : m->keeps && power == 0 ? m->speed : m->speed + (wanted - m->speed) * dt / time;
         m->turns += m->speed * dt;
     }
 }

@@ -161,11 +161,12 @@ def answers(link):
 
 
 def refused(link):
-    link.command("blade", "wrong_mode", on=True)
+    link.command("blade", "wrong_mode", on=True, rpm=1000)
     link.command("manual_stop", "wrong_mode")
     link.command("clear_fault", "wrong_mode")
     link.command("dance", "unknown_cmd")
-    link.command("blade", "bad_request")
+    link.command("blade", "bad_request", on=True)
+    link.command("blade", "bad_request", on=True, rpm=3001)
     link.command("stop", "no_clock", expires_at=1)
     link.command("cert", "bad_request", part=2, parts=2, data="x")
     link.command("cert", "bad_cert", part=1, parts=1, data="x")
@@ -198,13 +199,16 @@ def turn(link):
 
 def blade(link):
     link.steer(0, 0, 0.3)
-    link.command("blade", on=True)
-    on = link.steer(0, 0, 4)
-    check(on["blade.on"] == 1 and on["blade.rpm"] > 500, f"the blade is at {on['blade.rpm']:.0f} rpm")
+    reached = []
+    for rpm in (2000, 1000):  # the second one while it runs
+        link.command("blade", on=True, rpm=rpm)
+        on = link.steer(0, 0, 5)
+        reached.append(f"{on['blade.rpm']:.0f}")
+        check(on["blade.on"] == 1 and abs(on["blade.rpm"] - rpm) < 0.05 * rpm, f"the blade is at {reached[-1]} rpm, expected {rpm}")
     link.command("blade", on=False)
     off = link.steer(0, 0, 4)
     check(off["blade.on"] == 0 and abs(off["blade.rpm"]) < 100, f"the blade is still at {off['blade.rpm']:.0f} rpm")
-    return f"{on['blade.rpm']:.0f} rpm"
+    return f"{', then '.join(reached)} rpm"
 
 
 def full(link):
@@ -212,11 +216,11 @@ def full(link):
     link.command("speed_limit", limits={"max": 0, "manual": 0})
     try:
         link.steer(0.1, 0, 0.3)
-        link.command("blade", on=True)
+        link.command("blade", on=True, rpm=3000)
         m = link.steer(5, 0, 6)
     finally:
         link.command("speed_limit", limits={k: before[k] for k in ("max", "manual")})
-    check(min(m["drive.left.speed"], m["drive.right.speed"]) > 1 and m["blade.rpm"] > 500, f"too slow: {speeds(m)}")
+    check(min(m["drive.left.speed"], m["drive.right.speed"]) > 1 and m["blade.rpm"] > 2000, f"too slow: {speeds(m)}, blade {m['blade.rpm']:.0f} rpm")
     return f"{speeds(m)}, blade {m['blade.rpm']:.0f} rpm, battery {m['battery.v']:.1f} V"
 
 
@@ -298,7 +302,7 @@ def stop(link):
 def silence(link):
     link.command("manual_start")
     link.steer(0.3, 0, 1)
-    link.command("blade", on=True)
+    link.command("blade", on=True, rpm=2000)
     link.steer(0.3, 0, 2)
     link.mark()
     last = time.monotonic()
@@ -321,7 +325,7 @@ def again(link):
 STEPS = (("the mower answers", answers), ("wrong commands are refused", refused), ("manual mode", manual),
          ("forward", lambda l: drive(l, 0.3)), ("backward", lambda l: drive(l, -0.3)), ("turn left on the spot", turn),
          ("another connection opens meanwhile", second_connection),
-         ("blade on and off", blade), ("wheels and blade at full power", full), ("stop", stop),
+         ("blade at two speeds", blade), ("wheels and blade at full power", full), ("stop", stop),
          ("six new clients", new_clients), ("a new certificate", new_certificate),
          ("the setpoints stop", silence), ("close the link and open it again", again))
 

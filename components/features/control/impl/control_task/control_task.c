@@ -54,6 +54,7 @@ static control_send_t s_send[CONTROL_SIDES];
 static control_wake_t s_wake[CONTROL_SIDES];
 static remembered_t s_remembered[REMEMBERED];
 static unsigned s_next_remembered;
+static float s_blade_rpm; /* counts while the blade is switched on */
 static float s_new_limit[CONTROL_MESSAGE_LIMITS]; /* not in flash yet, or negative */
 static certificate_edit_t s_new_cert; /* the parts that came over the link */
 static unsigned s_new_certs;
@@ -129,7 +130,7 @@ static void send_telemetry(void)
         .level = s_battery.level,
         .speed = {left * around, right * around},
         .rpm = {left * 60, right * 60, s_motion.speed[MOTION_BLADE] * 60},
-        .blade = s_motion.duty[MOTION_BLADE] != 0,
+        .blade = s_mode.test == MOWER_MODE_NO_TEST ? s_mode.blade : s_motion.duty[MOTION_BLADE] != 0,
     };
     send(CONTROL_NONE, "telemetry", control_message_write_telemetry(&telemetry));
 }
@@ -146,7 +147,7 @@ static void drive(void)
     const float max = limit(0), manual = limit(CONTROL_MESSAGE_LIMITS - 1);
     const float top = fminf(max > 0 ? max : INFINITY, manual > 0 ? manual : INFINITY);
     const float top_turn = 2 * top / storage_settings_get(SETTING_TRACK_WIDTH); /* on the spot, the wheels then run at top */
-    motion_drive(fminf(fmaxf(s_mode.forward, -top), top), fminf(fmaxf(s_mode.turn, -top_turn), top_turn), s_mode.blade ? 100 : 0);
+    motion_drive(fminf(fmaxf(s_mode.forward, -top), top), fminf(fmaxf(s_mode.turn, -top_turn), top_turn), s_mode.blade ? s_blade_rpm : 0);
 }
 
 static void fail(fault_t fault)
@@ -240,9 +241,13 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_STOP: return move(side, MOWER_MODE_STOP, text);
     case CONTROL_MESSAGE_MANUAL_START: return move(side, MOWER_MODE_MANUAL_START, text);
     case CONTROL_MESSAGE_MANUAL_STOP: return move(side, MOWER_MODE_MANUAL_STOP, text);
-    case CONTROL_MESSAGE_BLADE: return move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
     case CONTROL_MESSAGE_CERT: return take_certificate(side, c, text, result);
+    case CONTROL_MESSAGE_BLADE: {
+        const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
+        if (!error) s_blade_rpm = c->rpm;
+        return error;
+    }
     default: break;
     }
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {

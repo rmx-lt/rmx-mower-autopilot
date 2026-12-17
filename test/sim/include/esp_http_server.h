@@ -11,6 +11,8 @@ typedef struct {
     unsigned task_priority; size_t stack_size; bool lru_purge_enable;
     unsigned server_port, max_open_sockets;
     int recv_wait_timeout, send_wait_timeout;
+    bool keep_alive_enable;
+    int keep_alive_idle, keep_alive_interval, keep_alive_count;
     esp_err_t (*open_fn)(httpd_handle_t server, int fd);
     void (*close_fn)(httpd_handle_t server, int fd);
 } httpd_config_t;

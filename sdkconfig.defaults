@@ -20,6 +20,8 @@ CONFIG_ESP_HOSTED_TRANSPORT_RESTART_ON_FAILURE=n
 CONFIG_HTTPD_WS_SUPPORT=y
 CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
 CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
+# The link frees the memory of a lost client at once
+CONFIG_LWIP_SO_LINGER=y
 # The chip computes the curve P-256 in hardware, and X25519 would take most of the time of a new connection
 CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=n
 # The certificates go out in one message. A text of 8192 bytes holds less than 6000 bytes of them

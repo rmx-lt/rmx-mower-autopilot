@@ -542,7 +542,8 @@ int sim_select(int count, sim_fd_set *read, sim_fd_set *write, sim_fd_set *excep
 bool sim_client_alive = true, sim_send_blocks;
 static httpd_config_t s_http;
 static httpd_uri_t s_uri;
-static bool s_open[SOCKETS];
+static bool s_open[SOCKETS], s_abort[SOCKETS];
+int sim_kept_connections;
 static int s_newest = 500; /* the socket of the client. The firmware really closes it, so it must not be one of this program */
 static const char *s_origin;
 static httpd_ws_frame_t s_incoming;
@@ -551,10 +552,17 @@ static int s_works;
 static void *s_context[SOCKETS];
 static void (*s_end_context)(void *);
 
+int sim_setsockopt(int fd, int level, int name, const void *value, unsigned size)
+{
+    if (level == SOL_SOCKET && name == SO_LINGER) s_abort[fd] = ((const struct linger *)value)->l_onoff && !((const struct linger *)value)->l_linger;
+    return 0;
+}
+
 static void close_fd(int fd)
 {
     if (!s_open[fd]) return;
     s_open[fd] = false;
+    if ((!sim_client_alive || sim_send_blocks) && !s_abort[fd]) sim_kept_connections++;
     s_http.close_fn(&s_http, fd);
     s_end_context(s_context[fd]);
 }

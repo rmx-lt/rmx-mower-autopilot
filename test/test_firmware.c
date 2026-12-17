@@ -451,6 +451,7 @@ static void link_tests(void)
     CHECK(sim_link_is_open());
     sim_run(5);
     CHECK(!sim_link_is_open() && all_off());
+    CHECK(sim_kept_connections == 0);
     sim_client_alive = true;
     sim_clear();
     CHECK(sim_link_open(NULL));
@@ -463,6 +464,7 @@ static void link_tests(void)
     sim_send_blocks = true;
     sim_run(3);
     CHECK(!sim_link_is_open() && all_off());
+    CHECK(sim_kept_connections == 0);
     sim_send_blocks = false;
     CHECK(sim_link_open(NULL));
 

@@ -104,6 +104,13 @@ static void guard_tests(void)
 static void battery_tests(void)
 {
     battery_level_t b = {0};
+    battery_level_update(&b, 12.6f, false, 0.1f);
+    CHECK(b.average == 12.6f); /* the first reading */
+    for (int i = 0; i < 100; i++) battery_level_update(&b, i % 2 ? 12.7f : 12.5f, false, 0.1f);
+    CHECK_NEAR(b.average, 12.6f, 0.02f); /* noise is averaged */
+    for (int i = 0; i < 10; i++) battery_level_update(&b, 11.6f, true, 0.1f);
+    CHECK(b.average < 12.0f); /* a load shows within 1 s */
+    b = (battery_level_t){0};
     for (int i = 0; i < 3; i++) battery_level_update(&b, 12.75f, false, 1);
     CHECK(b.level == 100); /* soon after the start */
     battery_level_update(&b, 12.2f, true, 1);

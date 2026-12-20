@@ -7,7 +7,8 @@ extern "C" {
 #endif
 
 typedef struct {
-    float volts;
+    float volts;   /* the last reading */
+    float average; /* over about 1 s: the value for people */
     float level; /* %, at rest */
 } battery_status_t;
 

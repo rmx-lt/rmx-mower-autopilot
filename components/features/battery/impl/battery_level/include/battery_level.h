@@ -10,6 +10,7 @@ typedef struct {
     float level;   /* % */
     float rest_s;
     float volts;   /* smoothed while at rest */
+    float average; /* V, over about AVERAGE_S, for people */
     bool known;    /* a level was measured since the battery was connected */
 } battery_level_t;
 

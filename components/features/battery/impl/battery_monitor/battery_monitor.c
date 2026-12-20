@@ -39,6 +39,7 @@ esp_err_t battery_update(bool motors_on)
     status.volts = pin * storage_settings_get(SETTING_BATTERY_SCALE);
     battery_level_update(&s_battery, status.volts, motors_on, (now - s_last_us) * 1e-6f);
     s_last_us = now;
+    status.average = s_battery.average;
     status.level = s_battery.level;
     portENTER_CRITICAL(&s_lock);
     s_status = status;

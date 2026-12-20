@@ -4,5 +4,5 @@ id: battery_level
 subsystem: power
 feature: battery
 layer: algorithms
-description: The level in percent from the voltage at rest of a 12 V lead-acid battery.
+description: The voltage averaged over 1 s, and the level in percent from the voltage at rest of a 12 V lead-acid battery.
 interfaces: [{header: battery_level.h}]

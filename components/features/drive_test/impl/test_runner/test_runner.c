@@ -309,7 +309,7 @@ static void print_status(void)
            s_motion.bus_ready ? "ready" : "NO ANSWER", fault_name(s_motion.fault), s_motion.read_errors, s_motion.cycle_max_ms);
     printf("shaft turns: left %.2f, right %.2f, blade %.2f\n", s_motion.turns[0], s_motion.turns[1], s_motion.turns[2]);
     printf("top speed %.2f m/s, top turn rate %.2f rad/s\n", s_motion.top_speed, s_motion.top_turn_rate);
-    printf("battery %.2f V, level %.0f %%\nbutton: %s\n", s_battery.volts, s_battery.level, button ? button->name : "none");
+    printf("battery %.2f V, level %.0f %%\nbutton: %s\n", s_battery.average, s_battery.level, button ? button->name : "none");
 }
 
 static void print_settings(void)

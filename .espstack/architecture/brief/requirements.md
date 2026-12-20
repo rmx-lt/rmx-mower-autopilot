@@ -21,7 +21,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 
 | ID | Title | Requirement |
 |---|---|---|
-| F-REQ-010 | Battery voltage | The battery voltage is measured, at rest and while the motors run. |
+| F-REQ-010 | Battery voltage | The battery voltage is measured, at rest and while the motors run. The person sees an average over about 1 s. The test record keeps each reading. |
 | F-REQ-011 | Battery level | The remaining charge in percent comes from the voltage at rest. The last level stays while the motors run. After a start, the first voltage gives the level. |
 | F-REQ-012 | Battery never blocks | The voltage and the level are information. They never stop the mower, and they never refuse a command or a test. |
 

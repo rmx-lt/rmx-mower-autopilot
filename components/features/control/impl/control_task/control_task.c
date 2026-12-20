@@ -125,7 +125,7 @@ static void send_telemetry(void)
     const float left = s_motion.speed[MOTION_LEFT] / ratio, right = s_motion.speed[MOTION_RIGHT] / ratio;
     const control_message_telemetry_t telemetry = {
         .boot = storage_boot_count(),
-        .volts = s_battery.volts,
+        .volts = s_battery.average,
         .level = s_battery.level,
         .speed = {left * around, right * around},
         .rpm = {left * 60, right * 60, s_motion.speed[MOTION_BLADE] * 60},

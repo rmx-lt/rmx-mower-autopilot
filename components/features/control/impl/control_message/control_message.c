@@ -156,7 +156,7 @@ char *control_message_write_state(const control_message_state_t *state)
     cJSON_AddNumberToObject(root, "boot", state->boot);
     cJSON_AddStringToObject(root, "firmware", state->firmware);
     cJSON_AddNullToObject(root, "previous");
-    cJSON_AddStringToObject(root, "partition", "factory"); /* shortcut: the only one, until the firmware can update itself */
+    cJSON_AddStringToObject(root, "partition", state->partition);
     cJSON_AddStringToObject(root, "mode", state->mode);
     add_text(root, "control", state->control);
     cJSON_AddNullToObject(root, "paused");

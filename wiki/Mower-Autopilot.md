@@ -23,12 +23,34 @@ idf.py -p COM5 flash
 The host tests need no board:
 
 ```
-cmake -S test -B build/test -G Ninja
+cmake -S test -B build/test -G Ninja -DCMAKE_C_COMPILER=gcc
 cmake --build build/test
 ctest --test-dir build/test --output-on-failure
 ```
 
 `test_firmware` runs the whole firmware against a simulated mower. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
+
+## Flash layout
+
+The flash has 16 MB. The layout is in [`partitions.csv`](https://github.com/rmx-lt/rmx-mower-autopilot/blob/development/partitions.csv).
+
+| Partition | Start | Size | Content |
+|---|---|---|---|
+| `nvs` | 0x9000 | 24 KB | The settings, the Wi-Fi password, the certificate of the direct link and its key |
+| `phy_init` | 0xF000 | 4 KB | Not used |
+| `otadata` | 0x10000 | 8 KB | Which firmware starts. Empty: `ota_0` |
+| `ota_0` | 0x20000 | 4032 KB | Firmware |
+| `test_log` | 0x410000 | 1 MB | The last test record |
+| `ota_1` | 0x510000 | 4032 KB | Firmware, from the first update without USB on |
+| `coredump` | 0x900000 | 256 KB | Crash report. Not written yet: [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95) |
+| `identity` | 0x940000 | 64 KB | NVS (key-value storage) for the certificates and keys from the server. Not used yet: [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77) |
+| free | 0x950000 | 6848 KB | |
+
+- `idf.py flash` writes the firmware to `ota_0` and empties `otadata`, so the board starts the firmware that you flashed. It does not touch `nvs`, `test_log` and `identity`.
+- A change of the layout needs USB. Do not move a partition, because its content is then lost. A new partition goes into the free space.
+- `identity` is separate because `nvs` is too small for it. `nvs` holds about 20 KB, and the certificate of the link can take 8 KB two times while a new one replaces the old one.
+- There is no `factory` partition. When both firmware places are damaged, flash over USB.
+- The field `partition` of the state ([Mower-Protocol](Mower-Protocol)) tells which firmware place runs.
 
 ## Run a test
 

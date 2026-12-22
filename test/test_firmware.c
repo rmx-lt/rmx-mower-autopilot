@@ -335,7 +335,7 @@ static void link_tests(void)
     CHECK(sim_link_open("https://app.rmx.lt"));
     sim_run(0.3);
     HEARD("\"type\":\"state\",\"data\":{\"protocol\":\"0.4\",\"boot\":1,");
-    HEARD("\"mode\":\"idle\",\"control\":null");
+    HEARD("\"partition\":\"ota_0\",\"mode\":\"idle\",\"control\":null");
     HEARD("\"speed_limit\":{\"max\":1,\"transit\":0.8,\"edge\":0.3,\"fill\":0.5,\"manual\":0.8}");
     HEARD("\"type\":\"telemetry\"");
     HEARD("\"battery.v\":12.7");

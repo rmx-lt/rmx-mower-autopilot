@@ -9,6 +9,7 @@
 #include "driver/uart.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_ota_ops.h"
 #include "esp_partition.h"
 #include "esp_hosted.h"
 #include "esp_http_server.h"
@@ -318,7 +319,7 @@ esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv) { *mv =
 
 static struct { char key[16]; uint32_t value; char text[64]; } s_nvs[40];
 static uint8_t s_log[1 << 20];
-static const esp_partition_t s_partition = {sizeof s_log};
+static const esp_partition_t s_partition = {sizeof s_log, "test_log"}, s_running = {0x3F0000, "ota_0"};
 
 static void saving(void)
 {
@@ -383,6 +384,7 @@ esp_err_t nvs_set_blob(nvs_handle_t nvs, const char *key, const void *value, siz
     return ESP_OK;
 }
 const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return &s_partition; }
+const esp_partition_t *esp_ota_get_running_partition(void) { return &s_running; }
 esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t offset, size_t size)
 {
     if (offset % 4096 || size % 4096 || offset + size > p->size) return ESP_ERR_INVALID_ARG;

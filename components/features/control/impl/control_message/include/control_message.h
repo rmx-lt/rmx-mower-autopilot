@@ -49,6 +49,7 @@ typedef struct {
 typedef struct {
     uint32_t boot;
     const char *firmware;
+    const char *partition;
     const char *mode;
     const char *control; /* NULL: nobody */
     const char *fault;   /* NULL: none */

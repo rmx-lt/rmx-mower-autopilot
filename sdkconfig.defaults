@@ -13,6 +13,8 @@ CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=3
 # A write to the flash stops the code in flash. The bridge link goes on, or bytes of the modem are lost
 CONFIG_UART_ISR_IN_IRAM=y
+# The program never sleeps. The Wi-Fi driver fills the memory that this needs, and then the chip restarts without end
+CONFIG_PM_SLEEP_CLK_ICG_ENABLE=n
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # The start reads the certificate of the link
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240

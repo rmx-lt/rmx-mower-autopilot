@@ -207,6 +207,17 @@ If the versions are different, update the C6 through the P4. No other cable is n
 5. Build it for `esp32p4` and flash it to the P4. It writes the C6 and restarts.
 6. Erase the settings with `esptool erase-region 0x9000 0x6000`, because the example writes its own data there. Then flash the mower firmware and set the password again.
 
+## Check the GNSS module
+
+`tools/gnss_check` is a small test program. It connects the USB port to the GNSS module: each line that you type goes to the module, and everything that the module sends is printed. Use it when the mower has no position, to find a wrong wire. The wiring is on [Mower-Hardware](Mower-Hardware#gnss-module).
+
+1. Build and flash it: `idf.py -C tools/gnss_check -p COM5 flash`. The settings of the mower stay on the board. The motors stay off.
+2. Run `python tools/mower_test.py COM5 LOG GNGGA ONCE`.
+3. Read the answer. A line that starts with `$GNGGA` means that both wires work. The sixth value after `$GNGGA` is the quality: 0 is no position, 1 is a position without corrections.
+4. Flash the mower firmware again: `idf.py -p COM5 flash`.
+
+If there is no answer, check TX and RX, then the supply, then the baud rate. The other commands are in the [hub](https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#commands-for-the-position). The answers contain the place of the mower and the serial number of the module, so do not publish them.
+
 ## Settings
 
 `settings` lists all values with their limits. `set <name> <value>` changes one. It works at once, only while no run is active, and stays after a restart.

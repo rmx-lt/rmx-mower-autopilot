@@ -52,6 +52,9 @@ flowchart LR
     subgraph n_console_driver["console driver"]
       h_console_driver["console_driver.h"]
     end
+    subgraph n_modem_test["modem test"]
+      h_modem_test["modem_test.h"]
+    end
     subgraph n_test_command["test command"]
       h_test_command["test_command.h"]
     end
@@ -120,10 +123,26 @@ flowchart LR
       h_gnss_uart_driver["gnss_uart_driver.h"]
     end
   end
+  subgraph e_gateway_link["gateway link (core)"]
+    h_gateway_link_start["gateway_link_start.h"]
+    h_gateway_link_data["gateway_link_data.h"]
+    h_gateway_link_power["gateway_link_power.h"]
+    h_gateway_link_power_key["gateway_link_power_key.h"]
+    h_gateway_link_version["gateway_link_version.h"]
+    n_bridge_channels["bridge channels"]
+    subgraph n_bridge_frame["bridge frame"]
+      h_bridge_frame["bridge_frame.h"]
+    end
+    subgraph n_bridge_uart_driver["bridge uart driver"]
+      h_bridge_uart_driver["bridge_uart_driver.h"]
+    end
+  end
   n_main["main"]
   n_battery_monitor --> h_battery_sensor_driver
   n_battery_monitor --> h_battery_level
   n_battery_monitor --> h_storage_settings
+  n_bridge_channels --> h_bridge_frame
+  n_bridge_channels --> h_bridge_uart_driver
   n_certificate_keeper --> h_certificate_check
   n_certificate_keeper --> h_storage_certificate
   n_control_task --> h_mower_mode
@@ -149,8 +168,12 @@ flowchart LR
   n_main --> h_motion_start
   n_main --> h_control_start
   n_main --> h_gnss_start
+  n_main --> h_gateway_link_start
   n_main --> h_drive_test
   n_main --> h_direct_link
+  n_modem_test --> h_gateway_link_data
+  n_modem_test --> h_gateway_link_power
+  n_modem_test --> h_gateway_link_power_key
   n_motion_control --> h_motor_bus_close
   n_motion_control --> h_motor_output_driver
   n_motion_control --> h_motor_output_driver_close
@@ -166,6 +189,9 @@ flowchart LR
   n_name_server --> h_certificate_name
   n_test_runner --> h_test_command
   n_test_runner --> h_test_sequence
+  n_test_runner --> h_modem_test
+  n_test_runner --> h_gateway_link_version
+  n_test_runner --> h_gateway_link_power
   n_test_runner --> h_motion
   n_test_runner --> h_motion_duty
   n_test_runner --> h_battery
@@ -203,11 +229,16 @@ flowchart LR
   n_certificate_keeper ==>|implements| h_certificate_text
   n_gnss_receiver ==>|implements| h_gnss_start
   n_gnss_receiver ==>|implements| h_gnss
+  n_bridge_channels ==>|implements| h_gateway_link_start
+  n_bridge_channels ==>|implements| h_gateway_link_data
+  n_bridge_channels ==>|implements| h_gateway_link_power
+  n_bridge_channels ==>|implements| h_gateway_link_power_key
+  n_bridge_channels ==>|implements| h_gateway_link_version
   h_battery -.-> h_battery_last
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate,e_gnss entry
+  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_version api
   classDef main stroke-width:3px
   class n_main main
 ```

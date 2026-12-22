@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: bridge_uart_driver
+subsystem: bridge
+feature: gateway_link
+layer: drivers
+description: The bytes on the UART to the gateway board.
+hardware: [bridge_uart]
+idf_requires: [esp_driver_uart]
+interfaces: [{header: bridge_uart_driver.h}]

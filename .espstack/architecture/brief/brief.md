@@ -102,9 +102,24 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. The mower tells the module again and again to send. When it answers, the position comes back without help. Everything else works during all of this.
 4. `status` and the log say that the module does not answer. In the telemetry, the quality and the satellites are `null`. With an antenna without satellites they are `none` and a number.
 
+### SC-14 The modem over the gateway board
+
+1. The mower starts and asks the gateway board for its firmware version and for the state of the modem.
+2. The person types `status` and sees both.
+3. The person types `modem`. The mower switches the modem on if it is off, asks it for an answer, sends a long file to it and reads it back.
+4. The mower prints pass or fail, and never a text of the modem.
+5. A phone can drive the mower during all of this.
+
+### SC-15 The gateway board is missing, old or restarts
+
+1. The gateway board does not answer, or its firmware does not know the version question.
+2. The version is unknown. Everything else works.
+3. When the gateway board starts again, the mower asks again, and the link works without help.
+
 ## Out of scope
 
-- Server link, MQTT, modem and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
+- Internet connection over the modem and its repair: https://github.com/rmx-lt/rmx-mower-autopilot/issues/65. This version only exchanges bytes with the modem.
+- Server link, MQTT and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.

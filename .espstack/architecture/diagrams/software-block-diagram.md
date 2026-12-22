@@ -34,6 +34,9 @@ flowchart TD
   subgraph n_flash_memory["flash"]
     a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificate<br/>boot counter<br/>test record"]
   end
+  subgraph n_gateway_board["gateway board"]
+    a_gateway_board_bridge_uart["bridge frames"]
+  end
   subgraph cpu_box["ESP32-P4"]
     n_motor_i2c["I2C0"]
     n_board_gpio["GPIO"]
@@ -41,14 +44,15 @@ flowchart TD
     n_console_uart["UART0"]
     n_wifi_sdio["SDMMC slot 1"]
     n_gnss_uart["UART2"]
+    n_bridge_uart["UART1"]
     n_flash_spi["SPI0/1"]
     subgraph n_tests["tests"]
+      n_modem_test["modem test"]
       n_test_command["test command"]
       n_test_runner["test runner"]
       n_test_sequence["test sequence"]
-      p_n_test_command[" "]
+      n_modem_test ~~~ n_test_runner
       n_test_command ~~~ n_test_sequence
-      n_test_runner ~~~ p_n_test_command
     end
     subgraph n_drive["drive"]
       n_motion_control["motion control"]
@@ -97,6 +101,12 @@ flowchart TD
       n_certificate_keeper["certificate keeper"]
       n_certificate_check ~~~ n_certificate_keeper
     end
+    subgraph n_modem_link["modem link"]
+      n_bridge_channels["bridge channels"]
+      n_bridge_frame["bridge frame"]
+      n_bridge_channels ~~~ n_bridge_frame
+    end
+    n_bridge["bridge"]
     n_wifi["wifi"]
   end
   a_i2c_hub_motor_i2c --- n_motor_i2c
@@ -109,8 +119,10 @@ flowchart TD
   a_wifi_chip_wifi_sdio --- n_wifi_sdio
   a_gnss_module_gnss_uart --- n_gnss_uart
   a_flash_memory_flash_spi --- n_flash_spi
+  a_gateway_board_bridge_uart --- n_bridge_uart
   n_wifi_sdio --- n_wifi
   n_battery_adc --- n_battery_voltage
+  n_bridge_uart --- n_bridge
   n_board_gpio --- n_button
   n_console_uart --- n_console
   n_flash_spi --- n_flash_storage
@@ -119,6 +131,7 @@ flowchart TD
   n_board_gpio --- n_motor_output
   n_battery_voltage --- n_power
   n_flash_storage --- n_power
+  n_bridge --- n_modem_link
   n_certificates --- n_flash_storage
   n_control --- n_drive
   n_control --- n_power
@@ -131,6 +144,7 @@ flowchart TD
   n_link --- n_wifi
   n_flash_storage --- n_link
   n_control --- n_link
+  n_modem_link --- n_tests
   n_drive --- n_motor_link
   n_drive --- n_motor_output
   n_drive --- n_encoder
@@ -146,13 +160,13 @@ flowchart TD
   n_flash_storage --- n_tests
   n_certificates --- n_tests
   classDef bus stroke:#58a6ff,stroke-width:2px
-  class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_gnss_uart,n_flash_spi bus
+  class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_gnss_uart,n_bridge_uart,n_flash_spi bus
   classDef driver stroke:#3fb950,stroke-width:2px
-  class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_wifi driver
+  class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates owner
+  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_modem_link owner
   classDef device fill:none,stroke:#888
-  class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi device
+  class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_test_command,p_n_control_message pad
+  class p_n_control_message pad
 ```

@@ -232,6 +232,22 @@ position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
 - When the module does not answer, `status` and `position` say `the GNSS module does not answer`, the log says it once, and the telemetry has `null` for the quality and the satellites. Everything else works. With an antenna that sees no satellites, the quality is `none`.
 - It is the place of the antenna, not of the drive axle.
 
+## Link to the gateway board
+
+The mower reaches its LTE modem through the gateway board ([Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart), wiring on [Mower-Hardware](Mower-Hardware#the-bridge-link)). This firmware exchanges bytes and control messages with that board. It does not open an internet connection yet: [rmx-mower-autopilot#75](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75).
+
+- After a start, and after each restart of the gateway board, the mower asks for the state of the modem and for the firmware version of the gateway board. It asks three times, one second apart. The answer is in the log and in `status`: `gateway board: rmx-mower-gateway,1.0.0,14d02ee, modem: on`.
+- Without an answer, the version is unknown and everything else works.
+- When the gateway board asks for a pause, the mower stops the modem bytes until the board allows them again. Control messages go on.
+
+### Test the modem
+
+Run `python tools/mower_test.py COM5 modem`. It takes 30 to 90 s. The mower switches the modem on if it is off, and sends `AT`. Then it writes a file of 12400 bytes to the modem and reads it back, eight times. It compares each byte, and deletes the file at the end. The motors do not run, and the mower can still be driven over Wi-Fi.
+
+- The last line is `RESULT modem: PASS` or `FAIL`, with the number of bytes.
+- The test never shows a text of the modem, because such a text can hold the identity of the modem or of the SIM card.
+- `stop` ends the test. If it ends in the middle of a file, the modem still waits for the rest of it.
+
 ## Check the GNSS module
 
 `tools/gnss_check` is a small test program. It connects the USB port to the GNSS module: each line that you type goes to the module, and everything that the module sends is printed. Use it when the mower has no position, to find a wrong wire. The wiring is on [Mower-Hardware](Mower-Hardware#gnss-module).

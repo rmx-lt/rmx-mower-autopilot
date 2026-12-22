@@ -3,6 +3,9 @@
 /* ESP-IDF's own tasks: esp_timer 22, main 1. The motion task is the most important one of the application. */
 #define TASK_MOTION_PRIORITY 18
 #define TASK_MOTION_STACK 4096
+/* A pause of the gateway board must stop the modem bytes within 11 ms, so this is above every task that sends them. */
+#define TASK_GATEWAY_PRIORITY 9
+#define TASK_GATEWAY_STACK 4096
 /* Control stops the motors when the link is gone, so it must not wait for the link. */
 #define TASK_CONTROL_PRIORITY 8
 #define TASK_CONTROL_STACK 6144

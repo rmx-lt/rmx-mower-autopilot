@@ -11,6 +11,8 @@ CONFIG_FREERTOS_HZ=1000
 # A hanging task restarts the chip, and a restart switches the motor outputs off
 CONFIG_ESP_TASK_WDT_PANIC=y
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=3
+# A write to the flash stops the code in flash. The bridge link goes on, or bytes of the modem are lost
+CONFIG_UART_ISR_IN_IRAM=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # The start reads the certificate of the link
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240

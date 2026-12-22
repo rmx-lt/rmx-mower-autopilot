@@ -1,6 +1,7 @@
 #include <math.h>
 #include <string.h>
 #include "battery_level.h"
+#include "bridge_frame.h"
 #include "certificate_check.h"
 #include "check.h"
 #include "gnss_message.h"
@@ -393,6 +394,70 @@ static void gnss_tests(void)
     for (size_t i = 0; i < sizeof nonsense / sizeof *nonsense; i++) CHECK(read_sealed(nonsense[i], &m) == 0);
 }
 
+/* Gives the bytes to a new reader, and returns the last result that is not NONE. */
+static bridge_frame_result_t read_frame(bridge_frame_reader_t *reader, const uint8_t *wire, size_t size, bridge_frame_t *out)
+{
+    bridge_frame_result_t last = BRIDGE_FRAME_NONE;
+    for (size_t i = 0; i < size; i++) {
+        const bridge_frame_result_t result = bridge_frame_read(reader, wire[i], out);
+        if (result != BRIDGE_FRAME_NONE) last = result;
+    }
+    return last;
+}
+
+static void frame_tests(void)
+{
+    /* The examples of wiki Mower-Protocol, Control channel */
+    const uint8_t question[] = {0x05, 0x02, 0x09, 0x44, 0xEA, 0x00};
+    const uint8_t answer[] = {0x24, 0x02, 0x0A, 0x72, 0x6D, 0x78, 0x2D, 0x6D, 0x6F, 0x77, 0x65, 0x72, 0x2D, 0x67, 0x61, 0x74, 0x65, 0x77, 0x61, 0x79, 0x2C,
+                              0x31, 0x2E, 0x30, 0x2E, 0x30, 0x2C, 0x31, 0x34, 0x64, 0x30, 0x32, 0x65, 0x65, 0x99, 0xF0, 0x00};
+    static const char version[] = "rmx-mower-gateway,1.0.0,14d02ee";
+    uint8_t wire[BRIDGE_FRAME_WIRE];
+    bridge_frame_reader_t reader = {0};
+    bridge_frame_t f;
+    CHECK(bridge_frame_write(BRIDGE_FRAME_CONTROL, "\x09", 1, wire) == sizeof question && memcmp(wire, question, sizeof question) == 0);
+    CHECK(read_frame(&reader, answer, sizeof answer, &f) == BRIDGE_FRAME_WHOLE && f.channel == BRIDGE_FRAME_CONTROL && f.size == sizeof version);
+    CHECK(f.payload[0] == 0x0A && memcmp(f.payload + 1, version, f.size - 1) == 0 && bridge_frame_is_version(f.payload + 1, f.size - 1));
+
+    /* Every size, with zeros, without zeros, and with every byte. One reader for all of them. */
+    for (size_t size = 1; size <= BRIDGE_FRAME_PAYLOAD; size++) {
+        for (int kind = 0; kind < 3; kind++) {
+            uint8_t data[BRIDGE_FRAME_PAYLOAD];
+            for (size_t i = 0; i < size; i++) data[i] = kind == 0 ? 0 : kind == 1 ? 0xFF : (uint8_t)(i * 7 + size);
+            const size_t length = bridge_frame_write(BRIDGE_FRAME_MODEM, data, size, wire);
+            CHECK(length == size + 5 && !memchr(wire, 0, length - 1) && wire[length - 1] == 0);
+            CHECK(read_frame(&reader, wire, length, &f) == BRIDGE_FRAME_WHOLE && f.channel == BRIDGE_FRAME_MODEM);
+            CHECK(f.size == size && memcmp(f.payload, data, size) == 0);
+        }
+    }
+    CHECK(bridge_frame_write(BRIDGE_FRAME_MODEM, wire, 0, wire) == 0 && bridge_frame_write(BRIDGE_FRAME_MODEM, version, BRIDGE_FRAME_PAYLOAD + 1, wire) == 0);
+
+    /* A wrong bit at any place is found, and the next frame is whole again. */
+    for (size_t i = 0; i < sizeof answer - 1; i++) {
+        for (int bit = 0; bit < 8; bit++) {
+            memcpy(wire, answer, sizeof answer);
+            wire[i] ^= 1 << bit;
+            CHECK(read_frame(&reader, wire, sizeof answer, &f) == BRIDGE_FRAME_DAMAGED);
+            CHECK(read_frame(&reader, answer, sizeof answer, &f) == BRIDGE_FRAME_WHOLE);
+        }
+    }
+    /* A cut frame, a frame that is too long, empty frames, and a channel that nobody knows */
+    CHECK(read_frame(&reader, answer, 10, &f) == BRIDGE_FRAME_NONE && read_frame(&reader, question, sizeof question, &f) == BRIDGE_FRAME_DAMAGED);
+    for (int i = 0; i < 1000; i++) CHECK(bridge_frame_read(&reader, 0x11, &f) == BRIDGE_FRAME_NONE);
+    CHECK(bridge_frame_read(&reader, 0, &f) == BRIDGE_FRAME_DAMAGED);
+    CHECK(bridge_frame_read(&reader, 0, &f) == BRIDGE_FRAME_NONE && bridge_frame_read(&reader, 0, &f) == BRIDGE_FRAME_NONE);
+    const size_t length = bridge_frame_write((bridge_frame_channel_t)3, "x", 1, wire);
+    CHECK(read_frame(&reader, wire, length, &f) == BRIDGE_FRAME_DAMAGED);
+    CHECK(read_frame(&reader, question, sizeof question, &f) == BRIDGE_FRAME_WHOLE);
+
+    const char *const bad[] = {"", "a", "a,b", "a,b,", ",b,c", "a,,c", "a,b,c,d", "a,b,c\n", "a,b,\x80"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(!bridge_frame_is_version((const uint8_t *)bad[i], strlen(bad[i])));
+    char longest[98];
+    memset(longest, 'x', sizeof longest);
+    longest[1] = longest[3] = ',';
+    CHECK(bridge_frame_is_version((const uint8_t *)longest, 96) && !bridge_frame_is_version((const uint8_t *)longest, 97));
+}
+
 int main(void)
 {
     CHECK(psa_crypto_init() == PSA_SUCCESS);
@@ -407,5 +472,6 @@ int main(void)
     certificate_tests();
     name_tests();
     gnss_tests();
+    frame_tests();
     puts("logic: all passed");
 }

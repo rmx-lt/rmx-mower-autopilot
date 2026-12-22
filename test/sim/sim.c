@@ -1,5 +1,6 @@
 #include "sim.h"
 #include "sim_gnss.h"
+#include "sim_gateway.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -21,6 +22,7 @@
 #include "esp_wifi.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
+#include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "lwip/udp.h"
@@ -68,7 +70,8 @@ static void physics(double dt)
 struct sim_timer { esp_timer_create_args_t args; int64_t at; } s_timer[4];
 static int s_timers;
 
-static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[6];
+static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[10];
+static int s_gateway_reader = -1; /* the task that waits for a byte of the gateway board */
 static int s_tasks, s_turn = -1; /* -1: the test itself */
 static __thread int s_me = -1;
 static pthread_mutex_t s_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -142,6 +145,8 @@ void sim_run(double seconds)
         s_us = (s_us / 1000 + 1) * 1000;
         physics(0.001);
         server_turn();
+        sim_gateway_step();
+        if (s_gateway_reader >= 0 && sim_gateway_waiting()) s_task[s_gateway_reader].wake = s_us;
         for (int i = 0; i < s_timers; i++) {
             if (!s_timer[i].at || s_timer[i].at > s_us) continue;
             s_timer[i].at = 0;
@@ -207,6 +212,7 @@ esp_err_t uart_set_pin(int port, int tx, int rx, int rts, int cts)
 }
 int uart_write_bytes(int port, const void *data, size_t size)
 {
+    if (port == UART_NUM_1) sim_gateway_take(data, size);
     if (port == UART_NUM_2) sim_gnss_take(data, size);
     return size;
 }
@@ -217,6 +223,14 @@ int uart_read_bytes(int port, void *out, uint32_t size, uint32_t ticks)
         if (got || !ticks) return got;
         vTaskDelay(ticks);
         return sim_gnss_give(out, size, s_us);
+    }
+    if (port == UART_NUM_1) {
+        size_t got = sim_gateway_give(out, size);
+        if (got || !ticks) return got;
+        s_gateway_reader = s_me;
+        vTaskDelay(ticks);
+        s_gateway_reader = -1;
+        return sim_gateway_give(out, size);
     }
     if (!s_in[s_in_at]) return 0;
     *(char *)out = s_in[s_in_at++];
@@ -479,6 +493,35 @@ int xQueueReceive(QueueHandle_t q, void *item, TickType_t wait)
     return pdTRUE;
 }
 unsigned uxQueueMessagesWaiting(QueueHandle_t q) { return q->count; }
+
+struct sim_stream { size_t size, count, first; char data[]; };
+StreamBufferHandle_t xStreamBufferCreate(size_t size, size_t trigger)
+{
+    struct sim_stream *s = calloc(1, sizeof *s + size);
+    s->size = size;
+    return s;
+}
+size_t xStreamBufferSend(StreamBufferHandle_t s, const void *data, size_t size, TickType_t wait)
+{
+    size_t sent = 0;
+    for (; sent < size && s->count < s->size; sent++) s->data[(s->first + s->count++) % s->size] = ((const char *)data)[sent];
+    return sent;
+}
+size_t xStreamBufferReceive(StreamBufferHandle_t s, void *out, size_t size, TickType_t wait)
+{
+    for (; !s->count && wait; wait--) vTaskDelay(1);
+    size_t got = 0;
+    for (; got < size && s->count; got++, s->count--) {
+        ((char *)out)[got] = s->data[s->first];
+        s->first = (s->first + 1) % s->size;
+    }
+    return got;
+}
+int xStreamBufferReset(StreamBufferHandle_t s)
+{
+    s->count = 0;
+    return pdPASS;
+}
 
 int sim_mutex_errors;
 struct sim_mutex { bool taken; };

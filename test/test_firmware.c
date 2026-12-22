@@ -15,11 +15,18 @@
 #include "drive_test.h"
 #include "gnss.h"
 #include "gnss_start.h"
+#include "gateway_link_data.h"
+#include "gateway_link_power.h"
+#include "gateway_link_power_key.h"
+#include "gateway_link_start.h"
+#include "gateway_link_version.h"
+#include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
 #include "motion_start.h"
 #include "sim.h"
 #include "sim_gnss.h"
+#include "sim_gateway.h"
 #include "storage_boot.h"
 #include "storage_certificate.h"
 #include "storage_edit.h"
@@ -724,6 +731,86 @@ static void position_report_tests(void)
     CHECK(all_off());
 }
 
+static void gateway_tests(void)
+{
+    CHECK(gateway_link_start_init(1, 1) == ESP_OK && gateway_link_version_init() == ESP_OK && gateway_link_power_init() == ESP_OK);
+    CHECK(gateway_link_power_key_init() == ESP_OK && gateway_link_data_init() == ESP_OK && modem_test_init() == ESP_OK);
+    type("status", 0.1);
+    SAID("gateway board: rmx-mower-gateway,1.0.0,14d02ee, modem: on");
+
+    /* A new firmware on the gateway board, after its restart */
+    const int damaged = sim_gateway_damaged;
+    sim_gateway_version = "rmx-mower-gateway,1.0.1,abcdef0-dirty";
+    sim_clear();
+    sim_gateway_restart();
+    sim_run(0.5);
+    SAID("firmware rmx-mower-gateway,1.0.1,abcdef0-dirty");
+    CHECK(sim_gateway_damaged == damaged);
+
+    /* An old one and a wrong answer: three questions, then unknown. The modem works all the same. */
+    const char *const no_version[] = {NULL, "not a version"};
+    for (int i = 0; i < 2; i++) {
+        sim_gateway_version = no_version[i];
+        sim_gateway_questions = 0;
+        sim_gateway_restart();
+        sim_run(10);
+        CHECK(sim_gateway_questions == 3);
+        SAID("firmware unknown");
+        type("status", 0.1);
+        SAID("gateway board: version unknown, modem: on");
+    }
+
+    /* A damaged answer is asked for again. */
+    sim_gateway_version = "rmx-mower-gateway,1.0.0,14d02ee";
+    sim_gateway_restart();
+    sim_gateway_damage = 2;
+    sim_run(3);
+    CHECK(!sim_gateway_damage);
+    type("status", 0.1);
+    SAID("gateway board: rmx-mower-gateway,1.0.0,14d02ee, modem: on");
+
+    /* The whole test of the modem, with more bytes than the gateway board can keep. */
+    type("modem", 60);
+    SAID("AT is answered with OK");
+    SAID("RESULT modem: PASS, 99200 bytes sent, 99200 came back, 0 wrong");
+    CHECK(sim_gateway_pauses >= 8 && sim_gateway_lost == 0 && sim_gateway_damaged == damaged);
+    CHECK(!said("too fast"));
+
+    sim_modem_wrong = true;
+    type("modem", 20);
+    SAID("RESULT modem: FAIL, 12400 bytes sent, 12400 came back, 1 wrong");
+    sim_modem_wrong = false;
+
+    /* The modem is off, and its start messages do not end the test. */
+    sim_modem_on = false;
+    sim_gateway_restart();
+    sim_run(1);
+    type("modem", 80);
+    SAID("it is off");
+    SAID("RESULT modem: PASS");
+
+    /* Other commands wait, and stop ends the test. */
+    type("modem", 1);
+    type("run selftest", 1);
+    SAID("busy");
+    type("stop", 1);
+    SAID("stopped");
+    sim_clear();
+    sim_run(60);
+    CHECK(!said("RESULT") && !said("modem:"));
+
+    /* No gateway board */
+    sim_gateway_connected = false;
+    sim_gateway_restart();
+    type("modem", 60);
+    SAID("RESULT modem: FAIL");
+    CHECK(said("AT: no answer") && all_off());
+    sim_gateway_connected = true;
+    sim_gateway_restart();
+    sim_run(1);
+
+}
+
 int main(void)
 {
     sim_sda_stuck = true;
@@ -767,6 +854,7 @@ int main(void)
     SAID("battery 12.7");
 
     gnss_tests();
+    gateway_tests();
     certificate_tests();
     link_tests();
     link_certificate_tests();

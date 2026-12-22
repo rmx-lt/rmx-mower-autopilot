@@ -4,6 +4,7 @@ usage: python tools/mower_test.py <port> <command...>      e.g. COM5 run steps
        python tools/mower_test.py <port> wifi              asks for the Wi-Fi password and stores it on the mower
        python tools/mower_test.py <port> cert <files...>   stores the key and the certificates of the link, PEM files in this
                                                            order: the key, the certificate of the mower, the intermediates
+       python tools/mower_test.py <port> modem             tests the gateway board and the modem
        python tools/mower_test.py --file <record.csv>      the limits and chart files of a saved record
 
 Needs pyserial, which the Python of ESP-IDF has. Ctrl+C sends `stop`. Records go to logs/, which git ignores.
@@ -17,7 +18,7 @@ import sys
 import time
 
 SHAFTS = ("left", "right", "blade")
-END = {"run": "RESULT ", "duty": "RESULT ", "drive": "RESULT ", "log": "# END"}
+END = {"run": "RESULT ", "duty": "RESULT ", "drive": "RESULT ", "log": "# END", "modem": "RESULT "}
 REFUSED = ("FAIL:", "no sequence", "busy", "not understood", "the time must", "no record")
 
 
@@ -170,10 +171,12 @@ def main(argv):
         command = "\r\n".join(["cert", *lines, "end"])
     runs = argv[2] in ("run", "duty", "drive")
     try:
-        text = talk(port, command, 10 if runs else 2 if lines else 1)
+        text = talk(port, command, 45 if argv[2] == "modem" else 10 if runs else 2 if lines else 1)
     except KeyboardInterrupt:
         talk(port, "stop", 2)
         return 1
+    if argv[2] == "modem":
+        return 0 if "RESULT modem: PASS" in text else 1
     if not runs:
         return 0 if not lines or "the certificate is saved" in text else 1
     if "RESULT" not in text:

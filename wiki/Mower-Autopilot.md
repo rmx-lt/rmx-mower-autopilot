@@ -23,7 +23,7 @@ idf.py -p COM5 flash
 The host tests need no board:
 
 ```
-cmake -S test -B build/test -G Ninja
+cmake -S test -B build/test -G Ninja -DCMAKE_C_COMPILER=gcc
 cmake --build build/test
 ctest --test-dir build/test --output-on-failure
 ```

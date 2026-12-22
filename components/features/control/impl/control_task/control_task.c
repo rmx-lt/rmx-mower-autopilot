@@ -9,6 +9,7 @@
 #include "control_message.h"
 #include "control_start.h"
 #include "esp_app_desc.h"
+#include "esp_ota_ops.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -101,6 +102,7 @@ static void send_state(control_side_t only)
     control_message_state_t state = {
         .boot = storage_boot_count(),
         .firmware = esp_app_get_description()->version,
+        .partition = esp_ota_get_running_partition()->label,
         .mode = mode[s_mode.mode],
         .control = control[s_mode.control],
         .fault = s_fault.code,

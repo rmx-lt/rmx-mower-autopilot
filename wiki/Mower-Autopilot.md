@@ -248,6 +248,12 @@ Run `python tools/mower_test.py COM5 modem`. It takes 30 to 90 s. The mower swit
 - The test never shows a text of the modem, because such a text can hold the identity of the modem or of the SIM card.
 - `stop` ends the test. If it ends in the middle of a file, the modem still waits for the rest of it.
 
+Result on the real boards on 2026-12-22: `AT` got `OK`. Three runs sent 99200 bytes each and got all of them back with 0 wrong. The longest motor control cycle stayed at 3.0 ms during the test, with the motors off.
+
+### Memory at the start
+
+The Wi-Fi driver `esp_hosted` takes its memory before `app_main`, from the first 131 KB of the internal memory. Then less than 1 KB of that part is free, and 436 KB in the other parts. ESP-IDF keeps the data for light sleep only in the first part, and the chip restarts without end when it does not fit. The mower never sleeps, so `CONFIG_PM_SLEEP_CLK_ICG_ENABLE` is off. Keep it off.
+
 ## Check the GNSS module
 
 `tools/gnss_check` is a small test program. It connects the USB port to the GNSS module: each line that you type goes to the module, and everything that the module sends is printed. Use it when the mower has no position, to find a wrong wire. The wiring is on [Mower-Hardware](Mower-Hardware#gnss-module).

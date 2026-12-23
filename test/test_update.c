@@ -262,8 +262,9 @@ static void no_buffers(void)
     open_server();
     take_image("1.1.0");
     order("");
-    ends_with("failed", 1);
+    run(1);
     HEARD("The mower has no memory for updates");
+    ends_with("failed", 0);
     control_open(CONTROL_LINK, listen, NULL);
     command(CONTROL_LINK, "manual_start\"");
     HEARD("\"done\"");

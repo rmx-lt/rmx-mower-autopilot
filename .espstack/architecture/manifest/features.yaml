@@ -36,6 +36,13 @@ core:
       - {header: gateway_link_power.h, implemented_by: bridge_channels}
       - {header: gateway_link_power_key.h, implemented_by: bridge_channels}
       - {header: gateway_link_version.h, implemented_by: bridge_channels}
+  - id: internet
+    description: "The internet connection over the modem: it opens after the start, and pauses for the test of the modem."
+    requirements: [F-REQ-070, F-REQ-071, F-REQ-072]
+    api:
+      - {header: internet_start.h, implemented_by: internet_task}
+      - {header: internet.h, implemented_by: internet_task}
+      - {header: internet_pause.h, implemented_by: internet_task}
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.
@@ -64,6 +71,6 @@ features:
       - {header: control_local.h, implemented_by: control_task}
   - id: direct_link
     description: The mower's own Wi-Fi network and the link over it for a phone or a laptop.
-    requirements: [F-REQ-040, F-REQ-041, F-REQ-042, F-REQ-043, F-REQ-045]
+    requirements: [F-REQ-040, F-REQ-041, F-REQ-042, F-REQ-043, F-REQ-045, F-REQ-046]
     api:
       - {header: direct_link.h, implemented_by: link_server}

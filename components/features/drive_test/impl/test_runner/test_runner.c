@@ -17,6 +17,7 @@
 #include "gnss.h"
 #include "gateway_link_power.h"
 #include "gateway_link_version.h"
+#include "internet.h"
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
@@ -304,7 +305,7 @@ static void print_help(void)
            "set <name> <value>\n"
            "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n"
            "cert                                     then the key and the certificates in PEM format, and the line end\n"
-           "modem                                    test the gateway board and the modem, 30 to 90 s. Driving still works\n");
+           "modem                                    test the gateway board and the modem, 1 to 4 minutes. Driving still works\n");
 }
 
 /* The status is without the place, because people copy it into public issues. */
@@ -338,6 +339,7 @@ static void print_status(void)
     static const char *const power[] = {"not known", "off", "on"};
     char version[GATEWAY_LINK_VERSION_SIZE];
     printf("gateway board: %s, modem: %s\n", gateway_link_version_read(version) ? version : "version unknown", power[gateway_link_power_read()]);
+    printf("internet: %s\n", internet_is_online() ? "online" : "offline");
 }
 
 static void print_settings(void)
@@ -570,6 +572,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = gateway_link_version_init();
     if (err == ESP_OK) err = gateway_link_power_init();
+    if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = modem_test_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();

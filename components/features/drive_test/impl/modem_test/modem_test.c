@@ -5,6 +5,7 @@
 #include "gateway_link_data.h"
 #include "gateway_link_power.h"
 #include "gateway_link_power_key.h"
+#include "internet_pause.h"
 #include "modem_test.h"
 
 /* wiki Mower-Gateway-SIM7600. The modem takes the bytes of a file at full speed, but loses AT lines without a gap. */
@@ -16,9 +17,10 @@
 #define SECOND 1000000
 #define BYTES_PER_CALL 1000 /* 11 ms on the link, so that the caller is not late */
 
-typedef enum { POWER, SWITCH_ON, HELLO, QUIET, ECHO_OFF, OPEN, SEND, READ, FOLDER, DELETE, ECHO_ON, END } step_t;
+typedef enum { PAUSE, POWER, SWITCH_ON, HELLO, QUIET, ECHO_OFF, OPEN, SEND, READ, FOLDER, DELETE, ECHO_ON, END } step_t;
 
 static const struct { const char *name; int seconds; } s_step_info[] = {
+    [PAUSE] = {"the internet connection gives the modem free", 200},
     [POWER] = {"the gateway board tells the state of the modem", 4},
     [SWITCH_ON] = {"the modem switches on", 40},
     [HELLO] = {"the modem answers AT", 40},
@@ -51,8 +53,7 @@ static void go(step_t step)
 
 static void finish(bool pass)
 {
-    gateway_link_data_stop();
-    s_step = END;
+    modem_test_stop();
     printf("RESULT modem: %s, %u bytes sent, %u came back, %u wrong\n", pass ? "PASS" : "FAIL", (unsigned)s_sent, (unsigned)s_back,
            (unsigned)s_wrong);
 }
@@ -127,6 +128,7 @@ esp_err_t modem_test_init(void)
     esp_err_t err = gateway_link_data_init();
     if (err == ESP_OK) err = gateway_link_power_init();
     if (err == ESP_OK) err = gateway_link_power_key_init();
+    if (err == ESP_OK) err = internet_pause_init();
     return err;
 }
 
@@ -134,21 +136,28 @@ void modem_test_start(void)
 {
     s_round = 0;
     s_sent = s_back = s_wrong = s_block = s_line_size = 0;
-    gateway_link_data_start();
-    go(POWER);
+    internet_pause_begin();
+    printf("modem: the internet connection ends. During a start of the modem this takes up to 3 minutes\n");
+    go(PAUSE);
 }
 
 void modem_test_stop(void)
 {
     gateway_link_data_stop();
+    internet_pause_end();
     s_step = END;
 }
 
 bool modem_test_continue(void)
 {
     const int64_t now = esp_timer_get_time();
-    hear(now);
+    if (s_step != PAUSE) hear(now);
     switch (s_step) {
+    case PAUSE:
+        if (!internet_pause_ready()) break;
+        gateway_link_data_start();
+        go(POWER);
+        break;
     case POWER:
         if (gateway_link_power_read() == GATEWAY_LINK_POWER_ON) go(HELLO);
         if (gateway_link_power_read() == GATEWAY_LINK_POWER_OFF) {

@@ -16,3 +16,8 @@
 #define TASK_GNSS_STACK 4096
 #define TASK_TEST_PRIORITY 5
 #define TASK_TEST_STACK 10240
+/* The bytes of the modem wait at most 350 ms, also while the link is busy. */
+#define TASK_MODEM_PRIORITY 7
+#define TASK_MODEM_STACK 4096
+#define TASK_INTERNET_PRIORITY 4
+#define TASK_INTERNET_STACK 6144

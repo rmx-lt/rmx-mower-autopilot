@@ -34,7 +34,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-022 | Record | Duty, speed, encoder turns and battery voltage are recorded during a sequence, with pass or fail for each step and the settings of the run, so that charts need only the record. The last record stays after a restart and can be saved over USB. |
 | F-REQ-023 | Stop command | A stop command or the button ends a sequence at once. |
 | F-REQ-024 | Start without USB | The button starts a selected sequence after 5 s. |
-| F-REQ-025 | Modem test | One command over USB tests the gateway board and the modem: the modem answers `AT`, and about 100 KB go to the modem and come back without a wrong or lost byte. A text of the modem is never shown, because it can hold its identity. |
+| F-REQ-025 | Modem test | One command over USB tests the gateway board and the modem: the modem answers `AT`, and about 100 KB go to the modem and come back without a wrong or lost byte. A text of the modem is never shown, because it can hold its identity. The internet connection pauses during the test and comes back by itself. |
 
 ## Storage
 
@@ -52,6 +52,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-043 | Name and internet | The mower answers for its own name on its network and refuses all other names. A phone keeps its mobile internet while it is on the network. |
 | F-REQ-044 | Certificate | The mower keeps the certificate of the link and its key. A new one comes over the link or over USB, and is used from the next connection without a restart. It replaces the old one only if the key fits, and over the link only if the name stays the same. The key is never shown. |
 | F-REQ-045 | Second connection | While a new connection opens, the setpoints of the open one have no gap of 0.5 s. |
+| F-REQ-046 | Only over the own Wi-Fi | The link and the answer for the own name exist only on the Wi-Fi network of the mower, never on its internet connection. |
 
 ## Control
 
@@ -87,6 +88,16 @@ The agent wrote these requirements on 2026-12-22 from wiki Mower-Protocol §14 a
 | F-REQ-061 | Gateway version | The firmware version of the gateway board is shown in the log and over USB. Without an answer it is unknown, and nothing waits for it. |
 | F-REQ-062 | Modem power | The mower knows if the modem is on, and can press its power key. |
 | F-REQ-063 | Gateway missing or restarted | Without the gateway board, the rest of the firmware works. After a restart of the gateway board, the link works again without help. |
+
+## Internet connection
+
+The agent wrote these requirements and F-REQ-046 on 2026-12-23 from https://github.com/rmx-lt/rmx-mower-autopilot/issues/75, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-070 | Connection after the start | After each start, the mower restarts the modem and opens the internet connection without help. If a try fails, it tries again. |
+| F-REQ-071 | A host by name | The mower finds a public host by its name and reaches it. Only then it is online. USB shows if it is online. |
+| F-REQ-072 | Nothing waits for the internet | The Wi-Fi network of the mower, driving and the tests work before, during and without the internet connection. |
 
 ## Quality
 

@@ -13,6 +13,9 @@ extern int sim_gateway_damaged;   /* frames from the mower that were not valid *
 extern int sim_gateway_damage;    /* this many of the next frames to the mower get a wrong bit */
 extern bool sim_modem_wrong;      /* the modem gives a file back with one wrong byte */
 
+extern bool sim_internet;         /* false: the open connection ends, and a new one fails */
+extern int sim_sessions;
+
 void sim_gateway_restart(void);
 
 /* For sim.c */

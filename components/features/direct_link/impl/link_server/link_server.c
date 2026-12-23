@@ -32,6 +32,8 @@
 #define PRESENT_US 1500000 /* a client answers each ping */
 #define ASK_AGAIN_US 1000000 /* the server has room for 6 requests, and a close must always fit */
 
+_Static_assert(sizeof((struct ifreq *)0)->ifr_name == ACCESS_POINT_INTERFACE_SIZE, "the name fits");
+
 static const char *TAG = "link";
 static httpd_handle_t s_server;
 static QueueHandle_t s_queue; /* texts for the client, each one allocated */
@@ -228,6 +230,8 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     err = storage_password_get(password);
     if (err == ESP_ERR_NOT_FOUND) ESP_LOGW(TAG, "no Wi-Fi network: no password is stored. Type wifi <password>");
     if (err == ESP_OK) err = access_point_driver_open("mower", password);
+    struct ifreq network = {0};
+    if (err == ESP_OK) err = access_point_driver_ioctl_interface(network.ifr_name);
     if (err != ESP_OK) return err;
 
     if (!s_queue) s_queue = xQueueCreate(QUEUED, sizeof(char *));
@@ -236,6 +240,7 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     config.task_priority = priority;
     config.stack_size = stack_size;
     config.server_port = PORT;
+    config.if_name = &network;
     config.max_open_sockets = MAX_SOCKETS;
     config.lru_purge_enable = true;
     config.recv_wait_timeout = SOCKET_WAIT_S;
@@ -256,7 +261,7 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     };
     err = httpd_start(&s_server, &config);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &link);
-    if (err == ESP_OK) err = name_server_start();
+    if (err == ESP_OK) err = name_server_start(network.ifr_name);
     if (err != ESP_OK) ESP_LOGE(TAG, "the link does not start: %s", esp_err_to_name(err));
     return err;
 }

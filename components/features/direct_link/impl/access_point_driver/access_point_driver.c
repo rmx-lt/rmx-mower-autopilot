@@ -6,11 +6,16 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 #define CHANNEL 6
+#define START_MS 3000
+#define POLL_MS 20
 
 static const char *TAG = "wifi";
 static bool s_open;
+static esp_netif_t *s_network;
 
 static void log_client(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -34,12 +39,12 @@ esp_err_t access_point_driver_open(const char *name, const char *password)
     if (s_open) return ESP_OK;
     esp_err_t err = esp_netif_init();
     if (err == ESP_OK) err = esp_event_loop_create_default();
-    if (err != ESP_OK) return err;
-    esp_netif_t *network = esp_netif_create_default_wifi_ap();
-    if (!network) return ESP_ERR_NO_MEM;
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err; /* the internet connection also creates the loop */
+    s_network = esp_netif_create_default_wifi_ap();
+    if (!s_network) return ESP_ERR_NO_MEM;
     /* Without a router in the address offer, a phone keeps its mobile internet. */
     uint8_t router = 0;
-    err = esp_netif_dhcps_option(network, ESP_NETIF_OP_SET, ESP_NETIF_ROUTER_SOLICITATION_ADDRESS, &router, sizeof router);
+    err = esp_netif_dhcps_option(s_network, ESP_NETIF_OP_SET, ESP_NETIF_ROUTER_SOLICITATION_ADDRESS, &router, sizeof router);
     if (err != ESP_OK) return err;
 
     const wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
@@ -62,4 +67,15 @@ esp_err_t access_point_driver_open(const char *name, const char *password)
     if (err == ESP_OK) ESP_LOGI(TAG, "network %s is open", name);
     s_open = err == ESP_OK;
     return err;
+}
+
+esp_err_t access_point_driver_ioctl_interface(char out[ACCESS_POINT_INTERFACE_SIZE])
+{
+    if (!s_open) return ESP_ERR_INVALID_STATE;
+    /* The IP stack gets the network some time after the start of the Wi-Fi. Before that, it gives the name of another one. */
+    for (int ms = 0; !esp_netif_is_netif_up(s_network); ms += POLL_MS) {
+        if (ms >= START_MS) return ESP_ERR_TIMEOUT;
+        vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+    }
+    return esp_netif_get_netif_impl_name(s_network, out);
 }

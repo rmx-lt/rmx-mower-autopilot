@@ -5,6 +5,7 @@
 #define TCP_NODELAY 1
 #define SOL_SOCKET 2
 #define SO_LINGER 3
+struct ifreq { char ifr_name[6]; };
 struct linger { int l_onoff, l_linger; };
 int sim_setsockopt(int fd, int level, int name, const void *value, unsigned size);
 #define setsockopt sim_setsockopt

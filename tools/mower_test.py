@@ -171,7 +171,7 @@ def main(argv):
         command = "\r\n".join(["cert", *lines, "end"])
     runs = argv[2] in ("run", "duty", "drive")
     try:
-        text = talk(port, command, 45 if argv[2] == "modem" else 10 if runs else 2 if lines else 1)
+        text = talk(port, command, 210 if argv[2] == "modem" else 10 if runs else 2 if lines else 1)
     except KeyboardInterrupt:
         talk(port, "stop", 2)
         return 1

@@ -12,8 +12,10 @@ flowchart TD
     n_certificate_keeper["certificate keeper"]
     n_control_task["control task"]
     n_gnss_receiver["gnss receiver"]
+    n_internet_task["internet task"]
     n_link_encryption["link encryption"]
     n_link_server["link server"]
+    n_modem_session["modem session"]
     n_modem_test["modem test"]
     n_motion_control["motion control"]
     n_name_server["name server"]
@@ -75,13 +77,17 @@ flowchart TD
   n_encoder_driver --- n_motor_bus
   n_gnss_receiver --- n_gnss_message
   n_gnss_receiver --- n_gnss_uart_driver
+  n_internet_task --- n_modem_session
+  n_internet_task --- n_bridge_channels
   n_link_encryption --- n_certificate_keeper
   n_link_server --- n_access_point_driver
   n_link_server --- n_link_encryption
   n_link_server --- n_name_server
   n_link_server --- n_flash_store
   n_link_server --- n_control_task
+  n_modem_session --- n_bridge_channels
   n_modem_test --- n_bridge_channels
+  n_modem_test --- n_internet_task
   n_motion_control --- n_motor_bus
   n_motion_control --- n_motor_output_driver
   n_motion_control --- n_encoder_driver
@@ -97,6 +103,7 @@ flowchart TD
   n_test_runner --- n_test_sequence
   n_test_runner --- n_modem_test
   n_test_runner --- n_bridge_channels
+  n_test_runner --- n_internet_task
   n_test_runner --- n_motion_control
   n_test_runner --- n_battery_monitor
   n_test_runner --- n_gnss_receiver
@@ -119,7 +126,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_motor_bus,n_control_task,n_bridge_channels large
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_motor_bus,n_bridge_channels,n_control_task,n_internet_task large
 ```
 
 | Layer | Holds |

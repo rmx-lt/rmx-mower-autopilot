@@ -16,7 +16,7 @@ typedef struct { uint8_t data[1 << 17]; size_t from, to; } pipe_t;
 static pipe_t s_wire, s_to_modem, s_from_modem; /* s_wire: to the mower */
 static bridge_frame_reader_t s_reader;
 static bool s_paused, s_echo = true, s_receiving;
-static int s_press_ms, s_start_ms;
+static int s_press_ms, s_pressed_ms, s_start_ms, s_stop_ms;
 static char s_line[128];
 static size_t s_line_size, s_file_size, s_file_left;
 static uint8_t s_file[20000];
@@ -114,7 +114,7 @@ void sim_gateway_take(const void *data, size_t size)
         } else if (f.payload[0] == 2 && f.size == 1) {
             status();
         } else if (f.payload[0] == 5 && f.size == 3) {
-            s_press_ms = f.payload[1] | f.payload[2] << 8;
+            s_pressed_ms = s_press_ms = f.payload[1] | f.payload[2] << 8;
         } else if (f.payload[0] == 9 && f.size == 1) {
             sim_gateway_questions++;
             if (sim_gateway_version) message(10, sim_gateway_version, strlen(sim_gateway_version));
@@ -142,7 +142,13 @@ void sim_gateway_step(void)
 {
     if (s_press_ms && !--s_press_ms) {
         status();
-        if (!sim_modem_on) s_start_ms = 12000;
+        if (!sim_modem_on) s_start_ms = 1200;
+        else if (s_pressed_ms >= 3000) s_stop_ms = 2000;
+    }
+    if (s_stop_ms && !--s_stop_ms) {
+        sim_modem_on = s_receiving = false;
+        s_echo = true;
+        status();
     }
     if (s_start_ms && !--s_start_ms) {
         sim_modem_on = true;

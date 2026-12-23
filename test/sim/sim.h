@@ -27,6 +27,7 @@ extern int sim_mutex_errors;
 extern uint32_t sim_free_memory;
 extern bool sim_flash_full;
 extern bool sim_router_offered;
+extern char sim_names_network[6], sim_link_network[6]; /* the networks that the servers are open to */
 
 /* Sends a DNS message to the mower and returns the size of the answer in the same buffer of 512 bytes, 0 without an answer. */
 size_t sim_ask_name(uint8_t *message, size_t size);

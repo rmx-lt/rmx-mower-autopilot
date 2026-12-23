@@ -20,6 +20,9 @@
 #include "gateway_link_power_key.h"
 #include "gateway_link_start.h"
 #include "gateway_link_version.h"
+#include "internet.h"
+#include "internet_pause.h"
+#include "internet_start.h"
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
@@ -731,6 +734,48 @@ static void position_report_tests(void)
     CHECK(all_off());
 }
 
+static void wait_online(int seconds)
+{
+    for (int i = 0; i < seconds * 10 && !internet_is_online(); i++) sim_run(0.1);
+    CHECK(internet_is_online());
+}
+
+static void internet_tests(void)
+{
+    CHECK(internet_start_init(1, 1, 1, 1) == ESP_OK && internet_init() == ESP_OK && internet_pause_init() == ESP_OK);
+    wait_online(30);
+    CHECK(sim_sessions == 1);
+    type("status", 0.1);
+    SAID("internet: online");
+
+    /* The connection ends, and new ones fail until the network is back. The modem restarts each time. */
+    sim_internet = false;
+    sim_run(1);
+    SAID("offline: the connection ended");
+    type("status", 0.1);
+    SAID("internet: offline");
+    sim_run(20);
+    SAID("offline: no connection");
+    sim_internet = true;
+    wait_online(40);
+
+    /* A pause during a start of the modem waits until the modem answers. Then the modem stays free. */
+    sim_internet = false;
+    sim_run(1);
+    sim_internet = true;
+    internet_pause_begin();
+    CHECK(!internet_pause_ready());
+    for (int i = 0; i < 300 && !internet_pause_ready(); i++) sim_run(0.1);
+    CHECK(internet_pause_ready() && sim_modem_on);
+    const int sessions = sim_sessions;
+    sim_run(30);
+    CHECK(sim_sessions == sessions && !internet_is_online());
+    /* An end and a new begin at once: not ready with the modem in use */
+    internet_pause_end();
+    CHECK(!internet_pause_ready());
+    wait_online(40);
+}
+
 static void gateway_tests(void)
 {
     CHECK(gateway_link_start_init(1, 1) == ESP_OK && gateway_link_version_init() == ESP_OK && gateway_link_power_init() == ESP_OK);
@@ -782,6 +827,8 @@ static void gateway_tests(void)
     sim_modem_wrong = false;
 
     /* The modem is off, and its start messages do not end the test. */
+    internet_pause_begin();
+    for (int i = 0; i < 300 && !internet_pause_ready(); i++) sim_run(0.1);
     sim_modem_on = false;
     sim_gateway_restart();
     sim_run(1);
@@ -802,13 +849,12 @@ static void gateway_tests(void)
     /* No gateway board */
     sim_gateway_connected = false;
     sim_gateway_restart();
-    type("modem", 60);
+    type("modem", 240);
     SAID("RESULT modem: FAIL");
     CHECK(said("AT: no answer") && all_off());
     sim_gateway_connected = true;
     sim_gateway_restart();
-    sim_run(1);
-
+    wait_online(200);
 }
 
 int main(void)
@@ -846,6 +892,8 @@ int main(void)
     CHECK(direct_link_init(1, 1) == ESP_OK && direct_link_init(1, 1) == ESP_OK);
     CHECK(strcmp(sim_wifi_name, "mower") == 0 && strcmp(sim_wifi_password, "a-test-password") == 0);
     CHECK(!said("a-test-password"));
+    /* Nobody on the internet reaches the servers of the mower. */
+    CHECK(strcmp(sim_link_network, "ap1") == 0 && strcmp(sim_names_network, "ap1") == 0);
 
     type("log", 1);
     SAID("no record");
@@ -854,6 +902,7 @@ int main(void)
     SAID("battery 12.7");
 
     gnss_tests();
+    internet_tests();
     gateway_tests();
     certificate_tests();
     link_tests();

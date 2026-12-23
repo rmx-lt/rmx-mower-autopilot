@@ -234,7 +234,7 @@ position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
 
 ## Link to the gateway board
 
-The mower reaches its LTE modem through the gateway board ([Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart), wiring on [Mower-Hardware](Mower-Hardware#the-bridge-link)). This firmware exchanges bytes and control messages with that board. It does not open an internet connection yet: [rmx-mower-autopilot#75](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75).
+The mower reaches its LTE modem through the gateway board ([Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart), wiring on [Mower-Hardware](Mower-Hardware#the-bridge-link)). This firmware exchanges bytes and control messages with that board, and opens its [internet connection](#internet-connection) over them.
 
 - After a start, and after each restart of the gateway board, the mower asks for the state of the modem and for the firmware version of the gateway board. It asks three times, one second apart. The answer is in the log and in `status`: `gateway board: rmx-mower-gateway,1.0.0,14d02ee, modem: on`.
 - Without an answer, the version is unknown and everything else works.
@@ -242,7 +242,7 @@ The mower reaches its LTE modem through the gateway board ([Mower-Protocol §14]
 
 ### Test the modem
 
-Run `python tools/mower_test.py COM5 modem`. It takes 30 to 90 s. The mower switches the modem on if it is off, and sends `AT`. Then it writes a file of 12400 bytes to the modem and reads it back, eight times. It compares each byte, and deletes the file at the end. The motors do not run, and the mower can still be driven over Wi-Fi.
+Run `python tools/mower_test.py COM5 modem`. It takes about 30 s. During a start of the modem, it first waits until the modem answers. The mower ends the internet connection, switches the modem on if it is off, and sends `AT`. Then it writes a file of 12400 bytes to the modem and reads it back, eight times. It compares each byte, and deletes the file at the end. The motors do not run, and the mower can still be driven over Wi-Fi. After the test, the modem restarts and the mower goes online again.
 
 - The last line is `RESULT modem: PASS` or `FAIL`, with the number of bytes.
 - The test never shows a text of the modem, because such a text can hold the identity of the modem or of the SIM card.
@@ -252,7 +252,24 @@ Result on the real boards on 2026-12-22: `AT` got `OK`. Three runs sent 99200 by
 
 ### Memory at the start
 
-The Wi-Fi driver `esp_hosted` takes its memory before `app_main`, from the first 131 KB of the internal memory. Then less than 1 KB of that part is free, and 436 KB in the other parts. ESP-IDF keeps the data for light sleep only in the first part, and the chip restarts without end when it does not fit. The mower never sleeps, so `CONFIG_PM_SLEEP_CLK_ICG_ENABLE` is off. Keep it off.
+The Wi-Fi driver `esp_hosted` takes its memory before `app_main`, from the first 131 KB of the internal memory. Then less than 1 KB of that part is free, and 436 KB in the other parts. With the internet connection open, 292 KB are free. ESP-IDF keeps the data for light sleep only in the first part, and the chip restarts without end when it does not fit. The mower never sleeps, so `CONFIG_PM_SLEEP_CLK_ICG_ENABLE` is off. Keep it off.
+
+## Internet connection
+
+After each start, the mower goes online by itself. `status` shows `internet: online` or `internet: offline`. The Wi-Fi network of the mower opens at once and does not wait for the modem.
+
+1. The mower switches the modem off and on again with its power key. The modem keeps running when the mower restarts, and a session from before cannot always be used again.
+2. The mower waits until the modem answers `AT` and has a mobile network.
+3. `esp_modem` opens CMUX. One channel carries the internet connection (PPP, APN `internet`), and the other one is free for AT commands.
+4. The mower finds `app.rmx.lt` by its name and opens a TCP connection to it. Only then it is online.
+
+If a step fails, or the connection ends, the log says why, and the mower starts again with step 1. A lost connection that still looks open is not found yet: [rmx-mower-autopilot#76](https://github.com/rmx-lt/rmx-mower-autopilot/issues/76).
+
+- The server of the direct link and the answer for the own name are open only to the Wi-Fi of the mower. A person who can send to the mower over the mobile network cannot reach them.
+- The log never shows the IP address of the mower or a text of the modem.
+- The bytes of the modem have a buffer for 350 ms. When the gateway board asks for a pause, the IP stack waits for 180 ms, and never more than 250 ms.
+
+Result on the real boards on 2026-12-23: ten restarts of the P4 in a row, and the mower was online each time after 47 s. The Wi-Fi network was open after 4 s. The restart of the modem was part of each start, but the supply of the boards stayed on.
 
 ## Check the GNSS module
 

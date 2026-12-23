@@ -30,3 +30,8 @@ CONFIG_LWIP_SO_LINGER=y
 CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=n
 # The certificates go out in one message. A text of 8192 bytes holds less than 6000 bytes of them
 CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=6144
+# The internet connection over the modem
+CONFIG_LWIP_PPP_SUPPORT=y
+CONFIG_LWIP_PPP_ENABLE_IPV6=n
+# esp_modem tells with an exception that memory is short. Without them the program restarts
+CONFIG_COMPILER_CXX_EXCEPTIONS=y

@@ -1,4 +1,5 @@
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 #include "access_point_driver.h"
 #include "esp_event.h"
@@ -12,6 +13,7 @@
 #define CHANNEL 6
 #define START_MS 3000
 #define POLL_MS 20
+#define ANSWER_SIZE 1024 /* the answer of esp_hosted takes 400 */
 
 static const char *TAG = "wifi";
 static volatile bool s_open;
@@ -74,6 +76,37 @@ esp_err_t access_point_driver_open(const char *name, const char *password)
     if (err == ESP_OK) ESP_LOGI(TAG, "network %s is open", name);
     s_open = err == ESP_OK;
     return err;
+}
+
+/* shortcut: esp_hosted 2.13.1 reads address 0 when the chip does not answer in 5 s, and the mower restarts. It takes this empty answer
+ * as a failure, and frees it. Remove it with a version that looks at the answer first. */
+static void *s_empty_answer;
+void *__real_rpc_slaveif_wifi_ap_get_sta_list(void *request);
+void *__wrap_rpc_slaveif_wifi_ap_get_sta_list(void *request)
+{
+    void *answer = __real_rpc_slaveif_wifi_ap_get_sta_list(request);
+    if (answer) return answer;
+    answer = s_empty_answer;
+    s_empty_answer = NULL;
+    return answer;
+}
+
+int access_point_driver_ioctl_signal(uint32_t address)
+{
+    wifi_sta_list_t list = {0};
+    if (!s_open) return 0;
+    if (!s_empty_answer) s_empty_answer = calloc(1, ANSWER_SIZE);
+    const bool read = s_empty_answer && esp_wifi_ap_get_sta_list(&list) == ESP_OK;
+    free(s_empty_answer);
+    s_empty_answer = NULL;
+    if (!read || list.num < 1) return 0;
+    esp_netif_pair_mac_ip_t pair[ESP_WIFI_MAX_CONN_NUM] = {0};
+    const int count = list.num < ESP_WIFI_MAX_CONN_NUM ? list.num : ESP_WIFI_MAX_CONN_NUM;
+    for (int i = 0; i < count; i++) memcpy(pair[i].mac, list.sta[i].mac, sizeof pair[i].mac);
+    if (esp_netif_dhcps_get_clients_by_mac(s_network, count, pair) == ESP_OK) {
+        for (int i = 0; i < count; i++) if (pair[i].ip.addr == address) return list.sta[i].rssi;
+    }
+    return list.sta[0].rssi;
 }
 
 int access_point_driver_ioctl_clients(void) { return s_open ? s_clients : -1; }

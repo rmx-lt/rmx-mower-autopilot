@@ -37,6 +37,7 @@ flowchart TD
     n_code_state["code state"]
     n_control_message["control message"]
     n_gnss_message["gnss message"]
+    n_metric_table["metric table"]
     n_motor_guard["motor guard"]
     n_mower_mode["mower mode"]
     n_name_answer["name answer"]
@@ -82,6 +83,7 @@ flowchart TD
   n_certificate_keeper --- n_flash_store
   n_control_task --- n_mower_mode
   n_control_task --- n_control_message
+  n_control_task --- n_metric_table
   n_control_task --- n_system_meter
   n_control_task --- n_motion_control
   n_control_task --- n_battery_monitor

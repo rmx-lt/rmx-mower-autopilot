@@ -553,7 +553,39 @@ esp_err_t esp_event_handler_register(esp_event_base_t base, int32_t id, void (*r
     if (strcmp(base, WIFI_EVENT) == 0) s_wifi_event = run;
     return ESP_OK;
 }
-void sim_wifi_client(bool joins) { s_wifi_event(NULL, WIFI_EVENT, joins ? WIFI_EVENT_AP_STACONNECTED : WIFI_EVENT_AP_STADISCONNECTED, NULL); }
+static int s_wifi_devices;
+void sim_wifi_client(bool joins)
+{
+    s_wifi_devices += joins ? 1 : -1;
+    s_wifi_event(NULL, WIFI_EVENT, joins ? WIFI_EVENT_AP_STACONNECTED : WIFI_EVENT_AP_STADISCONNECTED, NULL);
+}
+/* Device n has the signal -40 - n. esp_hosted 2.13.1 reads the answer without a look at it. */
+bool sim_wifi_silent;
+void *__wrap_rpc_slaveif_wifi_ap_get_sta_list(void *request);
+void *__real_rpc_slaveif_wifi_ap_get_sta_list(void *request) { return sim_wifi_silent ? NULL : calloc(1, 400); }
+esp_err_t esp_wifi_ap_get_sta_list(wifi_sta_list_t *out)
+{
+    char *answer = __wrap_rpc_slaveif_wifi_ap_get_sta_list(NULL);
+    if (answer[399]) abort();
+    free(answer);
+    out->num = sim_wifi_silent ? 0 : s_wifi_devices;
+    for (int i = 0; i < out->num; i++) out->sta[i] = (wifi_sta_info_t){{i}, -40 - i};
+    return sim_wifi_silent ? ESP_FAIL : ESP_OK;
+}
+/* Device n has the address 192.168.4.(2 + n). */
+esp_err_t esp_netif_dhcps_get_clients_by_mac(esp_netif_t *network, int count, esp_netif_pair_mac_ip_t *pair)
+{
+    for (int i = 0; i < count; i++) pair[i].ip.addr = __builtin_bswap32(0xC0A80402 + pair[i].mac[0]);
+    return ESP_OK;
+}
+/* The phone is always the second device. */
+int sim_getpeername(int fd, struct sockaddr *out, socklen_t *size)
+{
+    const uint32_t mapped[4] = {0, 0, __builtin_bswap32(0xFFFF), __builtin_bswap32(0xC0A80403)};
+    ((struct sockaddr_in6 *)out)->sin6_family = AF_INET6;
+    memcpy(&((struct sockaddr_in6 *)out)->sin6_addr, mapped, sizeof mapped);
+    return 0;
+}
 int esp_hosted_get_coprocessor_fwversion(esp_hosted_coprocessor_fwver_t *out)
 {
     *out = (esp_hosted_coprocessor_fwver_t){2, 13, 1};

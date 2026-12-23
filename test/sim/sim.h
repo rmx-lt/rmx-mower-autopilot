@@ -23,6 +23,7 @@ extern int sim_saves_while_moving;
 extern char sim_wifi_name[33], sim_wifi_password[65]; /* of the open network */
 extern bool sim_wifi_broken;
 void sim_wifi_client(bool joins);
+extern bool sim_wifi_silent; /* the Wi-Fi chip answers no question */
 extern int sim_reset_reason; /* of ESP-IDF */
 extern int sim_measurements; /* how often the firmware stopped the cores to read the tasks */
 

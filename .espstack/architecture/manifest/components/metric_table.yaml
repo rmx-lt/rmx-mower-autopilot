@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: metric_table
+subsystem: control
+feature: control
+layer: algorithms
+description: "The table of all measurements: name, unit, period, range and digits. Writes the catalogue and the telemetry of wiki Mower-Protocol from it."
+idf_requires: []
+interfaces: [{header: metric_table.h}]

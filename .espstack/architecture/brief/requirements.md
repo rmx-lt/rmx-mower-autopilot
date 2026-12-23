@@ -144,6 +144,10 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-109 | Stop of the server | `stop` from the server stops the motors at once, also when the phone drives and also in the moments when the link to the server starts or counts as lost. In those moments, the mower takes no other command from the server. |
 | F-REQ-110 | Drive through the server | The mower follows setpoints from the server by the same rules as those of the phone. It drops a setpoint that is more than 1 s old, and each one whose age it cannot know: while its clock is not set, without a time, or with a time more than 1 s in the future. |
 | F-REQ-111 | Lost server | When the connection to the server is lost, a drive through the server stops, and the mode stays `manual`. A drive over the Wi-Fi of the mower goes on without a change. |
+| F-REQ-112 | Catalogue | Each time that the link to the server starts, the mower sends the list of its measurements, in parts of at most 4096 bytes. The list names only what the mower measures, with unit, period, range and warning levels. It has a new revision after each change. |
+| F-REQ-113 | Measurements for the server | The mower sends each measurement at the period of the catalogue, and in `idle` not more often than each 10 s. A value that it does not know is `null`. A message that cannot go out is lost: it never waits, and it never holds up a command, an answer or a setpoint. |
+| F-REQ-114 | Data use | The mower counts the bytes on the mobile connection and the bytes of each MQTT topic since its start, in both directions. |
+| F-REQ-115 | Signal of the phone | The mower reports the signal of the device on its Wi-Fi each 10 s. With more than one device, it is the one that uses the link. |
 
 ## Quality
 

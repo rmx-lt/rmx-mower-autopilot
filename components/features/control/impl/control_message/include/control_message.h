@@ -114,22 +114,6 @@ typedef struct {
     uint32_t cert_until; /* 0: no certificate */
 } control_message_state_t;
 
-typedef struct {
-    double latitude, longitude; /* NAN: unknown, as each float here */
-    float heading, height, speed, accuracy, correction_age;
-    int fix, satellites; /* negative: unknown */
-} control_message_position_t;
-
-typedef struct {
-    uint32_t boot;
-    control_message_position_t position;
-    float volts, level;
-    float speed[2]; /* m/s, left and right */
-    float rpm[3];   /* left wheel, right wheel, blade */
-    bool blade;
-    int signal_dbm; /* 0: not known */
-} control_message_telemetry_t;
-
 void control_message_read_command(const char *json, control_message_command_t *out);
 
 bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out);
@@ -147,8 +131,6 @@ char *control_message_write_network(const control_message_network_t *network);
 char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result, double time);
 
 char *control_message_write_state(const control_message_state_t *state, double time);
-
-char *control_message_write_telemetry(const control_message_telemetry_t *telemetry, double time);
 
 /* code and text of a fault, or NULL. */
 char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text, double time);

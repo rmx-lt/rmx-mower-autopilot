@@ -144,19 +144,6 @@ static void add_decimals(cJSON *to, const char *key, double v, int decimals)
     else cJSON_AddNullToObject(to, key);
 }
 
-static void add_position(cJSON *metrics, const control_message_position_t *p)
-{
-    add_decimals(metrics, "position.lat", p->latitude, 8);
-    add_decimals(metrics, "position.lon", p->longitude, 8);
-    add_decimals(metrics, "position.heading", p->heading, 1);
-    add_decimals(metrics, "position.alt", p->height, 3);
-    add_decimals(metrics, "position.speed", p->speed, 2);
-    add_decimals(metrics, "gnss.fix", p->fix < 0 ? NAN : p->fix, 0);
-    add_decimals(metrics, "gnss.sats", p->satellites < 0 ? NAN : p->satellites, 0);
-    add_decimals(metrics, "gnss.accuracy", p->accuracy, 3);
-    add_decimals(metrics, "gnss.correction_age", p->correction_age, 1);
-}
-
 static void add_limits(cJSON *to, const char *key, const float *limits)
 {
     cJSON *object = cJSON_AddObjectToObject(to, key);
@@ -315,24 +302,6 @@ char *control_message_write_state(const control_message_state_t *state, double t
     add_limits(root, "speed_limit", state->limit);
     if (state->cert_until) cJSON_AddNumberToObject(root, "cert_until", state->cert_until);
     else cJSON_AddNullToObject(root, "cert_until");
-    return finish(root, time);
-}
-
-char *control_message_write_telemetry(const control_message_telemetry_t *t, double time)
-{
-    cJSON *root = cJSON_CreateObject();
-    cJSON_AddNumberToObject(root, "boot", t->boot);
-    cJSON *metrics = cJSON_AddObjectToObject(root, "metrics");
-    add_position(metrics, &t->position);
-    add_number(metrics, "battery.v", t->volts);
-    add_number(metrics, "battery.pct", t->level);
-    add_number(metrics, "drive.left.speed", t->speed[0]);
-    add_number(metrics, "drive.right.speed", t->speed[1]);
-    add_number(metrics, "drive.left.rpm", t->rpm[0]);
-    add_number(metrics, "drive.right.rpm", t->rpm[1]);
-    cJSON_AddBoolToObject(metrics, "blade.on", t->blade);
-    add_number(metrics, "blade.rpm", t->rpm[2]);
-    add_signal(metrics, "signal.rssi", t->signal_dbm);
     return finish(root, time);
 }
 

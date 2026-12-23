@@ -225,10 +225,17 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The mower answers from its last measurement. The drive goes on without a change.
 3. A part does not answer, for example the GNSS module. `status` shows this part as `false`, and the other values stay.
 
+### SC-36 The app shows what the mower measures
+
+1. The mower goes online. The app shows the name, the unit and the range of each measurement, without a change of the app.
+2. The mower stands. A new value of each measurement comes each 10 s, and the signal and the data use come each minute.
+3. A person drives. The position, the speeds, the battery voltage and the blade come each second. The steering is not slower than without them.
+4. The line is lost for some seconds. The values of this time are missing, and the newest ones come at once after it.
+
 ## Out of scope
 
 - NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- Events and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/91 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
+- Events and fast measurements over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.

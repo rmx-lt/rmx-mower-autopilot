@@ -11,7 +11,7 @@ typedef struct { esp_err_t esp_tls_last_esp_err; int esp_tls_stack_err; esp_mqtt
 typedef struct {
     esp_mqtt_client_handle_t client;
     const char *data, *topic;
-    int data_len, total_data_len, topic_len;
+    int data_len, total_data_len, topic_len, qos;
     bool retain;
     esp_mqtt_error_codes_t *error_handle;
 } esp_mqtt_event_t;
@@ -38,5 +38,6 @@ esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client, int32_
 esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client);
 esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client);
 esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client);
+int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t client);
 int esp_mqtt_client_subscribe_single(esp_mqtt_client_handle_t client, const char *topic, int qos);
 int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic, const char *data, int size, int qos, int retain);

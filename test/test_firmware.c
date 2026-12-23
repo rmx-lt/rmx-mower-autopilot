@@ -378,7 +378,7 @@ static void link_tests(void)
     command("stop\",\"expires_at\":\"now\"");
     HEARD("bad_request");
     sim_run(0.3);
-    HEARD("\"signal.rssi\":-71},\"time\":1");
+    HEARD("\"signal.rssi\":-71}}}");
 
     command("network\"");
     HEARD("\"result\":{\"lte\":{\"up\":true,\"seconds\":");
@@ -1761,6 +1761,127 @@ static void condition_tests(void)
 }
 
 static const char *s_restarted_by;
+/* How many values of a metric came since the last clear. */
+static int values(const char *name)
+{
+    char text[80];
+    int n = 0;
+    snprintf(text, sizeof text, "\"%s\":", name);
+    for (const char *c = sim_broker_telemetry(); (c = strstr(c, text)); c++) n++;
+    return n;
+}
+
+/* The newest value of a metric, or NULL */
+static const char *value(const char *name)
+{
+    static char out[40];
+    char text[80];
+    const char *last = NULL;
+    snprintf(text, sizeof text, "\"%s\":", name);
+    for (const char *c = sim_broker_telemetry(); (c = strstr(c, text)); c++) last = c + strlen(text);
+    if (!last) return NULL;
+    snprintf(out, sizeof out, "%.*s", (int)strcspn(last, ",}"), last);
+    return out;
+}
+
+#define VALUE(name, expected) do { \
+    const char *now = value(name); \
+    if (!now || strcmp(now, expected) != 0) fprintf(stderr, "%s: %s\n", name, now ? now : "nothing"); \
+    CHECK(now && strcmp(now, expected) == 0); \
+} while (0)
+
+/* As the server reads the catalogue: the index, and each part that it names. Returns the number of the metrics without a value since the last clear. */
+static int read_catalogue(void)
+{
+    int missing = 0;
+    cJSON *index = cJSON_Parse(sim_broker_part("index"));
+    CHECK(index);
+    const cJSON *name, *m;
+    cJSON_ArrayForEach(name, cJSON_GetObjectItem(index, "parts")) {
+        cJSON *part = cJSON_Parse(sim_broker_part(name->valuestring));
+        CHECK(part && number(part, "revision") == number(index, "revision"));
+        cJSON_ArrayForEach(m, cJSON_GetObjectItem(part, "metrics")) {
+            const char *metric = cJSON_GetObjectItem(m, "name")->valuestring;
+            if (strchr(metric, '*') || value(metric)) continue;
+            fprintf(stderr, "no value of %s\n", metric);
+            missing++;
+        }
+        cJSON_Delete(part);
+    }
+    cJSON_Delete(index);
+    return missing;
+}
+
+static void measurement_tests(void)
+{
+    wait_online(30);
+    log_in();
+    sim_run(3);
+    CHECK(sim_broker_parts == 10 && read_catalogue() == 0); /* the first message has each metric */
+    CHECK(strlen(value("position.lat")) > 10 && strcmp(value("position.heading"), "null") == 0);
+    VALUE("direct.rssi", "null");
+    VALUE("blade.on", "false");
+    VALUE("signal.rssi", "-71");
+    VALUE("usage.total.up", "5000");
+    VALUE("usage.total.down", "7000");
+    VALUE("system.memory.min_free", "60000");
+    VALUE("system.temperature", "48.5");
+    CHECK(values("usage.mqtt.up.status") == 1 && values("usage.mqtt.down.mower/status/server") == 1);
+
+    /* In idle: each 10 s, and each minute. */
+    sim_wifi_client(true);
+    sim_wifi_client(true);
+    CHECK(sim_link_open(NULL));
+    sim_run(20);
+    sim_broker_clear_telemetry();
+    sim_run(120);
+    CHECK(values("battery.v") == 12 && values("battery.pct") == 12 && values("system.cpu") == 12 && values("usage.total.up") == 2 && values("signal.rssi") == 2);
+    VALUE("direct.rssi", "-41"); /* the phone, and not the first device */
+    CHECK(values("usage.mqtt.up.status") == 0 && values("usage.mqtt.up.telemetry") == 2);
+
+    /* The count of the telemetry is the one of the broker. The newest message is not in it. */
+    const int bytes = sim_broker_telemetry_bytes;
+    sim_run(61);
+    CHECK(atoi(value("usage.mqtt.up.telemetry")) >= bytes && atoi(value("usage.mqtt.up.telemetry")) < sim_broker_telemetry_bytes);
+
+    /* The chip of the Wi-Fi does not answer. */
+    sim_wifi_silent = true;
+    sim_run(25);
+    VALUE("direct.rssi", "null");
+    sim_wifi_silent = false;
+
+    /* A person drives: each second, and the setpoints have no gap. */
+    command("manual_start\"");
+    sim_broker_clear_telemetry();
+    sim_clear();
+    steer(0.2, 0, 60);
+    CHECK(values("drive.left.speed") >= 59 && values("drive.left.speed") <= 61 && values("battery.v") >= 59 && !heard("drive_timeout"));
+    CHECK(values("system.cpu") == 6 && values("battery.pct") == 6 && values("signal.rssi") == 1);
+    CHECK_NEAR(atof(value("drive.left.speed")), 0.2, 0.01);
+    HEARD("\"signal.rssi\":-71");
+    CHECK(!heard("system.cpu")); /* the phone gets the same metrics each time */
+
+    /* A short hole: at most one old message, no flood. After a new start of the link, everything again. */
+    sim_internet_dead = true;
+    steer(0.2, 0, 5);
+    sim_internet_dead = false;
+    sim_broker_clear_telemetry();
+    steer(0.2, 0, 3);
+    CHECK(values("battery.v") >= 2 && values("battery.v") <= 5);
+    const int parts = sim_broker_parts;
+    sim_broker_restarts = 1;
+    sim_broker_clear_telemetry();
+    steer(0.2, 0, 3);
+    CHECK(sim_broker_parts == parts + 10 && read_catalogue() == 0 && values("usage.mqtt.up.status") == 1);
+
+    /* An answer does not wait for the catalogue. */
+    sim_broker_restarts = 1;
+    sim_run(0.2);
+    order("stop\"");
+    ANSWERED("\"state\":\"done\"");
+    CHECK(sim_mutex_errors == 0);
+}
+
 static void end_at_restart(void)
 {
     CHECK(storage_settings_get(SETTING_LIMIT_MANUAL) == 0.55f && sim_saves_while_moving == 0);
@@ -2063,6 +2184,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "same_commands") == 0) same_command_tests();
         else if (strcmp(only, "server_drive") == 0) server_drive_tests();
         else if (strcmp(only, "condition") == 0) condition_tests();
+        else if (strcmp(only, "measurements") == 0) measurement_tests();
         else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);
         else restart_tests();
         printf("%s: all passed\n", only);

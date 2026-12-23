@@ -40,7 +40,7 @@ static TaskHandle_t s_task;
 static atomic_bool s_motors_run;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_pause_wanted, s_paused;
-static internet_status_t s_status; /* without the seconds */
+static internet_status_t s_status; /* without the seconds and the bytes */
 static int64_t s_since;
 
 /* Of the task */
@@ -260,6 +260,7 @@ void internet_read(internet_status_t *out)
     *out = s_status;
     out->seconds = (esp_timer_get_time() - s_since) / 1000000;
     portEXIT_CRITICAL(&s_lock);
+    modem_session_count(&out->sent, &out->received);
 }
 
 esp_err_t internet_motors_init(void) { return internet_init(); }

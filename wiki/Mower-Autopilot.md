@@ -245,7 +245,7 @@ Both scripts read the battery voltage before and after each test. A test below 1
 
 `tools/board_drive.py` types `stop` over USB at the end of each test, also after an error, and reads that the three outputs are off. A second program, the guard, does the same when the first one hangs or is gone. It also ends the test and takes the PC back to its earlier Wi-Fi network. If the stop is not confirmed, switch the mower off by hand.
 
-The driving tests ran on 2026-12-23 only against the simulated mower and a local server. `update`, `wifi_restart` and the change of the Wi-Fi of the PC did not run yet.
+`update` did not run on the real mower yet. `both_set`, `stream` and the step `a fault` did not run there either: they need a second connection of the PC or motors without power.
 
 Results of `board_test` on the real mower and the live server on 2026-12-23, over LTE, without motors, with firmware 8977247 and a battery of 12.0 to 12.1 V:
 
@@ -262,6 +262,25 @@ Results of `board_test` on the real mower and the live server on 2026-12-23, ove
 | Restart of the broker | Online again 4.6 s after the server showed the mower as offline |
 | Secrets | None in 357 stored log lines and none over USB, also not the place of the mower and the login of the NTRIP server |
 | Ports 80 and 443 from the internet | No answer |
+
+Results of `board_drive` on the lifted mower on 2026-12-23, with firmware 8977247. No wheel had a load.
+
+| What | Over the server and LTE | Over the Wi-Fi |
+|---|---|---|
+| Motors off after the last setpoint | Median 573 ms, 95 % below 701 ms, longest 735 ms, 40 times | 439 ms, longest 446 ms, 5 times. With the blade 0.41 s |
+| The part of the mower in it | Median 400 ms, longest 405 ms | Nearly all of it |
+| Motors off after `stop` | 87 to 315 ms | 17 ms |
+| Stops during a drive without a pause in the setpoints | 0 in 10 minutes, and 32 in 10 minutes in a second run | 0 in 2 minutes, also during a restart of the broker |
+| Radio off during the drive | Motors off after 1.3 to 1.5 s, one event `drive_timeout`, also after a crash | Not tested |
+| 4 x 100 values per second to the server during the drive | 6060 samples without a gap, 8 stops in 1 minute | Not tested |
+
+- The second run had `set_tcp_nodelay` in the broker, but a weaker LTE signal (-67 dBm, not -57 dBm). Its setpoints needed 126 ms (median), less than 470 ms (99 %) and 612 ms (longest). After the last setpoint, the motors were off after 509 ms (median), 641 ms (95 %) and 797 ms (longest). The two runs do not show if the option helps.
+- **Data use of a drive through the server:** 2.9 to 3.2 MB per hour up, and 8.5 to 10.1 MB per hour down.
+- **Data use in `idle`:** 1.0 MB per hour up and 3.8 MB per hour down, from the history of 53 minutes. The corrections are 3.4 MB of it.
+- **Memory with the Wi-Fi link open:** 125 KB free after the drive, and 89 KB at the lowest point. The longest cycle of the motor task was 3.3 ms.
+- **Full power of the wheels and the blade:** 1.37 m/s left, 1.88 m/s right, 2993 RPM, and a battery reading of 10.90 V. The left wheel is the slower one ([Mower-Hardware](Mower-Hardware)).
+- **Command `restart` over the Wi-Fi:** the network of the mower was back after 8.0 s.
+- The GNSS module did not restart and the I2C bus did not fail in any driving test.
 | Restarts of the GNSS module, failures of the I2C bus | None in the stored log lines of 15 starts |
 
 The longest motor control cycle was 3.5 to 5.1 ms. It was 15 ms once after each loss of LTE of one minute, when the encrypted connections opened again. In the first 4.5 s of each start, it is 131 ms once, before anybody can drive.

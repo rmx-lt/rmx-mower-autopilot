@@ -31,6 +31,7 @@ flowchart TD
     n_server_link_task["server link task"]
     n_server_request["server request"]
     n_test_runner["test runner"]
+    n_update_task["update task"]
   end
   subgraph n_algorithms["algorithms"]
     n_axle_position["axle position"]
@@ -45,6 +46,8 @@ flowchart TD
     n_code_state["code state"]
     n_control_message["control message"]
     n_crash_message["crash message"]
+    n_firmware_file["firmware file"]
+    n_firmware_signature["firmware signature"]
     n_geometry_table["geometry table"]
     n_gnss_message["gnss message"]
     n_kept_text_ring["kept text ring"]
@@ -68,6 +71,7 @@ flowchart TD
     n_console_driver["console driver"]
     n_crash_store["crash store"]
     n_encoder_driver["encoder driver"]
+    n_firmware_place["firmware place"]
     n_flash_store["flash store"]
     n_gnss_uart_driver["gnss uart driver"]
     n_motor_bus["motor bus"]
@@ -115,6 +119,7 @@ flowchart TD
   n_control_task --- n_internet_task
   n_control_task --- n_network_time
   n_control_task --- n_bridge_channels
+  n_control_task --- n_update_task
   n_corrections_task --- n_caster_state
   n_corrections_task --- n_caster_message
   n_corrections_task --- n_caster_session
@@ -179,6 +184,7 @@ flowchart TD
   n_server_link_task --- n_internet_task
   n_server_link_task --- n_network_time
   n_server_link_task --- n_log_keeper
+  n_server_link_task --- n_update_task
   n_stream_table --- n_metric_table
   n_test_runner --- n_test_command
   n_test_runner --- n_test_sequence
@@ -196,12 +202,17 @@ flowchart TD
   n_test_runner --- n_console_driver
   n_test_runner --- n_button_driver
   n_test_runner --- n_flash_store
+  n_update_task --- n_firmware_file
+  n_update_task --- n_firmware_signature
+  n_update_task --- n_firmware_place
+  n_update_task --- n_flash_store
   n_access_point_driver --- n_wifi_sdio
   n_battery_sensor_driver --- n_battery_adc
   n_bridge_uart_driver --- n_bridge_uart
   n_button_driver --- n_board_gpio
   n_console_driver --- n_console_uart
   n_crash_store --- n_flash_spi
+  n_firmware_place --- n_flash_spi
   n_flash_store --- n_flash_spi
   n_gnss_uart_driver --- n_gnss_uart
   n_motor_bus --- n_motor_i2c
@@ -211,7 +222,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_control_task,n_motor_bus,n_enrollment_task large
+  class n_flash_store,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_update_task,n_control_task,n_motor_bus,n_enrollment_task large
 ```
 
 | Layer | Holds |

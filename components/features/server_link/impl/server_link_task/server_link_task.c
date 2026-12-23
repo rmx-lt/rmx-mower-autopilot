@@ -21,18 +21,24 @@
 #include "server_link.h"
 #include "server_link_start.h"
 #include "server_state.h"
+#include "update_link.h"
 
 #define TICK_MS 100
-#define WAITING_ANSWERS 16
+#define WAITING_MESSAGES 16
 #define LOG_WAIT_US 1000000  /* other lines often follow the first one */
 #define LOG_BYTE_US 4200     /* 14 KB per minute. The contract has 16 KB */
 #define WAITING_SAMPLES 16 /* messages. A stream sends 5 per second */
+
+typedef struct {
+    const char *end; /* of the topic */
+    char *text;      /* from malloc */
+} message_t;
 
 static const char *TAG = "server";
 static TaskHandle_t s_task;
 static unsigned s_mqtt_priority;
 static uint32_t s_mqtt_stack;
-static QueueHandle_t s_answers; /* texts from malloc. When one is lost, the server sends the command again */
+static QueueHandle_t s_messages; /* of message_t. When an answer is lost, the server sends the command again. A lost request is repeated */
 static QueueHandle_t s_samples; /* texts from malloc. When the line is slow, the new ones are lost */
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next five */
 static server_state_t s_state;
@@ -49,7 +55,7 @@ static server_state_t read_state(void)
     return state;
 }
 
-/* The next three come from other tasks, and they return at once. */
+/* The next five come from other tasks, and they return at once. */
 
 static void take_note(broker_session_event_t event)
 {
@@ -57,6 +63,7 @@ static void take_note(broker_session_event_t event)
     portENTER_CRITICAL(&s_lock);
     switch (event) {
     case BROKER_SESSION_CONNECTED: server_state_connect(&s_state, now); break;
+    case BROKER_SESSION_SUBSCRIBED: server_state_subscribe(&s_state); break;
     case BROKER_SESSION_SERVER_ONLINE: server_state_hear(&s_state, true, now); break;
     case BROKER_SESSION_SERVER_OFFLINE: server_state_hear(&s_state, false, now); break;
     case BROKER_SESSION_REFUSED: server_state_end(&s_state, true, now); break;
@@ -67,11 +74,22 @@ static void take_note(broker_session_event_t event)
     if (event == BROKER_SESSION_REFUSED) enrollment_login_refused();
 }
 
+/* Only this task writes to the connection, because it also closes it. */
+static bool pass_on(const char *end, const char *json)
+{
+    const message_t message = {end, strdup(json)};
+    if (message.text && xQueueSend(s_messages, &message, 0) == pdTRUE) return true;
+    free(message.text);
+    return false;
+}
+
 static void take_text(QueueHandle_t queue, const char *json)
 {
     char *text = strdup(json);
     if (text && xQueueSend(queue, &text, 0) != pdTRUE) free(text);
 }
+
+static bool take_request(const char *json) { return pass_on("fw/req", json); }
 
 static void take_newest(char **place, const char *json, bool *missed)
 {
@@ -86,7 +104,7 @@ static void take_newest(char **place, const char *json, bool *missed)
 
 static void take_message(const char *type, const char *json)
 {
-    if (strcmp(type, "cmd/ack") == 0) take_text(s_answers, json);
+    if (strcmp(type, "cmd/ack") == 0) pass_on("cmd/ack", json);
     if (strcmp(type, "monitor") == 0) take_text(s_samples, json);
     if (strcmp(type, "state") == 0) take_newest(&s_report, json, &s_report_missed);
     if (strcmp(type, "telemetry") == 0) take_newest(&s_telemetry, json, NULL);
@@ -102,12 +120,17 @@ static char *take_out(char **place)
 }
 
 /* A stop does not wait for this task, which can hang on a dead line. */
-static void take_command(const char *type, const char *data, size_t size)
+static void take_data(const char *type, const char *data, size_t size)
 {
+    if (strcmp(type, "fw/chunk") == 0) {
+        update_link_receive_chunk(data, size);
+        return;
+    }
     char *text = calloc(1, size + 1);
     if (!text) return;
     memcpy(text, data, size);
     if (strncmp(type, "crash/", 6) == 0) crash_sender_take(type, text);
+    else if (strcmp(type, "fw/res") == 0) update_link_receive_error(text);
     else control_receive_message(CONTROL_SERVER, type, text);
     free(text);
 }
@@ -127,7 +150,7 @@ static const char *find_missing(void)
 static const char *open_session(certificate_login_t *login)
 {
     if (!certificate_login_read(login)) return "the login certificate is not readable";
-    if (broker_session_open(login->name, login->certificate, login->key, s_mqtt_priority, s_mqtt_stack, take_note, take_command)) return NULL;
+    if (broker_session_open(login->name, login->certificate, login->key, s_mqtt_priority, s_mqtt_stack, take_note, take_data)) return NULL;
     certificate_login_free(login);
     return "not enough memory";
 }
@@ -165,6 +188,16 @@ static void keep_session(void)
     portENTER_CRITICAL(&s_lock);
     s_missing = missing ? missing : trouble;
     portEXIT_CRITICAL(&s_lock);
+}
+
+/* A new firmware stays after its first open link, so the link must be able to bring the next one. */
+static void join_update(bool ready)
+{
+    static bool joined;
+    if (ready == joined) return;
+    joined = ready;
+    if (ready) update_link_open(take_request);
+    else update_link_close();
 }
 
 /* One part at a time, so that the parts do not fill the memory and an answer waits for one part at most. */
@@ -257,13 +290,14 @@ static void follow_link(void)
         open = false;
         control_close(CONTROL_SERVER);
     }
+    join_update(server_state_is_ready(&state));
     const bool up = server_state_is_up(&state);
     if (!up) send_samples(false);
     if (!up) return;
-    char *answer;
-    while (xQueueReceive(s_answers, &answer, 0) == pdTRUE) {
-        broker_session_publish("cmd/ack", answer, false);
-        free(answer);
+    message_t message;
+    while (xQueueReceive(s_messages, &message, 0) == pdTRUE) {
+        broker_session_publish(message.end, message.text, false);
+        free(message.text);
     }
     char *report = take_out(&s_report);
     if (report && !broker_session_publish("state", report, true)) {
@@ -312,10 +346,11 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
     if (err == ESP_OK) err = crash_sender_init(send_crash);
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
+    if (err == ESP_OK) err = update_link_init();
     if (err != ESP_OK) return err;
-    if (!s_answers) s_answers = xQueueCreate(WAITING_ANSWERS, sizeof(char *));
+    if (!s_messages) s_messages = xQueueCreate(WAITING_MESSAGES, sizeof(message_t));
     if (!s_samples) s_samples = xQueueCreate(WAITING_SAMPLES, sizeof(char *));
-    if (!s_answers || !s_samples) return ESP_ERR_NO_MEM;
+    if (!s_messages || !s_samples) return ESP_ERR_NO_MEM;
     control_connection_watch(CONTROL_SERVER, tell_condition);
     s_mqtt_priority = mqtt_priority;
     s_mqtt_stack = mqtt_stack_size;

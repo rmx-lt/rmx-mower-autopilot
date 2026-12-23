@@ -29,7 +29,8 @@ typedef enum {
     CONTROL_MESSAGE_NTRIP_CLEAR,
     CONTROL_MESSAGE_MONITOR_START,
     CONTROL_MESSAGE_MONITOR_STOP,
-    CONTROL_MESSAGE_LOG_LEVEL
+    CONTROL_MESSAGE_LOG_LEVEL,
+    CONTROL_MESSAGE_OTA
 } control_message_kind_t;
 
 enum { CONTROL_MESSAGE_IN_IDLE = 1, CONTROL_MESSAGE_IN_MANUAL = 2, CONTROL_MESSAGE_IN_FAULT = 4 };
@@ -59,6 +60,8 @@ typedef struct {
     enum { CONTROL_MESSAGE_KEEP, CONTROL_MESSAGE_SET, CONTROL_MESSAGE_DEFAULT } change[CONTROL_MESSAGE_LIMITS];
     float limit[CONTROL_MESSAGE_LIMITS];
     int part, parts;
+    char version[32], file[129]; /* of ota */
+    uint32_t size;               /* 0: not told */
     /* The next two can hold a secret: never print them. control_message_free_command wipes them */
     char *data;                       /* of cert, or the list of metrics of monitor_start, or NULL */
     control_message_caster_t *caster; /* of ntrip_set, or NULL */
@@ -69,12 +72,16 @@ typedef struct {
     float hold;
 } control_message_command_t;
 
-/* limits, or a key with its number, or JSON, or nothing */
+typedef struct { const char *version, *previous, *partition; } control_message_update_t;
+
+/* limits, or a key with its number, or JSON, or an update, or nothing */
 typedef struct {
     const float *limits;
     const char *key;
     uint32_t number;
     char *json; /* the condition of the mower, from one of the functions below. The caller frees it */
+    const control_message_update_t *update;
+    bool accepted; /* the final ack comes later */
 } control_message_result_t;
 
 /* A field that is NULL is not in the message. */
@@ -133,6 +140,7 @@ typedef struct {
 typedef struct {
     uint32_t boot;
     const char *firmware;
+    const char *previous; /* NULL: none */
     const char *partition;
     const char *mode;
     const char *control; /* NULL: nobody */

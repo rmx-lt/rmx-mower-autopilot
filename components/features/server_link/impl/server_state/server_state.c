@@ -9,6 +9,8 @@
 
 bool server_state_is_up(const server_state_t *s) { return s->connected && s->server; }
 
+bool server_state_is_ready(const server_state_t *s) { return server_state_is_up(s) && s->subscribed; }
+
 bool server_state_is_lost(const server_state_t *s, int64_t now_us) { return !server_state_is_up(s) && now_us - s->changed_us >= LOST_S * SECOND; }
 
 bool server_state_is_due(const server_state_t *s, int64_t now_us) { return now_us >= s->next_us; }
@@ -24,6 +26,8 @@ void server_state_connect(server_state_t *s, int64_t now_us)
     s->refused = false;
     s->connected_us = now_us;
 }
+
+void server_state_subscribe(server_state_t *s) { s->subscribed = s->connected; }
 
 void server_state_hear(server_state_t *s, bool online, int64_t now_us)
 {
@@ -42,7 +46,7 @@ void server_state_end(server_state_t *s, bool refused, int64_t now_us)
     if (s->wait_s > max) s->wait_s = max;
     s->next_us = now_us + s->wait_s * SECOND;
     s->wait_s = s->wait_s * 2 < max ? s->wait_s * 2 : max;
-    s->open = s->connected = s->server = false;
+    s->open = s->connected = s->subscribed = s->server = false;
     s->tried = true;
     s->refused = refused;
 }

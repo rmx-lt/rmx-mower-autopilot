@@ -17,11 +17,13 @@
 #include "storage_password.h"
 #include "storage_password_edit.h"
 #include "storage_settings.h"
+#include "storage_update.h"
 
 #define SECTOR 4096
 #define PASSWORD_KEY "wifi_password"
 #define PASSWORD_MIN 12
 #define BOOT_KEY "boot"
+#define UPDATE_KEY "update"
 #define CASTER_KEY "caster"
 #define OLD_CERTIFICATE_KEY "certificate" /* of the link, from firmware without the partition of the identity */
 #define IDENTITY "identity"
@@ -255,6 +257,20 @@ esp_err_t storage_identity_set(const char *login, const char *link)
     free(both);
     if (err == ESP_OK && nvs_erase_key(s_nvs, OLD_CERTIFICATE_KEY) == ESP_OK) nvs_commit(s_nvs);
     return err;
+}
+
+esp_err_t storage_update_init(void) { return storage_settings_init(); }
+
+void storage_update_get(storage_update_t *out)
+{
+    size_t size = sizeof *out;
+    if (nvs_get_blob(s_nvs, UPDATE_KEY, out, &size) != ESP_OK || size != sizeof *out) memset(out, 0, sizeof *out);
+}
+
+esp_err_t storage_update_set(const storage_update_t *update)
+{
+    const esp_err_t err = nvs_set_blob(s_nvs, UPDATE_KEY, update, sizeof *update);
+    return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
 
 esp_err_t storage_boot_init(void) { return storage_settings_init(); }

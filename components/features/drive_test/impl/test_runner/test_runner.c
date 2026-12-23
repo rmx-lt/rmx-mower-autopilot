@@ -187,7 +187,7 @@ static bool begin(const test_sequence_t *sequence)
 static bool take(void)
 {
     const bool taken = control_borrow_take();
-    if (!taken) printf("busy. The mower is driven over the link. Type stop first\n");
+    if (!taken) printf("busy. The mower is driven over the link, or an update runs. Type stop first\n");
     return taken;
 }
 

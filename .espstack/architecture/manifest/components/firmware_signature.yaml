@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: firmware_signature
+subsystem: firmware
+feature: update
+layer: algorithms
+description: "Checks the signature of a firmware against the fingerprint of our key. Format: Secure Boot V2 with RSA-3072, without the hardware Secure Boot."
+idf_requires: [mbedtls]
+interfaces: [{header: firmware_signature.h}]

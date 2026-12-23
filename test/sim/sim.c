@@ -1,6 +1,7 @@
 #include "sim.h"
 #include "sim_gnss.h"
 #include "sim_gateway.h"
+#include "sim_firmware.h"
 #include "../check.h"
 #include <math.h>
 #include <pthread.h>
@@ -449,9 +450,9 @@ esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv) { *mv =
 static struct { char key[16]; uint32_t value; char text[64]; } s_nvs[40];
 static uint8_t s_log[1 << 20];
 uint8_t sim_report[1 << 18];
-static const esp_partition_t s_partition = {sizeof s_log, "test_log"}, s_report = {sizeof sim_report, "coredump"}, s_running = {0x3F0000, "ota_0"};
+static const esp_partition_t s_partition = {sizeof s_log, "test_log"}, s_report = {sizeof sim_report, "coredump"};
 
-static void saving(void)
+void sim_saving(void)
 {
     for (int i = 0; i < 3; i++) if (sim_power(i) != 0) sim_saves_while_moving++;
 }
@@ -465,7 +466,7 @@ esp_err_t nvs_open_from_partition(const char *partition, const char *space, int 
     *out = strcmp(partition, "identity") == 0 ? NVS_IDENTITY : NVS;
     return ESP_OK;
 }
-esp_err_t nvs_commit(nvs_handle_t nvs) { saving(); return ESP_OK; }
+esp_err_t nvs_commit(nvs_handle_t nvs) { sim_saving(); return ESP_OK; }
 esp_err_t nvs_get_stats(const char *partition, nvs_stats_t *out)
 {
     *out = strcmp(partition, "identity") == 0 ? (nvs_stats_t){360, 2016} : (nvs_stats_t){150, 756};
@@ -508,13 +509,6 @@ esp_err_t nvs_set_str(nvs_handle_t nvs, const char *key, const char *value)
     return ESP_OK;
 }
 bool sim_flash_full;
-void (*sim_restart)(void);
-void esp_restart(void)
-{
-    CHECK(sim_restart && sim_power(0) == 0 && sim_power(1) == 0 && sim_power(2) == 0);
-    sim_restart();
-    abort();
-}
 void (*sim_crash)(const char *details);
 void esp_system_abort(const char *details)
 {
@@ -524,10 +518,10 @@ void esp_system_abort(const char *details)
 }
 int GPIO;
 void __real_esp_panic_handler(void *info) {}
-static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[6];
+static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[8];
 static int find_blob(nvs_handle_t nvs, const char *key)
 {
-    for (int i = 0; i < 6; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
+    for (int i = 0; i < 8; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
     return -1;
 }
 esp_err_t nvs_get_blob(nvs_handle_t nvs, const char *key, void *out, size_t *size)
@@ -557,6 +551,8 @@ esp_err_t nvs_set_blob(nvs_handle_t nvs, const char *key, const void *value, siz
     s_blob[i].size = size;
     return ESP_OK;
 }
+void sim_nvs_write(FILE *to) { fwrite(s_nvs, sizeof s_nvs, 1, to); fwrite(s_blob, sizeof s_blob, 1, to); }
+bool sim_nvs_read(FILE *from) { return fread(s_nvs, sizeof s_nvs, 1, from) && fread(s_blob, sizeof s_blob, 1, from); }
 void sim_store_old_certificate(const char *text) { nvs_set_blob(NVS, "certificate", text, strlen(text)); }
 bool sim_has_old_certificate(void) { return find_blob(NVS, "certificate") >= 0; }
 void sim_flash_file(const char *path, bool save)
@@ -586,11 +582,10 @@ void sim_memory_file(const char *path, bool save)
     fclose(file);
 }
 const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return subtype == ESP_PARTITION_SUBTYPE_DATA_COREDUMP ? &s_report : &s_partition; }
-const esp_partition_t *esp_ota_get_running_partition(void) { return &s_running; }
 esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t offset, size_t size)
 {
     if (offset % 4096 || size % 4096 || offset + size > p->size) return ESP_ERR_INVALID_ARG;
-    saving();
+    sim_saving();
     memset(s_log + offset, 0xFF, size);
     return ESP_OK;
 }
@@ -640,7 +635,7 @@ esp_err_t esp_core_dump_image_check(void)
 }
 esp_err_t esp_core_dump_image_erase(void)
 {
-    saving();
+    sim_saving();
     memset(sim_report, 0xFF, sizeof sim_report);
     return ESP_OK;
 }

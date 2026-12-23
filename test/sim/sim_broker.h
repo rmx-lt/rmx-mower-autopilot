@@ -1,6 +1,7 @@
 #pragma once
 /* The MQTT broker and the server behind it: wiki Mower-Protocol, Topics and Server link. It stops the test after something that the contract forbids. */
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 extern bool sim_broker_answers;
@@ -44,3 +45,10 @@ void sim_broker_send(const char *json, bool kept);
 void sim_broker_drive(const char *json); /* a setpoint */
 const char *sim_broker_answers_text(void); /* since the last clear */
 void sim_broker_clear(void);
+
+/* The transfer of a firmware: wiki Mower-Protocol, Chunk transfer */
+extern bool sim_broker_refuses_files; /* the subscription to fw/chunk */
+extern bool sim_broker_refuses_crash; /* the subscription to crash/req */
+extern const uint8_t *sim_broker_file; /* what fw/req gets. NULL: an error on fw/res */
+extern size_t sim_broker_file_size;
+extern int sim_broker_requests, sim_broker_last_part; /* how many, and the last part */

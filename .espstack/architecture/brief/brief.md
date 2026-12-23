@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. It gets its certificates from the server after a person approved a one-time code. It logs in to the server and reports its state there. Later epics add commands and measurements over the server.
+The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. It gets its certificates from the server after a person approved a one-time code. It logs in to the server, reports its state there and takes commands from it. It replaces its own firmware with a version from the server. Later epics add driving and measurements over the server.
 
 ## Scenarios
 
@@ -290,10 +290,27 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 1. The module forgets what to send. It says that it started, and the mower tells it again at once. When this message is lost, the mower does it after 3 s without a message.
 2. The commands go between two corrections, never inside one.
 
+### SC-60 A new firmware version
+
+1. A person starts the update in the app. The mower stops the motors and the blade, and waits until they stand.
+2. The mower downloads the new version from the server in parts, checks it, and restarts into it.
+3. The new version reaches the server and confirms itself. The app shows the new version and the one before.
+
+### SC-61 The new version does not work
+
+1. The new version crashes, or it does not reach the server within 5 minutes.
+2. The old version starts again and tells the server that the update failed.
+
+### SC-62 The update does not come to its end
+
+1. The connection is lost for a short time. The download waits and goes on where it was.
+2. The person sends `stop`, the connection stays away, or the file is damaged, signed with another key or not the wanted version.
+3. The old version keeps running, and the server gets the reason. The mower can drive again.
+
 ## Out of scope
 
 - The rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
+- Paths: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.
 

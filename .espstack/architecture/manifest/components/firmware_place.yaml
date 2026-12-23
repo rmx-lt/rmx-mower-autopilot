@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: firmware_place
+subsystem: flash_storage
+feature: storage
+layer: drivers
+description: "Writes a new firmware into the free one of the two places, checks that the image is whole, and chooses the place that starts."
+lines: [free firmware place, image check, place that starts]
+hardware: [flash_spi]
+idf_requires: [app_update, esp_partition]

@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, geometry_table, metric_table, motion_control, battery_monitor, kept_text_ring, log_keeper, crash_store, gnss_receiver, certificate_keeper, corrections_task, internet_task, network_time, bridge_channels, control_task, motor_bus, enrollment_task, server_link_task, flash_spi.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, geometry_table, metric_table, motion_control, battery_monitor, kept_text_ring, log_keeper, crash_store, gnss_receiver, certificate_keeper, corrections_task, internet_task, network_time, bridge_channels, update_task, control_task, motor_bus, enrollment_task, server_link_task, flash_spi.
 
 ```mermaid
 flowchart TD
@@ -42,7 +42,13 @@ flowchart TD
   n_motor_bus["motor bus"]
   subgraph n_flash_storage["flash storage"]
     n_crash_store["crash store"]
+    n_firmware_place["firmware place"]
     n_flash_store["flash store"]
+  end
+  subgraph n_firmware["firmware"]
+    n_firmware_file["firmware file"]
+    n_firmware_signature["firmware signature"]
+    n_update_task["update task"]
   end
   subgraph n_control["control"]
     n_axle_position["axle position"]
@@ -131,6 +137,7 @@ flowchart TD
   n_control_task --> n_internet_task
   n_control_task --> n_network_time
   n_control_task --> n_bridge_channels
+  n_control_task --> n_update_task
   n_corrections_task --> n_caster_state
   n_corrections_task --> n_caster_message
   n_corrections_task --> n_caster_session
@@ -176,6 +183,7 @@ flowchart TD
   n_main --> n_bridge_channels
   n_main --> n_internet_task
   n_main --> n_corrections_task
+  n_main --> n_update_task
   n_main --> n_enrollment_task
   n_main --> n_server_link_task
   n_main --> n_test_runner
@@ -207,6 +215,7 @@ flowchart TD
   n_server_link_task --> n_internet_task
   n_server_link_task --> n_network_time
   n_server_link_task --> n_log_keeper
+  n_server_link_task --> n_update_task
   n_stream_table --> n_metric_table
   n_test_runner --> n_test_command
   n_test_runner --> n_test_sequence
@@ -224,12 +233,17 @@ flowchart TD
   n_test_runner --> n_console_driver
   n_test_runner --> n_button_driver
   n_test_runner --> n_flash_store
+  n_update_task --> n_firmware_file
+  n_update_task --> n_firmware_signature
+  n_update_task --> n_firmware_place
+  n_update_task --> n_flash_store
   n_access_point_driver --> n_wifi_sdio
   n_battery_sensor_driver --> n_battery_adc
   n_bridge_uart_driver --> n_bridge_uart
   n_button_driver --> n_board_gpio
   n_console_driver --> n_console_uart
   n_crash_store --> n_flash_spi
+  n_firmware_place --> n_flash_spi
   n_flash_store --> n_flash_spi
   n_gnss_uart_driver --> n_gnss_uart
   n_motor_bus --> n_motor_i2c
@@ -241,9 +255,9 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_control_task,n_motor_bus,n_enrollment_task,n_server_link_task,n_flash_spi shared
+  class n_flash_store,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_update_task,n_control_task,n_motor_bus,n_enrollment_task,n_server_link_task,n_flash_spi shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_rtk,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_rtk,n_firmware,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
   classDef owner_driver fill:#8884,stroke:#3fb950,stroke-width:2px
   class n_flash_storage owner_driver
 ```
@@ -258,6 +272,7 @@ flowchart TD
 | `link` | link_server | The web server of ESP-IDF. It receives and sends the messages of the direct link. |
 | `gateway` | bridge_channels | Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version. |
 | `internet` | internet_task | Restarts the modem, opens the internet connection, checks it, and repairs it. |
+| `update` | update_task | Downloads and checks a new version, restarts into it, and starts the old one again if the new one does not reach the server. |
 | `code` | enrollment_task | Asks the server for a code and for the certificates, and stores them. |
 | `login` | server_link_task | Opens the connection to the server, sends the status, the state and the answers, and opens it again. |
 | `mqtt` | broker_session | The task of esp-mqtt, while a connection is open. It reads and writes the MQTT messages, and gives each command to control at once. |

@@ -35,3 +35,4 @@ uses:
   - internet_motors.h
   - gateway_link_version.h
   - gateway_link_power.h
+  - update.h

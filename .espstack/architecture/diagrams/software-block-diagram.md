@@ -32,7 +32,7 @@ flowchart TD
     a_gnss_module_gnss_uart["position data<hr/>position messages<br/>corrections"]
   end
   subgraph n_flash_memory["flash"]
-    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>test record<br/>crash report"]
+    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>test record<br/>crash report<br/>firmware<br/>open update"]
   end
   subgraph n_gateway_board["gateway board"]
     a_gateway_board_bridge_uart["bridge frames"]
@@ -89,8 +89,19 @@ flowchart TD
     n_motor_link["motor link"]
     subgraph n_flash_storage["flash storage"]
       n_crash_store["crash store<hr/>crash report"]
-      n_flash_store["flash store<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>test record"]
+      n_firmware_place["firmware place<hr/>free firmware place<br/>image check<br/>place that starts"]
+      n_flash_store["flash store<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>open update<br/>test record"]
+      p_n_crash_store[" "]
       n_crash_store ~~~ n_flash_store
+      n_firmware_place ~~~ p_n_crash_store
+    end
+    subgraph n_firmware["firmware"]
+      n_firmware_file["firmware file"]
+      n_firmware_signature["firmware signature"]
+      n_update_task["update task"]
+      p_n_firmware_file[" "]
+      n_firmware_file ~~~ n_update_task
+      n_firmware_signature ~~~ p_n_firmware_file
     end
     subgraph n_control["control"]
       n_axle_position["axle position"]
@@ -201,6 +212,7 @@ flowchart TD
   n_control --- n_rtk
   n_control --- n_online
   n_control --- n_modem_link
+  n_control --- n_firmware
   n_positioning --- n_rtk
   n_online --- n_rtk
   n_flash_storage --- n_rtk
@@ -229,6 +241,7 @@ flowchart TD
   n_enrollment --- n_link
   n_certificates --- n_reporting
   n_enrollment --- n_reporting
+  n_firmware --- n_reporting
   n_rtk --- n_tests
   n_reporting --- n_tests
   n_drive --- n_tests
@@ -238,14 +251,15 @@ flowchart TD
   n_console --- n_tests
   n_button --- n_tests
   n_flash_storage --- n_tests
+  n_firmware --- n_flash_storage
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_gnss_uart,n_bridge_uart,n_flash_spi bus
   classDef driver stroke:#3fb950,stroke-width:2px
   class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_processor,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_rtk,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_rtk,n_firmware,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_internet_task pad
+  class p_n_crash_store,p_n_firmware_file,p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_internet_task pad
 ```

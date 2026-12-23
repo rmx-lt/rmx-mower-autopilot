@@ -10,6 +10,7 @@ extern "C" {
 
 typedef enum {
     BROKER_SESSION_CONNECTED,
+    BROKER_SESSION_SUBSCRIBED, /* the broker gives every message for the mower */
     BROKER_SESSION_SERVER_ONLINE,
     BROKER_SESSION_SERVER_OFFLINE,
     BROKER_SESSION_REFUSED, /* the broker ended the login after the mower accepted the certificate of the broker */

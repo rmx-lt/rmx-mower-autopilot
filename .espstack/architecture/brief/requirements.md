@@ -181,6 +181,20 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-137 | Nothing waits for the corrections | Driving, the stop, the link and the server never wait for the caster or for the bytes to the module. |
 | F-REQ-138 | Report of the corrections | USB and the answer to `network` show if corrections arrive, since when, and why not. The server gets the bytes that this connection used. No log holds the place of the mower, and no text holds the address or the login of the caster. |
 
+## Firmware update
+
+The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/rmx-mower-autopilot/issues/98 and wiki Mower-Protocol §6 and §12, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-140 | Update through the server | The command `ota` from the server replaces the firmware by the wanted version. Only the server can send it, and only in the mode `idle`. The app sees the reason when the mower refuses it. |
+| F-REQ-141 | Only our firmware | The mower starts a new version only if the whole file came without a change, it has the wanted version and size, and it is signed with the key whose fingerprint the running version holds. Without a fingerprint, the mower refuses every update. No eFuse is burned for this. |
+| F-REQ-142 | A failed update changes nothing | After a cancel, a lost connection, a loss of power or a wrong file, the mower runs the same version as before. |
+| F-REQ-143 | Way back | A new version stays only if it reaches the server within 5 minutes after its first start and does not restart before that. If not, the version before starts again without help. |
+| F-REQ-144 | Final answer | The server gets one final answer with the id of the command, also when the mower restarted in between: the new version and the one before, or the reason of the failure. |
+| F-REQ-145 | Motors during an update | The update stops the wheels and the blade, and starts only when they stand. Until its end, no side can start them, and `stop` cancels it before the restart. The battery is never a reason to refuse it. |
+| F-REQ-146 | Short loss | The download goes on at the same part after a loss of the connection of up to 5 minutes. |
+
 ## Quality
 
 | ID | Title | Requirement |

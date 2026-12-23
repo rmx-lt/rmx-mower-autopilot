@@ -400,10 +400,10 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - After a failed or lost login, it waits 2 s, 4 s, 8 s and so on, up to 60 s, and up to 5 minutes after a refused login. The waiting time starts again from 2 s only after a connection of 2 minutes. So two mowers with the same name do not push each other out without a pause. When the internet comes back, or a new certificate is stored, the next login comes at once.
 - While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
-- The mower reports protocol version 0.7. The server sends commands to each version from 0.5 on. A command that this firmware does not have yet gets `unknown_cmd`, for example `ota`.
+- The mower reports protocol version 0.7. The server sends commands to each version from 0.5 on. A command that this firmware does not have yet gets `unknown_cmd`.
 - The server asks once for the sizes of the mower with `geometry`, and again after a new firmware. The sizes are constants in `geometry_table.c`, and the mower drives with the same values.
-- The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)) and the [events](#events).
-- The server sends the address and the login of the NTRIP server with `ntrip_set`, once for each mower and again after a change ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)). The mower answers `done` only after they are in flash. While a motor runs, it answers `failed`. [Mower-Protocol §8](Mower-Protocol#8-autopilot-commands) describes when the server sends them again. The phone cannot set them. What the mower does with them is in [Corrections](#corrections).
+- The mower reads `cmd`, `drive`, `fw/chunk`, `fw/res`, `crash/req` and `crash/done`. It answers commands on `cmd/ack` and asks for the parts of a firmware on `fw/req`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)) and the [events](#events).
+- The server sends the address and the login of the NTRIP server with `ntrip_set`, once for each mower and again after a change ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)). The mower answers `done` only after they are in flash. While a motor runs, it answers `failed`. While an update runs, it answers `busy`. [Mower-Protocol §8](Mower-Protocol#8-autopilot-commands) describes when the server sends them again. The phone cannot set them. What the mower does with them is in [Corrections](#corrections).
 - The password of the NTRIP server is in no log, answer or state. It is in the flash without encryption, as the Wi-Fi password is. So a saved copy of the flash holds it.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
@@ -554,6 +554,35 @@ The firmware grew from 1,331,920 to 1,344,704 bytes, and the static internal mem
 ### How a command is handled
 
 Every connection gives its commands to `control`, and only carries the messages. The table in `control_message` says for each command who can send it, in which modes, and if the sender must be in control. To add a command, add a line to that table and its work in `control_task`. To add a connection, add its name to `control_side_t` and to the texts of the state. No command changes. A host test sends the same list of commands over Wi-Fi and through the server, and compares each answer and each mode. The order of the errors is the one of [Mower-Protocol §5.1](Mower-Protocol#51-the-same-commands-on-every-connection).
+
+## Update through the server
+
+The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB. The firmware has no key yet, so it refuses every update. Only the simulated mower ran it, not the real board.
+
+1. The mower stops the motors and waits until the three shafts stand. From now until the end of the update, no motor can start: all commands except `stop` and `network` get `busy`, also from the phone and over USB.
+2. It downloads the file in parts of 4096 bytes into the firmware place that does not run. After a loss of the connection, it goes on at the same part. After 5 minutes without a connection, the update ends. After the error `internal` of the server, it asks for the part again, because a server that shuts down sends this error.
+3. It checks the project, the version, the size, the SHA-256 of the file and the signature.
+4. It restarts into the new version. The new version is on trial until it is logged in, the server is online, and the broker accepted all its topics.
+5. If the new version does not reach the server within 5 minutes, or restarts before that, the old version starts again. It then sends `rolled_back`.
+
+`stop` cancels the update before the restart. Below -105 dBm, the mower refuses it with `low_signal`. The battery is never a reason to refuse it. After a cancel, a failure or a loss of power, the old version runs, because the other place gets selected only after all checks.
+
+The way back is a function of the bootloader (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), and an update does not replace the bootloader. So each board needs one flash over USB with this firmware or a later one before its first update.
+
+### Signature
+
+A new version must be signed in the format Secure Boot V2 with RSA-3072. The mower checks the signature itself against the fingerprint of the public key in [`main/firmware_key.h`](https://github.com/rmx-lt/rmx-mower-autopilot/blob/development/main/firmware_key.h). The server has the same value as `FIRMWARE_KEY_SHA256` ([Server-App](Server-App)). A firmware from USB does not need a signature.
+
+```
+espsecure sign-data --version 2 --keyfile <key>.pem --output <version>.bin build/rmx_mower_autopilot.bin
+espsecure digest-sbv2-public-key --keyfile <key>.pem --output digest.bin
+```
+
+- Never switch on the hardware Secure Boot (`CONFIG_SECURE_BOOT`). It burns eFuses, and nobody can undo that.
+- Do not use `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`. With it, each firmware without a signature aborts at its start, so a normal build over USB restarts without end.
+- To change the key, make a version with the new fingerprint and sign it with the old key. The versions after it need the new key.
+
+`test_update` runs the update on the simulated mower against a server that the test plays, with throwaway keys. A file that `espsecure` signed passed the check of the mower and the one of the server on 2026-12-23. On the same day, the update code ran as a Linux program with the real esp-mqtt, a real Mosquitto and the real server code: a good update of 1.3 MB, a restart of the server and 45 s without a line in the middle, a wrong key, and a version that cannot connect and goes back after 5 minutes.
 
 ## Check the GNSS module
 

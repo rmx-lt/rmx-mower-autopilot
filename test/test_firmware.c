@@ -57,6 +57,7 @@
 #include "sim_broker.h"
 #include "sim_caster.h"
 #include "sim_gnss.h"
+#include "sim_firmware.h"
 #include "sim_gateway.h"
 #include "sim_server.h"
 #include "storage_boot.h"
@@ -468,9 +469,9 @@ static void link_tests(void)
 
     /* USB cannot start a test or write the flash now, but it can stop. */
     type("run long", 0.1);
-    SAID("driven over the link");
+    SAID("driven over the link, or an update runs");
     type("set kp 1", 0.1);
-    SAID("driven over the link");
+    SAID("driven over the link, or an update runs");
     steer(0.2, 0, 0.5);
     type("stop", 0.05);
     CHECK(all_off());
@@ -584,7 +585,7 @@ static void link_tests(void)
     /* The log keeps the test task busy, so nobody drives meanwhile. */
     command("manual_start\"");
     type("log", 0.1);
-    SAID("driven over the link");
+    SAID("driven over the link, or an update runs");
 
     /* The button stops the mower while the link drives. */
     steer(0.2, 0, 1);
@@ -1543,7 +1544,7 @@ static void server_command_tests(void)
     ANSWERED("\"cmd\":\"stop\",\"ok\":true,\"state\":\"done\",\"time\":1");
     order("dance\"");
     ANSWERED("\"error\":\"unknown_cmd\"");
-    order("ota\",\"version\":\"1.2.3\"");
+    order("job_start\",\"version\":\"1.2.3\"");
     ANSWERED("\"error\":\"unknown_cmd\"");
     order("network\"");
     ANSWERED("\"lte\":{\"up\":true");
@@ -1857,7 +1858,7 @@ static void same_command_tests(void)
         {"tasks\"", "\"count\":40"},
         {"geometry\"", "\"track_width\":0.375"},
         {"dance\"", "unknown_cmd"},
-        {"ota\",\"version\":\"1.2.3\"", "unknown_cmd"},
+        {"job_start\"", "unknown_cmd"},
         {"path_start\"", "unknown_cmd"},
         {"speed_limit\"", "bad_request"},
         {"speed_limit\",\"limits\":{\"manual\":-1}", "bad_request"},
@@ -1927,6 +1928,140 @@ static void same_command_tests(void)
     ANSWERED("not_in_control");
     command("stop\"");
     CHECK(sim_mutex_errors == 0);
+}
+
+static void wait_requests(int count, double seconds)
+{
+    for (int i = 0; i < seconds * 20 && sim_broker_requests < count; i++) sim_run(0.05);
+    CHECK(sim_broker_requests >= count);
+}
+
+/* The way of a new firmware over the connection to the server. test_update has the rest. */
+static void server_update_tests(void)
+{
+    static uint8_t image[0x20000];
+    sim_broker_refuses_files = true;
+    sim_broker_refuses_crash = true; /* an update does not need it */
+    wait_online(30);
+    log_in();
+    SAID("the broker refuses the topic fw/chunk");
+    order("ota\",\"version\":\"1.1.0\"");
+    ANSWERED("accepted");
+    sim_run(20);
+    CHECK(sim_broker_requests == 0); /* no answer can come */
+    sim_broker_refuses_files = false;
+    sim_broker_kick = true;
+    wait_requests(1, 40);
+    sim_run(1);
+    ANSWERED("download_failed");
+    CHECK(sim_broker_last_part == 0);
+
+    /* The server goes away in the middle, and then the line. The mower does not start again from the first part. */
+    sim_broker_file_size = read_firmware("1.1.0", image, sizeof image);
+    sim_broker_file = image;
+    order("ota\",\"version\":\"1.1.0\"");
+    while (sim_broker_last_part < 2) sim_run(0.02);
+    sim_broker_server = false;
+    sim_run(30);
+    CHECK(!answered("failed"));
+    sim_broker_server = true;
+    const int before = sim_broker_requests;
+    while (sim_broker_last_part < 5) sim_run(0.02);
+    CHECK(sim_broker_requests < before + 6);
+    sim_internet_dead = true;
+    sim_run(30);
+    order("stop\"");
+    sim_internet_dead = false;
+    sim_run(60);
+    ANSWERED("\"cancelled\"");
+    ANSWERED("\"cmd\":\"stop\",\"ok\":true");
+
+    /* All parts come. The sim has no file for a restart, so the test ends there. */
+    const int logins = sim_broker_logins;
+    order("restart\"");
+    ANSWERED("\"done\"");
+    order("ota\",\"version\":\"1.1.0\"");
+    ANSWERED("\"busy\"");
+    CHECK(logins == sim_broker_logins && sim_mutex_errors == 0 && sim_saves_while_moving == 0);
+}
+
+static void (*s_meanwhile)(void);
+
+/* Starts an update again and again, and stops each one near its end. Returns the seconds of the parts. */
+static double load_parts(int rounds)
+{
+    double seconds = 0;
+    for (int i = 0; i < rounds; i++) {
+        const int before = sim_broker_requests;
+        sim_broker_last_part = 0;
+        order("ota\",\"version\":\"1.1.0\"");
+        ANSWERED("accepted");
+        const int64_t start = esp_timer_get_time();
+        order(i % 2 ? "status\"" : "geometry\"");
+        ANSWERED(i % 2 ? "\"uptime\"" : "\"busy\"");
+        while (sim_broker_last_part < 6) {
+            if (s_meanwhile) s_meanwhile();
+            sim_run(0.02);
+            CHECK(esp_timer_get_time() - start < 10000000);
+        }
+        seconds += (esp_timer_get_time() - start) / 1e6;
+        CHECK(sim_broker_requests == before + 7); /* no part came twice */
+        order("stop\""); /* the answer is there after 0.25 s */
+        ANSWERED("\"cmd\":\"stop\",\"ok\":true");
+        const int stopped = sim_broker_requests;
+        sim_run(1);
+        CHECK(sim_broker_requests == stopped);
+    }
+    return seconds;
+}
+
+/* The corrections and the measurements go on during an update. They hold up neither its parts nor the stop of the motors. */
+static void update_corrections_tests(void)
+{
+    static uint8_t image[0x20000];
+    sim_broker_file_size = read_firmware("1.1.0", image, sizeof image);
+    sim_broker_file = image;
+    sim_caster_login = FIRST_LOGIN_BASE64;
+    wait_online(30);
+    log_in();
+    const double alone = load_parts(10);
+
+    sim_gnss_kind = "SINGLE";
+    order(FIRST_LOGIN);
+    wait_corrections(30);
+    sim_broker_clear_telemetry();
+    const int corrections_before = sim_caster_corrections;
+    const double together = load_parts(10);
+    printf("60 parts: %.1f s alone, %.1f s with corrections\n", alone, together);
+    CHECK(together < alone * 1.1 + 0.5);
+    CHECK(sim_caster_corrections > corrections_before + 20 && sim_caster_tries == 1);
+    CHECK(strlen(sim_broker_telemetry()) > 0);
+    check_corrections(20);
+
+    /* The update comes while the wheels still turn. The motors stop as fast as without it, and only then the first part comes. */
+    CHECK(sim_link_open(NULL));
+    double takes[2];
+    for (int with = 0; with < 2; with++) {
+        command("manual_start\"");
+        steer(0.3, 0, 5);
+        CHECK(sim_shaft[0].speed > 1);
+        CHECK(sim_power(0) != 0);
+        const int before = sim_broker_requests;
+        const int64_t start = esp_timer_get_time();
+        sim_link_send(with ? "{\"type\":\"cmd\",\"data\":{\"id\":\"halt-1\",\"cmd\":\"manual_stop\"}}" : "{\"type\":\"cmd\",\"data\":{\"id\":\"halt-0\",\"cmd\":\"manual_stop\"}}");
+        if (with) sim_broker_send("{\"id\":\"rolling\",\"cmd\":\"ota\",\"version\":\"1.1.0\"}", false);
+        while (!all_off()) {
+            sim_run(0.005);
+            CHECK(sim_broker_requests == before && esp_timer_get_time() - start < 5000000);
+        }
+        takes[with] = (esp_timer_get_time() - start) / 1e6;
+        if (with) wait_requests(before + 1, 10);
+        if (with) order("stop\"");
+        sim_run(3);
+    }
+    printf("motors off: %.2f s alone, %.2f s with an update\n", takes[0], takes[1]);
+    CHECK_NEAR(takes[1], takes[0], 0.15);
+    CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
 }
 
 /* The fields of an object in this order, and no others */
@@ -2677,14 +2812,19 @@ static void end_at_crash(const char *details)
     _Exit(0);
 }
 
-/* Ends the program with a forced crash. */
-static void crash_tests(void)
+static void write_report_sum(char out[65])
 {
     uint8_t sum[32];
     size_t length;
-    char sha256[65], text[600], done[100];
     CHECK(psa_crypto_init() == PSA_SUCCESS && psa_hash_compute(PSA_ALG_SHA_256, sim_report, REPORT, sum, sizeof sum, &length) == PSA_SUCCESS);
-    for (int i = 0; i < 32; i++) sprintf(sha256 + 2 * i, "%02x", sum[i]);
+    for (int i = 0; i < 32; i++) sprintf(out + 2 * i, "%02x", sum[i]);
+}
+
+/* Ends the program with a forced crash. */
+static void crash_tests(void)
+{
+    char sha256[65], text[600], done[100];
+    write_report_sum(sha256);
     snprintf(done, sizeof done, "{\"sha256\":\"%s\"}", sha256);
     wait_online(30);
     log_in();
@@ -2773,6 +2913,80 @@ static void damaged_crash_tests(void)
     LOGGED("the crash report is damaged");
     order("status\"");
     ANSWERED("\"crash_report\":false");
+}
+
+/* 200 warnings per second, and the server fetches the crash report at the same time. */
+static void log_and_fetch(void)
+{
+    static unsigned n;
+    static char text[200], sha256[65];
+    if (!sha256[0]) write_report_sum(sha256);
+    for (int i = 0; i < 4; i++) ESP_LOGW("test", "line %u of many", n++);
+    if (n % 40 != 0) return;
+    snprintf(text, sizeof text, "{\"request_id\":\"m%u\",\"sha256\":\"%s\",\"chunk\":%u}", n, sha256, n / 40 % 3);
+    sim_broker_crash("crash/req", text);
+}
+
+static void stop_for_crash_update_restart(void)
+{
+    FILE *file = fopen(CERTIFICATES "/crash_update_report.bin", "wb");
+    CHECK(file && fwrite(sim_report, REPORT, 1, file) == 1 && fclose(file) == 0);
+    CHECK(sim_saves_while_moving == 0 && sim_mutex_errors == 0);
+    puts("crash_update: all passed");
+    fflush(stdout);
+    sim_firmware_save(CERTIFICATES "/crash_update_flash.bin");
+    _Exit(0);
+}
+
+/* The logs and a crash report do not delay an update, and the update does not lose the report. Ends the program with the restart into the new version. */
+static void crash_update_tests(void)
+{
+    static uint8_t image[0x20000];
+    sim_broker_file_size = read_firmware("1.1.0", image, sizeof image);
+    sim_broker_file = image;
+    wait_online(30);
+    log_in();
+    const double alone = load_parts(10);
+    sim_broker_clear_log();
+    s_meanwhile = log_and_fetch;
+    const double together = load_parts(10);
+    int size;
+    sim_broker_chunk(&size);
+    printf("60 parts: %.1f s alone, %.1f s with logs and a crash report\n", alone, together);
+    CHECK(together < alone * 1.1 + 0.5 && size > 1000 && logged("of many"));
+
+    /* The report is deleted only after the update. */
+    CHECK(has_report());
+    sim_restart = stop_for_crash_update_restart;
+    order("ota\",\"version\":\"1.1.0\"");
+    ANSWERED("accepted");
+    sim_run(60);
+    CHECK(!"a restart");
+}
+
+static void crash_update_restart_tests(void)
+{
+    static uint8_t image[0x20000];
+    char sha256[65], text[200];
+    write_report_sum(sha256);
+    wait_online(30);
+    wait_login(65);
+    sim_run(3);
+    CHECK(reported("\"firmware\":\"1.1.0\"") && strstr(sim_broker_crash_text(), "info {") && strstr(sim_broker_crash_text(), sha256));
+    ANSWERED("\"cmd\":\"ota\",\"ok\":true,\"state\":\"done\"");
+    for (int i = 0; i < 3; i++) fetch(sha256, "after", i);
+
+    sim_broker_file_size = read_firmware("1.2.0", image, sizeof image);
+    sim_broker_file = image;
+    snprintf(text, sizeof text, "{\"sha256\":\"%s\"}", sha256);
+    order("ota\",\"version\":\"1.2.0\"");
+    ANSWERED("accepted");
+    sim_broker_crash("crash/done", text);
+    while (sim_broker_last_part < 6) sim_run(0.02);
+    CHECK(has_report()); /* the update writes the flash */
+    order("stop\"");
+    sim_run(1);
+    CHECK(!has_report() && sim_mutex_errors == 0 && sim_saves_while_moving == 0);
 }
 
 static void stop_for_events_restart(void)
@@ -3175,6 +3389,9 @@ int main(int count, char **arguments)
     } else if (strcmp(only, "events_restart") == 0) {
         sim_flash_file(CERTIFICATES "/events_flash.bin", false);
         sim_memory_file(CERTIFICATES "/events_memory.bin", false);
+    } else if (strcmp(only, "crash_update_restart") == 0) {
+        sim_restart_file = CERTIFICATES "/crash_update_flash.bin";
+        sim_firmware_start();
     } else if (!only[0] || strcmp(only, "internet") == 0 || strcmp(only, "place") == 0) { /* the others start without a certificate */
         char *old = read_certificate("mower");
         sim_store_old_certificate(old);
@@ -3183,6 +3400,12 @@ int main(int count, char **arguments)
     if (strcmp(only, "corrections") == 0) sim_gnss_kind = NULL;
     if (strncmp(only, "crash", 5) == 0) sim_report_write(REPORT, NULL);
     if (strcmp(only, "crash_damaged") == 0) sim_report[5000] ^= 1;
+    if (strcmp(only, "crash_update_restart") == 0) {
+        memset(sim_report, 0, REPORT);
+        FILE *file = fopen(CERTIFICATES "/crash_update_report.bin", "rb");
+        CHECK(file && fread(sim_report, REPORT, 1, file) == 1);
+        fclose(file);
+    }
     sim_boot();
     sim_run(1);
     SAID("motor side ready");
@@ -3195,13 +3418,20 @@ int main(int count, char **arguments)
     CHECK(storage_settings_init() == ESP_OK && storage_edit_init() == ESP_OK && storage_list_init() == ESP_OK && storage_log_init() == ESP_OK);
 
     CHECK(control_start_init(1, 1, 1, 1) == ESP_OK && control_init() == ESP_OK && control_local_init() == ESP_OK && battery_last_init() == ESP_OK);
-    CHECK(storage_boot_init() == ESP_OK && storage_boot_count() == (strcmp(only, "events_restart") == 0 ? 2 : 1));
+    CHECK(storage_boot_init() == ESP_OK && storage_boot_count() == (strcmp(only, "events_restart") == 0 || strcmp(only, "crash_update_restart") == 0 ? 2 : 1));
     CHECK(storage_password_init() == ESP_OK && storage_password_edit_init() == ESP_OK && storage_certificate_init() == ESP_OK);
     CHECK(certificate_init() == ESP_OK && certificate_edit_init() == ESP_OK && certificate_name_init() == ESP_OK && certificate_text_init() == ESP_OK);
     CHECK(certificate_new_init() == ESP_OK && storage_identity_init() == ESP_OK && control_borrow_init() == ESP_OK);
     CHECK(corrections_start_init(1, 1) == ESP_OK && corrections_init() == ESP_OK && gnss_gga_init() == ESP_OK && gnss_correction_init() == ESP_OK);
     CHECK(enrollment_start_init(1, 1) == ESP_OK && enrollment_page_init() == ESP_OK && enrollment_login_init() == ESP_OK);
     CHECK(control_receive_init() == ESP_OK && certificate_login_init() == ESP_OK && server_link_start_init(1, 1, 1, 1) == ESP_OK && server_link_init() == ESP_OK);
+
+    if (strcmp(only, "crash_update_restart") == 0) { /* the rest is for a first start */
+        crash_update_restart_tests();
+        printf("%s: all passed\n", only);
+        fflush(stdout);
+        _Exit(0);
+    }
 
     /* The network opens only with a stored password, and the password is never shown. */
     SAID("no Wi-Fi network");
@@ -3237,6 +3467,8 @@ int main(int count, char **arguments)
         else if (strcmp(only, "enrollment") == 0) enrollment_tests();
         else if (strcmp(only, "server") == 0) server_tests();
         else if (strcmp(only, "server_commands") == 0) server_command_tests();
+        else if (strcmp(only, "server_update") == 0) server_update_tests();
+        else if (strcmp(only, "update_corrections") == 0) update_corrections_tests();
         else if (strcmp(only, "ntrip_settings") == 0) ntrip_settings_tests();
         else if (strcmp(only, "corrections") == 0) corrections_tests();
         else if (strcmp(only, "corrections_log") == 0) corrections_log_tests();
@@ -3251,6 +3483,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "events") == 0) event_tests();
         else if (strcmp(only, "crash") == 0) crash_tests();
         else if (strcmp(only, "crash_damaged") == 0) damaged_crash_tests();
+        else if (strcmp(only, "crash_update") == 0) crash_update_tests();
         else if (strcmp(only, "events_restart") == 0) event_restart_tests();
         else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);
         else restart_tests();

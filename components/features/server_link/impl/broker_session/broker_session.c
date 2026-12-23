@@ -18,7 +18,7 @@
 #define TOPIC_SIZE 112
 #define CONFIRMED 32 /* messages in 0.1 s */
 #define DELIVERY_US 40000000 /* esp-mqtt gives up after 30 s, and it tells nobody */
-#define TOPICS 24 /* the contract has 20 for one mower */
+#define COUNTED_TOPICS 32 /* the contract has 28 for one mower, with 10 parts of the catalogue */
 #define MAX_RECEIVED (4096 + 256) /* the longest message of the contract with its topic */
 /* The connection takes about 68 KB while it opens. The rest is for a new connection of the direct link, which needs 80 KB. */
 #define MEMORY_NEEDED 148000
@@ -28,12 +28,15 @@ typedef struct {
     broker_session_note_t note;
     broker_session_receive_t receive;
     bool connected, refused;
+    int subscription; /* its message id */
     char name[]; /* of the mower */
 } session_t;
 
 static const char *TAG = "server";
 /* That the mower reads, after mower/<name>/. A lost command comes again, and a lost setpoint must not. */
-static const struct { const char *end; int qos; } s_topics[] = {{"cmd", 1}, {"drive", 0}, {"crash/req", 1}, {"crash/done", 1}};
+static const struct { const char *end; int qos; } s_topics[] = {{"cmd", 1}, {"fw/chunk", 1}, {"fw/res", 1}, {"drive", 0}, {"crash/req", 1}, {"crash/done", 1}};
+#define TOPICS (int)(sizeof s_topics / sizeof *s_topics)
+#define UPDATE_TOPICS 3 /* the first ones: without them, a new firmware cannot bring the next one */
 static session_t *s_session;
 static int (*s_verify)(void *, mbedtls_x509_crt *, int, uint32_t *); /* the check of ESP-IDF against the stored root certificates */
 static uint32_t s_wrong; /* of the certificates of the broker */
@@ -42,7 +45,7 @@ static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next five */
 static unsigned s_number; /* of the session */
 static int s_confirmed[CONFIRMED];
 static unsigned s_next_confirmed;
-static struct { char topic[24]; uint32_t up, down; } s_used[TOPICS];
+static struct { char topic[24]; uint32_t up, down; } s_used[COUNTED_TOPICS];
 static unsigned s_topics_used;
 
 /* Comes for each certificate of the chain, and for the one of the broker last. */
@@ -74,11 +77,11 @@ static void count(const char *end, bool up, size_t topic, int qos, size_t text)
     portENTER_CRITICAL(&s_lock);
     unsigned i = 0;
     while (i < s_topics_used && strcmp(s_used[i].topic, end) != 0) i++;
-    if (i == s_topics_used && i < TOPICS) {
+    if (i == s_topics_used && i < COUNTED_TOPICS) {
         strlcpy(s_used[i].topic, end, sizeof s_used[i].topic);
         s_topics_used++;
     }
-    if (i < TOPICS) *(up ? &s_used[i].up : &s_used[i].down) += bytes;
+    if (i < COUNTED_TOPICS) *(up ? &s_used[i].up : &s_used[i].down) += bytes;
     portEXIT_CRITICAL(&s_lock);
 }
 
@@ -103,18 +106,32 @@ static void confirm(int id)
 
 static void subscribe(void)
 {
-    char topic[TOPIC_SIZE];
-    for (size_t i = 0; i < sizeof s_topics / sizeof *s_topics; i++) {
-        snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i].end);
-        esp_mqtt_client_subscribe_single(s_session->client, topic, s_topics[i].qos);
+    char topic[TOPICS][TOPIC_SIZE];
+    esp_mqtt_topic_t list[TOPICS];
+    for (int i = 0; i < TOPICS; i++) {
+        snprintf(topic[i], sizeof topic[i], "mower/%s/%s", s_session->name, s_topics[i].end);
+        list[i] = (esp_mqtt_topic_t){.filter = topic[i], .qos = s_topics[i].qos};
     }
+    s_session->subscription = esp_mqtt_client_subscribe_multiple(s_session->client, list, TOPICS);
+}
+
+/* The broker answers with one code for each topic. From 0x80 on, it refuses the topic. */
+static void take_subscription(const esp_mqtt_event_t *event)
+{
+    if (event->msg_id != s_session->subscription || event->data_len != TOPICS) return;
+    for (int i = 0; i < TOPICS; i++) {
+        if ((uint8_t)event->data[i] < 0x80) continue;
+        ESP_LOGE(TAG, "the broker refuses the topic %s", s_topics[i].end);
+        if (i < UPDATE_TOPICS) return;
+    }
+    s_session->note(BROKER_SESSION_SUBSCRIBED);
 }
 
 /* A message that the broker kept is old: it must not run at each login. */
 static void take_message(const esp_mqtt_event_t *event)
 {
     char topic[TOPIC_SIZE];
-    for (size_t i = 0; !event->retain && i < sizeof s_topics / sizeof *s_topics; i++) {
+    for (int i = 0; !event->retain && i < TOPICS; i++) {
         const int length = snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i].end);
         if (event->topic_len != length || memcmp(event->topic, topic, length) != 0) continue;
         count(s_topics[i].end, false, length, event->qos, event->total_data_len);
@@ -146,6 +163,7 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         esp_mqtt_client_subscribe_single(event->client, SERVER_STATUS, 1);
         s_session->note(BROKER_SESSION_CONNECTED);
         break;
+    case MQTT_EVENT_SUBSCRIBED: take_subscription(event); break;
     case MQTT_EVENT_DATA:
         hear(event);
         take_message(event);

@@ -14,7 +14,8 @@ subsystems:
   - {id: encoder, class: driver, description: The three shaft encoders.}
   - {id: battery_voltage, class: driver, description: The battery voltage divider.}
   - {id: motor_link, class: driver, description: The I2C bus with the hub.}
-  - {id: flash_storage, class: driver, description: Settings and the last test record.}
+  - {id: flash_storage, class: driver, description: "Settings, the last test record and the two places of the firmware."}
+  - {id: firmware, class: owner, description: Replaces the firmware by a version from the server.}
   - {id: control, class: owner, description: "Decides who controls the mower, and follows the commands."}
   - {id: link, class: owner, description: The link for a phone or a laptop over the mower's own Wi-Fi.}
   - {id: certificates, class: owner, description: "The key of the mower, and its certificates."}

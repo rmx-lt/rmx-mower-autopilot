@@ -1,4 +1,5 @@
 #include "control_message.h"
+#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,6 +8,7 @@
 #include "geometry.h"
 
 #define ID_CHARACTERS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+#define FILE_CHARACTERS ID_CHARACTERS "."
 #define MAX_PARTS 8
 #define MAX_PART 2048
 #define MAX_RPM 3000
@@ -56,6 +58,24 @@ static bool read_part(const cJSON *root, control_message_command_t *out)
     out->data = malloc(length + 1);
     if (out->data) memcpy(out->data, data, length + 1);
     return out->data;
+}
+
+static bool read_name(const char *name, char *out, size_t size)
+{
+    const size_t length = name ? strlen(name) : 0;
+    if (!length || length >= size || strspn(name, FILE_CHARACTERS) != length) return false;
+    memcpy(out, name, length + 1);
+    return true;
+}
+
+static bool read_update(const cJSON *root, control_message_command_t *out)
+{
+    const cJSON *file = cJSON_GetObjectItemCaseSensitive(root, "file"), *size = cJSON_GetObjectItemCaseSensitive(root, "size");
+    if (!read_name(cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "version")), out->version, sizeof out->version)) return false;
+    if (file && !read_name(cJSON_GetStringValue(file), out->file, sizeof out->file)) return false;
+    if (!file) snprintf(out->file, sizeof out->file, "%s.bin", out->version);
+    out->size = read_count(size, INT_MAX);
+    return !size || out->size;
 }
 
 static bool read_blade(const cJSON *root, control_message_command_t *out)
@@ -153,6 +173,7 @@ static const struct {
     {"ntrip_set", CONTROL_MESSAGE_NTRIP_SET, {CONTROL_MESSAGE_ONLY_SERVER, ANY, true}, read_caster},
     {"ntrip_clear", CONTROL_MESSAGE_NTRIP_CLEAR, {CONTROL_MESSAGE_ONLY_SERVER, ANY, true}, NULL},
     {"restart", CONTROL_MESSAGE_RESTART, {CONTROL_MESSAGE_EACH_SIDE, IDLE | FAULT, false}, NULL},
+    {"ota", CONTROL_MESSAGE_OTA, {CONTROL_MESSAGE_ONLY_SERVER, IDLE, false}, read_update},
     {"monitor_start", CONTROL_MESSAGE_MONITOR_START, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_stream},
     {"monitor_stop", CONTROL_MESSAGE_MONITOR_STOP, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_session},
     {"log_level", CONTROL_MESSAGE_LOG_LEVEL, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_level},
@@ -375,6 +396,14 @@ char *control_message_write_geometry(void)
     return print(root);
 }
 
+static void add_update(cJSON *root, const control_message_update_t *update)
+{
+    cJSON *object = cJSON_AddObjectToObject(root, "result");
+    cJSON_AddStringToObject(object, "version", update->version);
+    add_text(object, "previous", update->previous);
+    cJSON_AddStringToObject(object, "partition", update->partition);
+}
+
 char *control_message_write_level(int level, unsigned seconds)
 {
     cJSON *root = cJSON_CreateObject();
@@ -407,11 +436,12 @@ char *control_message_write_ack(const control_message_command_t *command, const 
     cJSON_AddStringToObject(root, "id", command->id);
     cJSON_AddStringToObject(root, "cmd", command->cmd);
     cJSON_AddBoolToObject(root, "ok", !error);
-    cJSON_AddStringToObject(root, "state", error ? "failed" : "done");
+    cJSON_AddStringToObject(root, "state", error ? "failed" : result.accepted ? "accepted" : "done");
     if (error) cJSON_AddStringToObject(root, "error", error);
     if (error && text) cJSON_AddStringToObject(root, "message", text);
     if (result.limits) add_limits(root, "result", result.limits);
     if (result.key) cJSON_AddNumberToObject(cJSON_AddObjectToObject(root, "result"), result.key, result.number);
+    if (result.update) add_update(root, result.update);
     if (result.json) cJSON_AddRawToObject(root, "result", result.json);
     return finish(root, time);
 }
@@ -422,7 +452,7 @@ char *control_message_write_state(const control_message_state_t *state, double t
     cJSON_AddStringToObject(root, "protocol", "0.7");
     cJSON_AddNumberToObject(root, "boot", state->boot);
     cJSON_AddStringToObject(root, "firmware", state->firmware);
-    cJSON_AddNullToObject(root, "previous");
+    add_text(root, "previous", state->previous);
     cJSON_AddStringToObject(root, "partition", state->partition);
     cJSON_AddStringToObject(root, "mode", state->mode);
     add_text(root, "control", state->control);

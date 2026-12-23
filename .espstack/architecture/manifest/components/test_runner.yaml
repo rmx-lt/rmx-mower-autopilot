@@ -12,6 +12,8 @@ uses:
   - modem_test.h
   - gateway_link_version.h
   - gateway_link_power.h
+  - gateway_link_power_key.h
+  - gateway_link_radio.h
   - internet.h
   - motion.h
   - motion_duty.h

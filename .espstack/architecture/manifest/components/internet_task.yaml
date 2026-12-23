@@ -4,6 +4,6 @@ id: internet_task
 subsystem: online
 feature: internet
 layer: product_functions
-description: Restarts the modem with its power key, keeps one session open, and tells if the mower is online.
+description: Restarts the modem with its power key, keeps one session open, repairs it, and tells if the mower is online.
 idf_requires: [freertos, esp_timer, log]
-uses: [modem_session.h, gateway_link_power.h, gateway_link_power_key.h]
+uses: [modem_session.h, gateway_link_power.h, gateway_link_power_key.h, gateway_link_radio.h]

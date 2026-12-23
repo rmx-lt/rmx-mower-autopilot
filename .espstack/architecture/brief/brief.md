@@ -129,9 +129,25 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The mower ends the internet connection and runs the test.
 3. After the test, the mower restarts the modem and goes online again.
 
+### SC-18 The mobile network is gone
+
+1. The signal is lost, or the connection looks open and carries no data. The mower notices it and is offline. A phone can still drive.
+2. The mower waits for the network and connects again without a restart of the modem.
+3. If this does not work, the mower restarts the modem. It tries again without an end, with growing waiting times.
+
+### SC-19 The modem or the gateway board fails
+
+1. The modem switches off. The mower notices it, switches the modem on and goes online again.
+2. The gateway board restarts. The modem keeps running and the connection stays open.
+
+### SC-22 A person tests the repair
+
+1. The person types `internet radio_off`, `internet radio_on` or `internet modem_off`.
+2. The log shows when the mower is offline, and when it is online again.
+
 ## Out of scope
 
-- Repair of a lost internet connection: https://github.com/rmx-lt/rmx-mower-autopilot/issues/76. The clock and the report of the online state: https://github.com/rmx-lt/rmx-mower-autopilot/issues/74.
+- The clock and the report of the online state: https://github.com/rmx-lt/rmx-mower-autopilot/issues/74.
 - Server link, MQTT and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.

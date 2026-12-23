@@ -28,17 +28,18 @@ core:
       - {header: gnss_start.h, implemented_by: gnss_receiver}
       - {header: gnss.h, implemented_by: gnss_receiver}
   - id: gateway_link
-    description: "The link to the gateway board: the bytes of the modem, its power, and the version of the gateway firmware."
+    description: "The link to the gateway board: the bytes of the modem, its power and radio, and the version of the gateway firmware."
     requirements: [F-REQ-060, F-REQ-061, F-REQ-062, F-REQ-063]
     api:
       - {header: gateway_link_start.h, implemented_by: bridge_channels}
       - {header: gateway_link_data.h, implemented_by: bridge_channels}
       - {header: gateway_link_power.h, implemented_by: bridge_channels}
       - {header: gateway_link_power_key.h, implemented_by: bridge_channels}
+      - {header: gateway_link_radio.h, implemented_by: bridge_channels}
       - {header: gateway_link_version.h, implemented_by: bridge_channels}
   - id: internet
-    description: "The internet connection over the modem: it opens after the start, and pauses for the test of the modem."
-    requirements: [F-REQ-070, F-REQ-071, F-REQ-072]
+    description: "The internet connection over the modem: it opens after the start, repairs itself, and pauses for the test of the modem."
+    requirements: [F-REQ-070, F-REQ-071, F-REQ-072, F-REQ-073, F-REQ-074]
     api:
       - {header: internet_start.h, implemented_by: internet_task}
       - {header: internet.h, implemented_by: internet_task}
@@ -59,7 +60,7 @@ features:
       - {header: battery_last.h, implemented_by: battery_monitor}
   - id: drive_test
     description: Self-test and test sequences, started over USB or with the button, with a record. Also the test of the modem.
-    requirements: [F-REQ-020, F-REQ-021, F-REQ-022, F-REQ-023, F-REQ-024, F-REQ-025]
+    requirements: [F-REQ-020, F-REQ-021, F-REQ-022, F-REQ-023, F-REQ-024, F-REQ-025, F-REQ-026]
     api:
       - {header: drive_test.h, implemented_by: test_runner}
   - id: control

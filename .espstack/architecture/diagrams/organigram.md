@@ -156,5 +156,5 @@ flowchart TD
 | `control` | control_task | Stops the motors when the setpoints stop, watches for faults, and sends the state and the telemetry. |
 | `link` | link_server | The web server of ESP-IDF. It receives and sends the messages of the direct link. |
 | `gateway` | bridge_channels | Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version. |
-| `internet` | internet_task | Restarts the modem, opens the internet connection, and opens it again when it ends. |
+| `internet` | internet_task | Restarts the modem, opens the internet connection, checks it, and repairs it. |
 | `modem` | modem_session | Gives the bytes of the modem to esp_modem, while a session is open. |

@@ -16,9 +16,10 @@ esp_err_t bridge_uart_driver_open(void)
         .stop_bits = UART_STOP_BITS_1,
         .source_clk = UART_SCLK_DEFAULT,
     };
-    esp_err_t err = uart_param_config(PORT, &line);
+    esp_err_t err = uart_driver_install(PORT, RX_BUFFER, 0, 0, NULL, 0);
+    if (err == ESP_OK) err = uart_param_config(PORT, &line);
+    /* The pins come last: a FIFO that overflows before the driver reads it gives each later byte too late */
     if (err == ESP_OK) err = uart_set_pin(PORT, TX, RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE);
-    if (err == ESP_OK) err = uart_driver_install(PORT, RX_BUFFER, 0, 0, NULL, 0);
     return err;
 }
 

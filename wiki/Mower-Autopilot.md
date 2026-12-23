@@ -319,6 +319,7 @@ The mower reaches its LTE modem through the gateway board ([Mower-Protocol §14]
 - Without an answer, the version is unknown and everything else works.
 - When nothing comes from the gateway board for 10 s, the mower asks again, once per second. After 3 more seconds without an answer, its state and its version are unknown. The mower goes on asking, so a gateway board that comes back needs no help.
 - When the gateway board asks for a pause, the mower stops the modem bytes until the board allows them again. Control messages go on.
+- At a start, the mower opens the UART driver first and connects the pins last. In the other order, the data of a modem that is still online filled the receiver before the driver read it. Then each message of the gateway board came some messages too late until the next start, and the mower pressed the power key of the modem at the wrong time ([issue 146](https://github.com/rmx-lt/rmx-mower-autopilot/issues/146)).
 
 ### Test the modem
 

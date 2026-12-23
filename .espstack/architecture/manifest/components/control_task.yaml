@@ -29,6 +29,7 @@ uses:
   - storage_caster_edit.h
   - certificate.h
   - certificate_edit.h
+  - corrections.h
   - internet.h
   - internet_clock.h
   - internet_motors.h

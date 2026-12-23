@@ -32,6 +32,7 @@
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "sim_caster.h"
 #include "lwip/udp.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -883,6 +884,7 @@ ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *data, size_t size) { retu
 ssize_t esp_tls_get_bytes_avail(esp_tls_t *tls) { return 0; }
 int sim_select(int count, sim_fd_set *read, sim_fd_set *write, sim_fd_set *except, struct timeval *wait)
 {
+    if (write && *write == SIM_CASTER_SOCKET) return sim_caster_select(wait->tv_sec);
     stand_still(0.01);
     return 1;
 }

@@ -290,6 +290,25 @@ The mower turns about the middle of its drive axle, and the antenna is 0.18 m in
 
 In the simulation, a turn on the spot of more than 360 degrees moved the reported place by at most 7 mm, and the heading was less than 3 degrees wrong after each drive. The real module can be later than the simulated one, so the real mower must show the true values.
 
+## Corrections
+
+With corrections from an NTRIP server, the quality of the position goes from `single` to `rtk_float` and then to `rtk_fixed`. The mower gets them over its own connection, so they also arrive while our server is down. The rules are in [Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip).
+
+`status` over USB shows if corrections arrive, since when, and why not. The answer to `network` has the same values. For example:
+
+```
+corrections: off for 42 s, the NTRIP server refused the login
+```
+
+- The mower connects when it has the login of the NTRIP server, the internet and a first position. It sends the position (the GGA sentence of the module) with the request and then every 10 s, because the NTRIP server stops without it.
+- The module gets only whole RTCM 3 messages with the right checksum, without a change. The mower drops all other bytes, because the connection has no encryption, and the module obeys text commands on the same wire.
+- The commands for the module go over the same wire. The mower writes each correction and each group of commands in one step, so they never mix.
+- After a lost connection, no answer within 15 s, or 30 s without a correction, the mower waits 10 s, 20 s, 40 s and so on, up to 5 minutes. The waiting time starts again from 10 s only after 2 minutes of corrections. An NTRIP server can block a mower that connects too often.
+- After a refused login or an unknown mount point, the mower waits 10 minutes, and then longer, up to 60 minutes. A new login from the server is used at once. The same login again changes nothing.
+- The log has no position, no address of the NTRIP server and no login.
+
+The tests ran on a computer with a simulated NTRIP server. Nobody tested the corrections on the real mower yet: https://github.com/rmx-lt/rmx-mower-autopilot/issues/133.
+
 ## Link to the gateway board
 
 The mower reaches its LTE modem through the gateway board ([Mower-Protocol §14](Mower-Protocol#14-bridge-link-uart), wiring on [Mower-Hardware](Mower-Hardware#the-bridge-link)). This firmware exchanges bytes and control messages with that board, and opens its [internet connection](#internet-connection) over them.
@@ -384,7 +403,7 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - The mower reports protocol version 0.7. The server sends commands to each version from 0.5 on. A command that this firmware does not have yet gets `unknown_cmd`, for example `ota`.
 - The server asks once for the sizes of the mower with `geometry`, and again after a new firmware. The sizes are constants in `geometry_table.c`, and the mower drives with the same values.
 - The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)) and the [events](#events).
-- The server sends the address and the login of the NTRIP server with `ntrip_set`, once for each mower and again after a change ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)). The mower answers `done` only after they are in flash. While a motor runs, it answers `failed`. [Mower-Protocol §8](Mower-Protocol#8-autopilot-commands) describes when the server sends them again. The phone cannot set them. `status` over USB shows only if a login is stored.
+- The server sends the address and the login of the NTRIP server with `ntrip_set`, once for each mower and again after a change ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)). The mower answers `done` only after they are in flash. While a motor runs, it answers `failed`. [Mower-Protocol §8](Mower-Protocol#8-autopilot-commands) describes when the server sends them again. The phone cannot set them. What the mower does with them is in [Corrections](#corrections).
 - The password of the NTRIP server is in no log, answer or state. It is in the flash without encryption, as the Wi-Fi password is. So a saved copy of the flash holds it.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
@@ -449,7 +468,7 @@ To read the tasks, ESP-IDF stops the scheduler of both cores while it looks thro
 The mower sends the list of its measurements (the catalogue, [Mower-Protocol §16](Mower-Protocol#16-metrics)) each time that the link to the server starts, and then the values. The table in `metric_table.c` is the one source for both: the name, the unit, the period, the range and the warning levels. After a change of the table, a host test fails until the revision has a new number, because the server reads the catalogue again only then.
 
 - In `manual` and `fault`, most values come each second. In `idle`, no value comes more often than each 10 s. The signal of LTE and the data use come each minute.
-- Not in the catalogue: the current and the power of the battery (not measured), the path (no paths yet), the data of the corrections (no caster yet), and the external memory (this firmware does not use it). So the server shows its keys `path.point` and `path.points` as missing.
+- Not in the catalogue: the current and the power of the battery (not measured), the path (no paths yet), and the external memory (this firmware does not use it). So the server shows its keys `path.point` and `path.points` as missing.
 - Over the Wi-Fi of the mower, the telemetry stays the same: 5 times per second, and only the values that a person needs to drive.
 - Only the newest message waits. When the line is slow, older values are lost, and the answers to commands go first.
 - The range and the warning levels are for this mower: battery 10 to 15 V with a warning below 11.3 V, because the lowest voltage of all tests with full load was 11.34 V.
@@ -503,7 +522,7 @@ No line may hold a secret. The filter works before a line goes into the memory, 
 - A value after a name such as `password`, `token`, `key` or `user`, and the login in an address
 - Private keys, long random text, one-time codes, numbers with 14 digits or more, rows of bytes and IP addresses
 
-It works on one line and cannot know a short secret that has none of these forms. So a new secret must go to `logbook_secret_set` before anything can log it.
+It works on one line and cannot know a short secret that has none of these forms. So a new secret must go to `logbook_secret_set` before anything can log it. A secret with less than 4 characters stays in the line, because it would match normal text. So the password of the NTRIP server needs at least 4 characters.
 
 The tests ran on a computer. Simulated: 200 lines per second for 20 s, while a person drove through the server. The wheels kept their speed, and `stop` worked within 0.25 s. With the real server, a warning was there after 1.3 s, and 60 lines from a time without a connection came later, in their order and without a gap.
 

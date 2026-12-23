@@ -80,21 +80,41 @@ static bool parse(char *line, size_t size, gnss_message_t *out)
     return true;
 }
 
-bool gnss_message_read(gnss_message_reader_t *r, char byte, gnss_message_t *out)
+/* True: this byte ended a line, which is in r->line without its end. */
+static bool collect(gnss_message_reader_t *r, char start, char byte)
 {
-    if (byte == '#') { /* also after a message that was cut */
+    if (byte == start) { /* also after a message that was cut */
         r->line[0] = 0;
         r->size = 1;
         return false;
     }
     if (!r->size) return false;
     if (byte == '\r' || byte == '\n' || !byte || r->size == sizeof r->line) {
-        const size_t size = r->size - 1;
-        const bool ended = byte == '\r' || byte == '\n';
-        r->line[size] = 0;
+        r->line[r->size - 1] = 0;
         r->size = 0;
-        return ended && parse(r->line, size, out);
+        return byte == '\r' || byte == '\n';
     }
     r->line[r->size++ - 1] = byte;
     return false;
 }
+
+bool gnss_message_read(gnss_message_reader_t *r, char byte, gnss_message_t *out) { return collect(r, '#', byte) && parse(r->line, strlen(r->line), out); }
+
+/* The fields of GGA after its name: time, latitude, N or S, longitude, E or W, quality */
+static bool has_place(const char *line)
+{
+    const char *const star = strchr(line, '*');
+    if (strlen(line) < 6 || strncmp(line + 2, "GGA,", 4) != 0 || !star || strlen(star) != 3) return false;
+    uint8_t sum = 0;
+    for (const char *c = line; c < star; c++) sum ^= (uint8_t)*c;
+    char *end;
+    if (strtoul(star + 1, &end, 16) != sum || *end) return false;
+    const char *field = line + 5;
+    for (int i = 0; i < 6; i++) {
+        field = strchr(field, ',');
+        if (!field || *++field == ',') return false;
+    }
+    return *field >= '1' && *field <= '9';
+}
+
+const char *gnss_message_read_gga(gnss_message_reader_t *r, char byte) { return collect(r, '$', byte) && has_place(r->line) ? r->line : NULL; }

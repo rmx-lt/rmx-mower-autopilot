@@ -21,7 +21,7 @@
 
 #define MEMORY 16384 /* about 180 lines */
 #define MAX_LINE 384
-#define MAX_SECRET 128 /* so much goes at the end of a longer line: a secret can start there, and nobody would know it */
+#define MAX_SECRET 172 /* so much goes at the end of a longer line: a secret can start there, and nobody would know it */
 #define MAX_PART 32
 #define MAX_TEXT 200
 #define MAX_MESSAGE 2048
@@ -77,11 +77,17 @@ static char *split(char *line, char **part)
     return text + 2;
 }
 
+/* A line holds only these characters, so a secret in it must have the same ones. */
+static void clean_characters(char *text)
+{
+    for (char *c = text; *c; c++) if (*c < ' ' || *c > '~') *c = '?';
+}
+
 static void add(int level, char *part, char *text)
 {
     const unsigned missed = atomic_exchange(&s_missed, 0);
     text[strcspn(text, "\r\n")] = 0;
-    for (char *c = text; *c; c++) if (*c < ' ' || *c > '~') *c = '?';
+    clean_characters(text);
     log_filter_clean(text, (const char *const *)s_secret, LOGBOOK_SECRETS);
     s_next += missed;
     s_entry = (line_t){.uptime_us = esp_timer_get_time(), .boot = storage_boot_count(), .number = s_next++, .level = level};
@@ -136,6 +142,7 @@ esp_err_t logbook_count_init(void) { return check(); }
 void logbook_secret_set(logbook_secret_t which, const char *text)
 {
     char *copy = strdup(text);
+    if (copy) clean_characters(copy);
     take();
     char *old = s_secret[which];
     s_secret[which] = copy;

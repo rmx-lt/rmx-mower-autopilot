@@ -13,6 +13,7 @@ context:
     - {id: mower, kind: device, description: "The mower itself: wheels, blade and battery."}
     - {id: gateway, kind: device, description: The gateway board with the LTE modem.}
     - {id: server, kind: system, description: "The server at app.rmx.lt and mqtt.rmx.lt, over the internet connection."}
+    - {id: caster, kind: system, description: "The NTRIP caster, a server that gives RTK corrections for a place. The mower reaches it over the internet connection."}
   flows:
     - {from: tester, to: computer, data: commands}
     - {from: computer, to: system, data: commands}
@@ -27,6 +28,8 @@ context:
     - {from: gateway, to: system, data: "modem bytes, modem state, pause, version"}
     - {from: system, to: server, data: "certificate request, question for the certificates, status, state"}
     - {from: server, to: system, data: "one-time code, certificates, server status, login of the caster"}
+    - {from: system, to: caster, data: "login, position"}
+    - {from: caster, to: system, data: corrections}
 hardware:
   processor: ESP32-P4
   description: >-
@@ -106,3 +109,10 @@ interfaces:
     other_side: [rmx-server-app]
     between: [server]
     description: "MQTT over TLS on port 8884, wiki Mower-Protocol §2 to §7."
+  - id: correction_service
+    name: Corrections
+    change: fixed
+    owner: the operator of the caster
+    other_side: [the NTRIP caster]
+    between: [caster]
+    description: "NTRIP version 1 over TCP without encryption, with RTCM 3 messages, wiki Mower-Protocol §13."

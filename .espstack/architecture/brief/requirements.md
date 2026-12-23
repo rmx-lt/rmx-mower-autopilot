@@ -173,6 +173,13 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 |---|---|---|
 | F-REQ-130 | Login of the caster | The server gives the mower the address and the login of the NTRIP caster, and can remove them. Only the server can do this. They stay after a restart. A wrong value changes nothing. The mower answers `done` only after they are in flash, and `failed` while a motor runs. |
 | F-REQ-131 | Secret password | The password of the caster is in no log, no answer, no state and no text over USB. |
+| F-REQ-132 | Corrections | The mower gets the corrections from the caster over its own connection, and gives each whole and undamaged RTCM 3 message to the GNSS module without a change. Other bytes do not reach the module. |
+| F-REQ-133 | Position for the caster | The mower connects only after the first position of the module since the start. It sends the position (GGA) with the request and then every 10 s. |
+| F-REQ-134 | Connect again | A lost connection, no answer within 15 s, or 30 s without a correction leads to a new connection. The waiting time grows from 10 s to 5 minutes. It starts again from 10 s only after 2 minutes of corrections. |
+| F-REQ-135 | Refused login of the caster | After a refused login or an unknown mount point, the mower waits 10 minutes, and then longer, up to 60 minutes. It uses a new login at once. The same login again changes nothing. |
+| F-REQ-136 | Commands beside corrections | A command to the GNSS module never lands inside a correction, also when the module restarts. |
+| F-REQ-137 | Nothing waits for the corrections | Driving, the stop, the link and the server never wait for the caster or for the bytes to the module. |
+| F-REQ-138 | Report of the corrections | USB and the answer to `network` show if corrections arrive, since when, and why not. The server gets the bytes that this connection used. No log holds the place of the mower, and no text holds the address or the login of the caster. |
 
 ## Quality
 

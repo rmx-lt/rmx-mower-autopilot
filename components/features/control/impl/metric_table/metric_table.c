@@ -8,7 +8,7 @@
 #include <string.h>
 
 /* The server reads the catalogue again only with a new number. A test fails when the text changes without it. */
-#define REVISION 3
+#define REVISION 4
 #define MAX_TEXT 4096
 #define NO_LEVEL 0 /* no warning level of this table is 0 */
 
@@ -58,6 +58,8 @@ static const metric_t s_metric[METRIC_TABLE_METRICS] = {
     [METRIC_TABLE_PHONE_SIGNAL] = {"direct.rssi", NULL, "Signal of the phone", "Signal of the device on the Wi-Fi of the mower. Unknown without a device.", "dBm", .min = -100, .max = -20, .low = -80, .period = 10},
     [METRIC_TABLE_SENT] = {"usage.total.up", NULL, "Data sent", "Bytes sent over the mobile connection since the start.", "B", .period = 60, .type = COUNTER, .speed = COUNTS},
     [METRIC_TABLE_RECEIVED] = {"usage.total.down", NULL, "Data received", "Bytes received over the mobile connection since the start.", "B", .period = 60, .type = COUNTER, .speed = COUNTS},
+    [METRIC_TABLE_CORRECTIONS_SENT] = {"usage.ntrip.up", NULL, "Correction data sent", "Bytes sent to the NTRIP server since the start.", "B", .period = 60, .type = COUNTER, .speed = COUNTS},
+    [METRIC_TABLE_CORRECTIONS_RECEIVED] = {"usage.ntrip.down", NULL, "Correction data received", "Bytes received from the NTRIP server since the start.", "B", .period = 60, .type = COUNTER, .speed = COUNTS},
 };
 
 static const metric_t s_topics[] = {

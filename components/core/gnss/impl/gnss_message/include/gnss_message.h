@@ -32,6 +32,10 @@ typedef struct {
 /* True: this byte ended a whole and undamaged position message. */
 bool gnss_message_read(gnss_message_reader_t *reader, char byte, gnss_message_t *out);
 
+/* The GGA sentence without its $ and its end, if this byte ended a whole and undamaged one with a position. NULL otherwise. The text stays
+ * until the next byte. It needs its own reader. */
+const char *gnss_message_read_gga(gnss_message_reader_t *reader, char byte);
+
 #ifdef __cplusplus
 }
 #endif

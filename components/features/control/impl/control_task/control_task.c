@@ -16,6 +16,7 @@
 #include "control_message.h"
 #include "control_receive.h"
 #include "control_start.h"
+#include "corrections.h"
 #include "crash_report.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
@@ -258,6 +259,10 @@ static void measure_network(double out[METRIC_TABLE_METRICS])
     out[METRIC_TABLE_SIGNAL] = signal(internet.signal_dbm);
     out[METRIC_TABLE_SENT] = internet.sent;
     out[METRIC_TABLE_RECEIVED] = internet.received;
+    corrections_status_t corrections;
+    corrections_read(&corrections);
+    out[METRIC_TABLE_CORRECTIONS_SENT] = corrections.sent;
+    out[METRIC_TABLE_CORRECTIONS_RECEIVED] = corrections.received;
 }
 
 static void measure_system(double out[METRIC_TABLE_METRICS])
@@ -339,7 +344,7 @@ static void measure_fast(uint32_t needed, double out[METRIC_TABLE_METRICS])
     float volts;
     motion_status_t motion;
     if (needed & 1U << METRIC_TABLE_VOLTS) out[METRIC_TABLE_VOLTS] = battery_now_read(&volts) == ESP_OK ? volts : NAN;
-    if (needed & (1U << METRIC_TABLE_SENT | 1U << METRIC_TABLE_RECEIVED)) measure_network(out);
+    if (needed & (1U << METRIC_TABLE_SENT | 1U << METRIC_TABLE_RECEIVED | 1U << METRIC_TABLE_CORRECTIONS_SENT | 1U << METRIC_TABLE_CORRECTIONS_RECEIVED)) measure_network(out);
     motion_read(&motion);
     measure_shafts(&motion, out);
     if (!(needed & ((1U << METRIC_TABLE_VOLTS) - 1))) return;
@@ -506,12 +511,15 @@ static char *write_network(void)
 {
     internet_status_t internet;
     internet_read(&internet);
+    corrections_status_t ntrip;
+    corrections_read(&ntrip);
     control_connection_t server = {0}, wifi = {0};
     if (s_connection[CONTROL_SERVER]) s_connection[CONTROL_SERVER](&server);
     if (s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
     const control_message_network_t network = {
         .lte = {true, internet.online, internet.seconds, internet.error},
         .server = {s_connection[CONTROL_SERVER] != NULL, server.up, server.seconds, server.error},
+        .ntrip = {ntrip.known, ntrip.up, ntrip.seconds, ntrip.error},
         .wifi = {.known = s_connection[CONTROL_LINK] != NULL, .up = wifi.up},
         .signal_dbm = internet.signal_dbm,
         .clients = wifi.clients,
@@ -741,6 +749,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size, unsigned mo
     if (err == ESP_OK) err = gateway_link_version_init();
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
+    if (err == ESP_OK) err = corrections_init();
     if (err == ESP_OK) err = logbook_level_init();
     if (err == ESP_OK) err = crash_report_init();
     if (err == ESP_OK) err = internet_clock_init();

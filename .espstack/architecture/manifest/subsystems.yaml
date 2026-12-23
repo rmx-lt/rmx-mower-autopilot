@@ -6,6 +6,7 @@ subsystems:
   - {id: drive, class: owner, description: Moves the wheels and the blade.}
   - {id: power, class: owner, description: Battery voltage and level.}
   - {id: positioning, class: owner, description: "The position, its quality and the direction of movement."}
+  - {id: rtk, class: owner, description: The corrections for the position.}
   - {id: gnss_link, class: driver, description: The UART to the GNSS module.}
   - {id: console, class: driver, description: Text lines over USB.}
   - {id: button, class: driver, description: The start button.}

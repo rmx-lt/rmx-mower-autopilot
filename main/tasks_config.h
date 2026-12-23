@@ -33,3 +33,6 @@
 #define TASK_MQTT_PRIORITY 4
 /* The encryption needs most of it. */
 #define TASK_MQTT_STACK 12288
+/* The driving never waits for the corrections. */
+#define TASK_CORRECTIONS_PRIORITY 4
+#define TASK_CORRECTIONS_STACK 6144

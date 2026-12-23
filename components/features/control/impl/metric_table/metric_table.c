@@ -7,7 +7,7 @@
 #include <string.h>
 
 /* The server reads the catalogue again only with a new number. A test fails when the text changes without it. */
-#define REVISION 1
+#define REVISION 2
 #define MAX_TEXT 4096
 #define NO_LEVEL 0 /* no warning level of this table is 0 */
 
@@ -22,11 +22,11 @@ typedef struct {
 
 /* The names, units, periods and keys: wiki Mower-Protocol, sections 16.4 and 16.5. In the order of the parts. */
 static const metric_t s_metric[METRIC_TABLE_METRICS] = {
-    [METRIC_TABLE_LATITUDE] = {"position.lat", "position.lat", "Latitude", "Latitude of the mower.", "degrees", .period = 1, .decimals = 8, .hidden = true},
-    [METRIC_TABLE_LONGITUDE] = {"position.lon", "position.lon", "Longitude", "Longitude of the mower.", "degrees", .period = 1, .decimals = 8, .hidden = true},
-    [METRIC_TABLE_HEADING] = {"position.heading", "position.heading", "Heading", "Direction of the front, clockwise from north. Unknown while the mower stands.", "degrees", .max = 360, .period = 1, .decimals = 1, .hidden = true},
+    [METRIC_TABLE_LATITUDE] = {"position.lat", "position.lat", "Latitude", "Latitude of the middle of the drive axle.", "degrees", .period = 1, .decimals = 8, .hidden = true},
+    [METRIC_TABLE_LONGITUDE] = {"position.lon", "position.lon", "Longitude", "Longitude of the middle of the drive axle.", "degrees", .period = 1, .decimals = 8, .hidden = true},
+    [METRIC_TABLE_HEADING] = {"position.heading", "position.heading", "Heading", "Direction of the front, clockwise from north. Unknown until the mower drives a little after a start.", "degrees", .max = 360, .period = 1, .decimals = 1, .hidden = true},
     [METRIC_TABLE_HEIGHT] = {"position.alt", NULL, "Altitude", "Height of the antenna above the sea.", "m", .period = 1, .decimals = 3},
-    [METRIC_TABLE_GROUND_SPEED] = {"position.speed", NULL, "Ground speed", "Speed over the ground, from the GNSS module.", "m/s", .max = 2, .period = 1, .decimals = 2},
+    [METRIC_TABLE_GROUND_SPEED] = {"position.speed", NULL, "Ground speed", "Speed of the GNSS antenna over the ground.", "m/s", .max = 2, .period = 1, .decimals = 2},
     [METRIC_TABLE_FIX] = {"gnss.fix", "gnss.fix", "RTK fix", "Quality of the position.", "", .period = 1, .type = FIX},
     [METRIC_TABLE_SATELLITES] = {"gnss.sats", NULL, "Satellites", "Satellites used for the position.", "", .max = 40, .period = 1},
     [METRIC_TABLE_ACCURACY] = {"gnss.accuracy", NULL, "Position accuracy", "Estimated horizontal accuracy.", "m", .period = 1, .decimals = 3},

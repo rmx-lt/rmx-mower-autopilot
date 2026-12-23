@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
+#include "geometry.h"
 
 #define ID_CHARACTERS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
 #define MAX_PARTS 8
@@ -79,6 +80,7 @@ static const struct {
     {"tasks", CONTROL_MESSAGE_TASKS, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
     {"memory", CONTROL_MESSAGE_MEMORY, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
     {"network", CONTROL_MESSAGE_NETWORK, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"geometry", CONTROL_MESSAGE_GEOMETRY, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
     {"restart", CONTROL_MESSAGE_RESTART, {CONTROL_MESSAGE_EACH_SIDE, IDLE | FAULT, false}, NULL},
 };
 
@@ -255,6 +257,33 @@ char *control_message_write_network(const control_message_network_t *network)
     return print(root);
 }
 
+static cJSON *make_point(geometry_point_t p)
+{
+    char text[40];
+    snprintf(text, sizeof text, "[%.4g,%.4g]", p.x, p.y);
+    return cJSON_CreateRaw(text);
+}
+
+char *control_message_write_geometry(void)
+{
+    if (geometry_init() != ESP_OK) return NULL;
+    const geometry_t *geometry = geometry_get();
+    cJSON *root = cJSON_CreateObject();
+    cJSON *outline = cJSON_AddArrayToObject(root, "outline");
+    for (int i = 0; i < GEOMETRY_OUTLINE; i++) cJSON_AddItemToArray(outline, make_point(geometry->outline[i]));
+    cJSON *wheels = cJSON_AddObjectToObject(root, "wheels");
+    add_number(wheels, "track_width", geometry->track_width);
+    add_number(wheels, "diameter", geometry->wheel_diameter);
+    add_number(wheels, "width", geometry->wheel_width);
+    cJSON_AddItemToObject(root, "antenna", make_point(geometry->antenna));
+    cJSON *blade = cJSON_CreateObject();
+    cJSON_AddItemToObject(blade, "centre", make_point(geometry->blade));
+    add_number(blade, "diameter", geometry->blade_diameter);
+    cJSON_AddItemToArray(cJSON_AddArrayToObject(root, "blades"), blade);
+    add_number(root, "cut_width", geometry->cut_width);
+    return print(root);
+}
+
 static char *finish(cJSON *root, double time)
 {
     char number[24];
@@ -282,7 +311,7 @@ char *control_message_write_ack(const control_message_command_t *command, const 
 char *control_message_write_state(const control_message_state_t *state, double time)
 {
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "protocol", "0.4");
+    cJSON_AddStringToObject(root, "protocol", "0.7");
     cJSON_AddNumberToObject(root, "boot", state->boot);
     cJSON_AddStringToObject(root, "firmware", state->firmware);
     cJSON_AddNullToObject(root, "previous");

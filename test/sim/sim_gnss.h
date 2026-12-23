@@ -9,6 +9,9 @@ extern bool sim_gnss_damaged;     /* one wrong character in each message */
 extern const char *sim_gnss_kind; /* position type, NULL: no solution */
 extern double sim_gnss_latitude, sim_gnss_longitude, sim_gnss_speed, sim_gnss_speed_deviation, sim_gnss_track, sim_gnss_correction_age;
 extern int sim_gnss_refused; /* commands */
+/* The antenna is on a mower that its wheels move on the ground. The next three are the middle of the axle. */
+extern bool sim_gnss_drives;
+extern double sim_axle_latitude, sim_axle_longitude, sim_axle_heading; /* degrees */
 
 void sim_gnss_restart(void); /* it forgets its commands */
 void sim_gnss_take(const char *data, size_t size);

@@ -39,7 +39,8 @@ def charts(text):
     rows, settings = read(text)
     if "wheel_ratio" not in settings:  # recorded by a firmware before the benchmark
         return [], []
-    around, track = math.pi * settings["wheel_diameter"], settings["track_width"]
+    # Records from before issue 93 have the sizes as settings. Now they are constants of the firmware: wiki Mower-Hardware
+    around, track = math.pi * settings.get("wheel_diameter", 0.30), settings.get("track_width", 0.375)
     shaft_turns = {"left": settings["wheel_ratio"], "right": settings["wheel_ratio"], "blade": 1}  # for one wheel or blade turn
     times, steps = [], []
     for i, r in enumerate(rows):

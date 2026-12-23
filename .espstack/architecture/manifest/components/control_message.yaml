@@ -7,3 +7,4 @@ layer: algorithms
 description: "The table of the commands: who can send each one, and in which modes. Reads commands and setpoints, and writes acks, state and events. JSON of wiki Mower-Protocol."
 idf_requires: [espressif/cjson]
 interfaces: [{header: control_message.h}]
+uses: [geometry.h]

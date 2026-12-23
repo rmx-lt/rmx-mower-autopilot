@@ -28,6 +28,7 @@ flowchart TD
     n_test_runner["test runner"]
   end
   subgraph n_algorithms["algorithms"]
+    n_axle_position["axle position"]
     n_battery_level["battery level"]
     n_bridge_frame["bridge frame"]
     n_certificate_check["certificate check"]
@@ -36,6 +37,7 @@ flowchart TD
     n_code_page["code page"]
     n_code_state["code state"]
     n_control_message["control message"]
+    n_geometry_table["geometry table"]
     n_gnss_message["gnss message"]
     n_metric_table["metric table"]
     n_motor_guard["motor guard"]
@@ -81,9 +83,12 @@ flowchart TD
   n_certificate_keeper --- n_certificate_check
   n_certificate_keeper --- n_certificate_request
   n_certificate_keeper --- n_flash_store
+  n_control_message --- n_geometry_table
   n_control_task --- n_mower_mode
   n_control_task --- n_control_message
   n_control_task --- n_metric_table
+  n_control_task --- n_axle_position
+  n_control_task --- n_geometry_table
   n_control_task --- n_system_meter
   n_control_task --- n_motion_control
   n_control_task --- n_battery_monitor
@@ -124,6 +129,7 @@ flowchart TD
   n_motion_control --- n_wheel_control
   n_motion_control --- n_motor_guard
   n_motion_control --- n_flash_store
+  n_motion_control --- n_geometry_table
   n_motor_bus --- n_flash_store
   n_motor_output_driver --- n_motor_bus
   n_name_server --- n_name_answer
@@ -164,7 +170,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task large
+  class n_flash_store,n_geometry_table,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task large
 ```
 
 | Layer | Holds |

@@ -81,10 +81,13 @@ flowchart TD
     n_motor_link["motor link"]
     n_flash_storage["flash storage<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record"]
     subgraph n_control["control"]
+      n_axle_position["axle position"]
       n_control_message["control message"]
       n_control_task["control task"]
+      n_geometry_table["geometry table"]
       n_metric_table["metric table"]
       n_mower_mode["mower mode"]
+      n_axle_position ~~~ n_geometry_table
       n_control_message ~~~ n_metric_table
       n_control_task ~~~ n_mower_mode
     end

@@ -1,6 +1,8 @@
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "axle_position.h"
 #include "battery_last.h"
 #include "certificate.h"
 #include "certificate_edit.h"
@@ -22,6 +24,7 @@
 #include "freertos/task.h"
 #include "gateway_link_power.h"
 #include "gateway_link_version.h"
+#include "geometry.h"
 #include "gnss.h"
 #include "internet.h"
 #include "internet_clock.h"
@@ -84,6 +87,8 @@ static int64_t s_restart_us; /* 0: no restart */
 static shown_t s_shown;
 static motion_status_t s_motion;
 static battery_status_t s_battery;
+static axle_position_t s_axle = {.heading = NAN};
+static gnss_position_t s_position = {.reading = UINT_MAX}; /* of the middle of the drive axle. The direction is the heading */
 static system_meter_t *s_meter; /* the last measurement, or NULL */
 static storage_fill_t s_fill;
 static unsigned s_second; /* of the telemetry for the server. 0: each metric is due */
@@ -157,13 +162,37 @@ static void send_changes(void)
     send_state(CONTROL_NONE);
 }
 
-static void measure_position(double out[METRIC_TABLE_METRICS], bool backward)
+static void read_wheels(float out[2])
 {
+    const float around = PI * geometry_get()->wheel_diameter / storage_settings_get(SETTING_WHEEL_RATIO);
+    for (int i = 0; i < 2; i++) out[i] = s_motion.speed[MOTION_LEFT + i] * around;
+}
+
+static void follow_position(void)
+{
+    static int64_t before;
+    const axle_position_size_t size = {.track_width = geometry_get()->track_width, .ahead = geometry_get()->antenna.x};
+    const int64_t now = esp_timer_get_time();
+    float wheels[2];
+    read_wheels(wheels);
+    axle_position_roll(&s_axle, &size, wheels[0], wheels[1], before ? (now - before) * 1e-6f : 0);
+    before = now;
     gnss_position_t p;
     gnss_read(&p);
+    if (p.reading == s_position.reading) return;
+    axle_position_look(&s_axle, &size, p.direction);
+    p.direction = isfinite(p.latitude) ? s_axle.heading : NAN;
+    if (isfinite(p.direction)) axle_position_move(&s_axle, &size, &p.latitude, &p.longitude);
+    else p.accuracy = hypotf(p.accuracy, size.ahead); /* the axle can be on each side of the antenna */
+    s_position = p;
+}
+
+static void measure_position(double out[METRIC_TABLE_METRICS])
+{
+    const gnss_position_t p = s_position;
     out[METRIC_TABLE_LATITUDE] = p.latitude;
     out[METRIC_TABLE_LONGITUDE] = p.longitude;
-    out[METRIC_TABLE_HEADING] = backward ? fmodf(p.direction + 180, 360) : p.direction;
+    out[METRIC_TABLE_HEADING] = p.direction;
     out[METRIC_TABLE_HEIGHT] = p.height;
     out[METRIC_TABLE_GROUND_SPEED] = p.speed;
     out[METRIC_TABLE_FIX] = p.answers ? (double)p.fix : NAN;
@@ -174,13 +203,14 @@ static void measure_position(double out[METRIC_TABLE_METRICS], bool backward)
 
 static void measure_drive(double out[METRIC_TABLE_METRICS])
 {
-    const float around = PI * storage_settings_get(SETTING_WHEEL_DIAMETER), ratio = storage_settings_get(SETTING_WHEEL_RATIO);
-    const float left = s_motion.speed[MOTION_LEFT] / ratio, right = s_motion.speed[MOTION_RIGHT] / ratio;
-    measure_position(out, left + right < 0);
-    out[METRIC_TABLE_LEFT_SPEED] = left * around;
-    out[METRIC_TABLE_RIGHT_SPEED] = right * around;
-    out[METRIC_TABLE_LEFT_RPM] = left * 60;
-    out[METRIC_TABLE_RIGHT_RPM] = right * 60;
+    const float ratio = storage_settings_get(SETTING_WHEEL_RATIO);
+    float wheels[2];
+    read_wheels(wheels);
+    measure_position(out);
+    out[METRIC_TABLE_LEFT_SPEED] = wheels[0];
+    out[METRIC_TABLE_RIGHT_SPEED] = wheels[1];
+    out[METRIC_TABLE_LEFT_RPM] = s_motion.speed[MOTION_LEFT] / ratio * 60;
+    out[METRIC_TABLE_RIGHT_RPM] = s_motion.speed[MOTION_RIGHT] / ratio * 60;
     out[METRIC_TABLE_BLADE_ON] = s_mode.test == MOWER_MODE_NO_TEST ? s_mode.blade : s_motion.duty[MOTION_BLADE] != 0;
     out[METRIC_TABLE_BLADE_RPM] = s_motion.speed[MOTION_BLADE] * 60;
 }
@@ -280,7 +310,7 @@ static void drive(void)
 {
     const float max = limit(0), manual = limit(CONTROL_MESSAGE_LIMITS - 1);
     const float top = fminf(max > 0 ? max : INFINITY, manual > 0 ? manual : INFINITY);
-    const float top_turn = 2 * top / storage_settings_get(SETTING_TRACK_WIDTH); /* on the spot, the wheels then run at top */
+    const float top_turn = 2 * top / geometry_get()->track_width; /* on the spot, the wheels then run at top */
     motion_drive(fminf(fmaxf(s_mode.forward, -top), top), fminf(fmaxf(s_mode.turn, -top_turn), top_turn), s_mode.blade ? s_blade_rpm : 0);
 }
 
@@ -498,6 +528,7 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_TASKS: return tell(write_tasks, text, result);
     case CONTROL_MESSAGE_MEMORY: return tell(write_memory, text, result);
     case CONTROL_MESSAGE_NETWORK: return tell(write_network, text, result);
+    case CONTROL_MESSAGE_GEOMETRY: return tell(control_message_write_geometry, text, result);
     case CONTROL_MESSAGE_BLADE: {
         const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
         if (!error) s_blade_rpm = c->rpm;
@@ -595,6 +626,7 @@ static void run(void *arg)
         motion_read(&s_motion);
         internet_motors_set(!motors_off());
         battery_last_read(&s_battery);
+        follow_position();
         watch();
         expire(esp_timer_get_time());
         if (s_mode.moving) drive();
@@ -620,6 +652,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = motion_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = gnss_init();
+    if (err == ESP_OK) err = geometry_init();
     if (err == ESP_OK) err = internet_motors_init();
     if (err == ESP_OK) err = storage_settings_init();
     if (err == ESP_OK) err = storage_edit_init();

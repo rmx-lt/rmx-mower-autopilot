@@ -68,6 +68,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-055 | Restart by command | `restart` works in `idle` and in `fault`, on each connection. The mower answers first. Before it restarts, the motors are off, no test runs and changed speed limits are stored. |
 | F-REQ-056 | Condition | `status`, `tasks`, `memory` and `network` tell the condition of the mower in each mode, on each connection, also to the side that is not in control. An answer has at most 4096 bytes. A value that is not known is `null`. No answer holds a secret, an address, the name of a Wi-Fi client, or an identity of the modem or the SIM card. |
 | F-REQ-057 | Condition without a disturbance | The mower measures the load, the tasks and the memory every 10 s, also when nobody asks. A question reads the last measurement, so any number of questions changes nothing for the motors. |
+| F-REQ-058 | Sizes | `geometry` tells the shape of the mower, its wheels, blade and antenna, in each mode and on each connection. The sizes are constants of the firmware, and the mower drives with the same values. No setting holds a size. |
 
 ## Position
 
@@ -80,9 +81,11 @@ The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/
 | F-REQ-082 | Direction | The direction of movement is known while the antenna moves, and unknown while it stands still. |
 | F-REQ-083 | No false position | A damaged or cut message never changes the position. After 1 s without a good message, the position is unknown. |
 | F-REQ-084 | Module missing or restarted | Without the GNSS module, the rest of the firmware works. When the module starts later or again, the position comes back without help. |
-| F-REQ-085 | Position for a person and for the app | One command over USB shows the place with 8 decimals, and the quality. Each telemetry message has the same values, and `null` for a value that is not known. The heading in it is where the front of the mower points, also when the mower drives backward. |
+| F-REQ-085 | Position for a person and for the app | One command over USB shows the place with 8 decimals, and the quality. Each telemetry message has these values too, and `null` for a value that is not known. The heading in it is where the front of the mower points, also when the mower drives backward. The place in it is the one of the mower. |
 | F-REQ-086 | A silent module is reported | A module that sends no good message looks different from a module without satellites, over USB and in the telemetry. The log says when the module becomes silent for 3 s, and when it answers again. |
 | F-REQ-087 | The place stays private | Only the command for the place and the telemetry show the place. The log, `status` and the test records never do. |
+| F-REQ-088 | The place of the mower | Each position that leaves the mower in a message is the middle of the drive axle, not the antenna. A turn on the spot does not move it. While the heading is unknown, the place of the antenna takes its place, and the accuracy includes this distance. The command over USB shows the antenna. |
+| F-REQ-089 | Heading | The heading comes from the movement of the antenna while the mower drives forward or backward. While it stands or turns on the spot, the wheel encoders keep the last heading up to date. It is unknown until the first movement forward or backward after a start. |
 
 ## Link to the gateway board
 

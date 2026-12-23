@@ -232,11 +232,18 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. A person drives. The position, the speeds, the battery voltage and the blade come each second. The steering is not slower than without them.
 4. The line is lost for some seconds. The values of this time are missing, and the newest ones come at once after it.
 
+### SC-37 The mower turns on the spot
+
+1. The mower starts. The map shows its place without a direction.
+2. The mower drives one metre. The map shows where its front points.
+3. The mower turns on the spot, and then stands. The front on the map turns with the mower, and the place stays.
+4. The app draws the mower to scale, with the sizes that the mower told.
+
 ## Out of scope
 
 - NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - Events and fast measurements over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
-- The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
+- RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.

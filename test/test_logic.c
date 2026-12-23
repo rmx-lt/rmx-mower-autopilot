@@ -1,5 +1,6 @@
 #include <math.h>
 #include <string.h>
+#include "axle_position.h"
 #include "battery_level.h"
 #include "bridge_frame.h"
 #include "cJSON.h"
@@ -194,8 +195,8 @@ static void command_tests(void)
 {
     test_command_t c = test_command_parse("  duty 100 -50.5 0 3 ");
     CHECK(c.kind == TEST_COMMAND_DUTY && c.value[0] == 100 && c.value[1] == -50.5f && c.value[3] == 3);
-    c = test_command_parse("set wheel_diameter 0.27");
-    CHECK(c.kind == TEST_COMMAND_SET && strcmp(c.name, "wheel_diameter") == 0 && c.value[0] == 0.27f);
+    c = test_command_parse("set wheel_ratio 0.27");
+    CHECK(c.kind == TEST_COMMAND_SET && strcmp(c.name, "wheel_ratio") == 0 && c.value[0] == 0.27f);
     c = test_command_parse("run steps");
     CHECK(c.kind == TEST_COMMAND_RUN && strcmp(c.name, "steps") == 0);
     c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
@@ -650,8 +651,8 @@ static void server_state_tests(void)
 
 /* The server reads the catalogue again only with a new revision. After a change of the table, raise REVISION in metric_table.c, and put the new
  * numbers here. */
-#define CATALOGUE_REVISION 1
-#define CATALOGUE_CHECKSUM 3189543848u
+#define CATALOGUE_REVISION 2
+#define CATALOGUE_CHECKSUM 1526013507u
 
 static void metric_tests(void)
 {
@@ -705,6 +706,58 @@ static void metric_tests(void)
     free(text);
 }
 
+static void axle_tests(void)
+{
+    static const axle_position_size_t size = {.track_width = 0.375f, .ahead = 0.18f};
+    axle_position_t a = {.heading = NAN};
+    double latitude = 60, longitude = 20;
+    axle_position_move(&a, &size, &latitude, &longitude);
+    CHECK(latitude == 60 && longitude == 20);
+
+    /* A turn on the spot gives no first heading, and a drive gives it after 0.4 s. */
+    for (int i = 0; i < 10; i++) {
+        axle_position_roll(&a, &size, -0.2f, 0.2f, 0.1f);
+        axle_position_look(&a, &size, 10);
+    }
+    CHECK(isnan(a.heading));
+    for (int i = 0; i < 4; i++) {
+        CHECK(isnan(a.heading));
+        axle_position_roll(&a, &size, 0.2f, 0.2f, 0.1f);
+        axle_position_look(&a, &size, 90);
+    }
+    CHECK_NEAR(a.heading, 90, 0.01);
+
+    /* The antenna is 0.18 m east of the axle. At 60 degrees north, a degree of longitude is half as long. */
+    axle_position_move(&a, &size, &latitude, &longitude);
+    CHECK_NEAR(latitude, 60, 1e-9);
+    CHECK_NEAR((20 - longitude) * 111195 / 2, 0.18, 1e-4);
+
+    /* The wheels turn it to the left by a quarter turn. While it stands, nothing changes, whatever the antenna says. */
+    const float quarter = 3.14159265f / 2 * 0.375f / 2;
+    axle_position_roll(&a, &size, -quarter, quarter, 1);
+    CHECK_NEAR(remainderf(a.heading, 360), 0, 0.01);
+    for (int i = 0; i < 50; i++) {
+        axle_position_roll(&a, &size, 0, 0, 0.1f);
+        axle_position_look(&a, &size, 200);
+    }
+    CHECK_NEAR(remainderf(a.heading, 360), 0, 0.01);
+
+    /* Backward the antenna moves south, and the front still points north. The first look belongs to the way before. */
+    axle_position_look(&a, &size, NAN);
+    for (int i = 0; i < 50; i++) {
+        axle_position_roll(&a, &size, -0.2f, -0.2f, 0.1f);
+        axle_position_look(&a, &size, 180);
+    }
+    CHECK_NEAR(remainderf(a.heading, 360), 0, 0.01);
+
+    /* Somebody turned the lifted mower by 60 degrees: a drive of some seconds finds it. */
+    for (int i = 0; i < 60; i++) {
+        axle_position_roll(&a, &size, 0.2f, 0.2f, 0.1f);
+        axle_position_look(&a, &size, 300);
+    }
+    CHECK_NEAR(a.heading, 300, 0.5);
+}
+
 int main(void)
 {
     CHECK(psa_crypto_init() == PSA_SUCCESS);
@@ -722,6 +775,7 @@ int main(void)
     code_state_tests();
     server_state_tests();
     metric_tests();
+    axle_tests();
     page_tests();
     name_tests();
     gnss_tests();

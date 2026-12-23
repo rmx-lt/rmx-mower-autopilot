@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: geometry_table
+subsystem: control
+feature: geometry
+layer: algorithms
+description: "Holds the sizes of wiki Mower-Hardware, section Geometry."

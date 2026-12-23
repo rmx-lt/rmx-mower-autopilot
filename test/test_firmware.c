@@ -342,7 +342,7 @@ static void link_tests(void)
     sim_clear();
     CHECK(sim_link_open("https://app.rmx.lt"));
     sim_run(0.3);
-    HEARD("\"type\":\"state\",\"data\":{\"protocol\":\"0.4\",\"boot\":1,");
+    HEARD("\"type\":\"state\",\"data\":{\"protocol\":\"0.7\",\"boot\":1,");
     HEARD("\"partition\":\"ota_0\",\"mode\":\"idle\",\"control\":null");
     HEARD("\"speed_limit\":{\"max\":1,\"transit\":0.8,\"edge\":0.3,\"fill\":0.5,\"manual\":0.8}");
     HEARD("\"type\":\"telemetry\"");
@@ -720,15 +720,16 @@ static void position_report_tests(void)
     type("position", 0.5);
     SAID("latitude 12.34567891, longitude -45.67891234, height 60.210 m\nposition: rtk_fixed, 28 satellites, accuracy 0.050 m, "
          "speed 0.40 m/s, direction 271.5 degrees, corrections 1.2 s old\n");
-    HEARD("\"position.lat\":12.34567891,\"position.lon\":-45.67891234,\"position.heading\":271.5,\"position.alt\":60.210,"
-          "\"position.speed\":0.40,\"gnss.fix\":4,\"gnss.sats\":28,\"gnss.accuracy\":0.050,\"gnss.correction_age\":1.2,");
+    /* The wheels stand, so the front is not known yet. */
+    HEARD("\"position.lat\":12.34567891,\"position.lon\":-45.67891234,\"position.heading\":null,\"position.alt\":60.210,"
+          "\"position.speed\":0.40,\"gnss.fix\":4,\"gnss.sats\":28,\"gnss.accuracy\":0.187,\"gnss.correction_age\":1.2,");
 
     /* Backward: the front of the mower points the other way. */
     command("manual_start\"");
-    steer(-0.3, 0, 1.5);
+    steer(-0.3, 0, 8);
     sim_clear();
     steer(-0.3, 0, 0.5);
-    HEARD("\"position.heading\":91.5,");
+    HEARD("\"position.heading\":91.");
 
     sim_gnss_kind = NULL;
     steer(0.3, 0, 1);
@@ -755,7 +756,7 @@ static void position_report_tests(void)
     sim_run(4);
     sim_clear();
     sim_run(0.5);
-    HEARD("\"position.lat\":12.34567891,");
+    HEARD("\"position.lat\":12.345678"); /* of the axle */
     CHECK(all_off());
 }
 
@@ -1546,6 +1547,7 @@ static void same_command_tests(void)
         {"memory\"", "\"internal\":{\"total\":440000,"},
         {"status\"", "\"reset\":\"power_on\""},
         {"tasks\"", "\"count\":40"},
+        {"geometry\"", "\"track_width\":0.375"},
         {"dance\"", "unknown_cmd"},
         {"ota\",\"version\":\"1.2.3\"", "unknown_cmd"},
         {"path_start\"", "unknown_cmd"},
@@ -1882,6 +1884,88 @@ static void measurement_tests(void)
     CHECK(sim_mutex_errors == 0);
 }
 
+/* A number of the newest telemetry over Wi-Fi. NAN: null */
+static double seen(const char *name)
+{
+    char text[80];
+    const char *last = NULL;
+    snprintf(text, sizeof text, "\"%s\":", name);
+    for (const char *c = sim_link_output(); (c = strstr(c, text)); c++) last = c + strlen(text);
+    CHECK(last);
+    return *last == 'n' ? NAN : atof(last);
+}
+
+/* How far the reported place is from the middle of the axle, in m */
+static double away(void)
+{
+    const double north = 111195, east = north * cos(sim_axle_latitude * M_PI / 180);
+    return hypot((seen("position.lat") - sim_axle_latitude) * north, (seen("position.lon") - sim_axle_longitude) * east);
+}
+
+/* Drives and then waits until it stands. Returns the largest distance of the reported place meanwhile. The heading must be right at the end. */
+static double go(double v, double w, double seconds, double degrees)
+{
+    double worst = 0;
+    for (int i = 0; i < seconds * 10 + 15; i++) {
+        sim_clear();
+        if (i < seconds * 10) steer(v, w, 0.1);
+        else sim_run(0.1);
+        sim_run(0.15);
+        worst = fmax(worst, away());
+    }
+    const double off = fabs(remainder(seen("position.heading") - sim_axle_heading, 360));
+    printf("v %g w %g: heading off by %.2f degrees, place at most by %.3f m, at the end by %.3f m\n", v, w, off, worst, away());
+    CHECK(off < degrees && away() < 0.18 * degrees / 57 + 0.002);
+    return worst;
+}
+
+static void place_tests(void)
+{
+    sim_gnss_drives = true;
+    sim_gnss_kind = "NARROW_INT";
+    sim_gnss_speed_deviation = 0.02;
+    CHECK(sim_link_open(NULL));
+    command("geometry\"");
+    HEARD("\"result\":{\"outline\":[[-0.15,0.1375],[-0.15,-0.1375],[0.205,-0.1375],[0.2675,-0.2],[0.3675,-0.2],[0.43,-0.1375],[0.43,0.1375],[0.3675,0.2],"
+          "[0.2675,0.2],[0.205,0.1375]],\"wheels\":{\"track_width\":0.375,\"diameter\":0.3,\"width\":0.05},\"antenna\":[0.18,0],"
+          "\"blades\":[{\"centre\":[0.18,0],\"diameter\":0.22}],\"cut_width\":0.22}");
+    type("settings", 0.5);
+    CHECK(!said("track_width") && !said("wheel_diameter"));
+
+    /* Before it moves: the place of the antenna, and the accuracy says it. A turn on the spot does not tell where the front is. */
+    command("manual_start\"");
+    sim_run(0.5);
+    CHECK(isnan(seen("position.heading")));
+    CHECK_NEAR(away(), 0.18, 0.002);
+    CHECK_NEAR(seen("gnss.accuracy"), hypot(0.05, 0.18), 0.001);
+    steer(0, 1, 3);
+    sim_run(1);
+    CHECK(isnan(seen("position.heading")));
+
+    go(0.4, 0, 3, 3);
+    CHECK_NEAR(seen("gnss.accuracy"), 0.05, 0.001);
+    CHECK(go(0, 1.5, 6, 3) < 0.03 && go(0, -2.5, 6, 3) < 0.03); /* more than one whole turn, and the place stays */
+    go(0.3, 0.5, 4, 5);
+    go(-0.3, 0, 3, 5);
+    go(-0.3, -0.4, 4, 5);
+    for (int i = 0; i < 5; i++) { /* from one way to the other, without a pause */
+        steer(0, 2, 0.6);
+        steer(0.4, 0, 0.6);
+        steer(0, -2, 0.6);
+        steer(-0.4, 0, 0.6);
+    }
+    go(0.4, 0.8, 3, 5);
+
+    /* The place is not known, and the wheels keep the heading for later. */
+    sim_gnss_kind = NULL;
+    sim_clear();
+    steer(0, 1, 1);
+    CHECK(isnan(seen("position.heading")) && isnan(seen("position.lat")));
+    sim_gnss_kind = "NARROW_INT";
+    go(0, 1, 1, 5);
+    CHECK(sim_mutex_errors == 0);
+}
+
 static void end_at_restart(void)
 {
     CHECK(storage_settings_get(SETTING_LIMIT_MANUAL) == 0.55f && sim_saves_while_moving == 0);
@@ -1929,7 +2013,7 @@ static void server_tests(void)
 
     log_in();
     CHECK(strcmp(sim_broker_name(), "mower-01") == 0 && strcmp(sim_broker_status(), "online") == 0);
-    CHECK(sim_broker_states == 1 && reported("\"protocol\":\"0.4\"") && reported("\"boot\":1") && reported("\"mode\":\"idle\""));
+    CHECK(sim_broker_states == 1 && reported("\"protocol\":\"0.7\"") && reported("\"boot\":1") && reported("\"mode\":\"idle\""));
     type("status", 0.1);
     SAID("server: online for ");
     sim_clear();
@@ -2123,7 +2207,7 @@ int main(int count, char **arguments)
     sim_sda_stuck = true;
     if (strcmp(only, "restart") == 0) {
         sim_flash_file(CERTIFICATES "/flash.bin", false);
-    } else if (!only[0] || strcmp(only, "internet") == 0) { /* the others start without a certificate */
+    } else if (!only[0] || strcmp(only, "internet") == 0 || strcmp(only, "place") == 0) { /* the others start without a certificate */
         char *old = read_certificate("mower");
         sim_store_old_certificate(old);
         free(old);
@@ -2185,6 +2269,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "server_drive") == 0) server_drive_tests();
         else if (strcmp(only, "condition") == 0) condition_tests();
         else if (strcmp(only, "measurements") == 0) measurement_tests();
+        else if (strcmp(only, "place") == 0) place_tests();
         else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);
         else restart_tests();
         printf("%s: all passed\n", only);

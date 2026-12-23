@@ -36,7 +36,7 @@ import urllib.request
 # The name of the side in the state. `second` goes to the broker without the server, and only the simulated mower has it.
 CONNECTIONS = {"wifi": "link", "second": "server", "server": "server"}
 CONDITION = {"status": "uptime reset clock temperature load gateway log_level crash_report parts", "tasks": "count tasks",
-             "memory": "internal psram nvs", "network": "lte server ntrip wifi"}
+             "memory": "internal psram nvs", "network": "lte server ntrip wifi", "geometry": "outline wheels antenna blades cut_width"}
 TIMEOUT = 0.4  # seconds from the last setpoint until the mower stops by itself
 OFF = (0, 0, 0)  # the directions of the left wheel, the right wheel and the blade
 PART = 2048  # characters of a certificate in one message

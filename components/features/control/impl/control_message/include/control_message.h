@@ -23,6 +23,7 @@ typedef enum {
     CONTROL_MESSAGE_TASKS,
     CONTROL_MESSAGE_MEMORY,
     CONTROL_MESSAGE_NETWORK,
+    CONTROL_MESSAGE_GEOMETRY,
     CONTROL_MESSAGE_RESTART
 } control_message_kind_t;
 
@@ -118,7 +119,7 @@ void control_message_read_command(const char *json, control_message_command_t *o
 
 bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out);
 
-/* The results of the four commands that read the condition. The caller frees the texts. NULL without memory. */
+/* The results of the commands that read something. The caller frees the texts. NULL without memory. */
 char *control_message_write_status(const control_message_status_t *status);
 
 char *control_message_write_tasks(unsigned count, const control_message_task_t *tasks, unsigned listed);
@@ -126,6 +127,8 @@ char *control_message_write_tasks(unsigned count, const control_message_task_t *
 char *control_message_write_memory(const control_message_heap_t *internal, const control_message_heap_t *external, float settings, float identity);
 
 char *control_message_write_network(const control_message_network_t *network);
+
+char *control_message_write_geometry(void);
 
 /* The caller frees the texts. NULL without memory. time is Unix time, or 0 while the clock is not set. */
 char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result, double time);

@@ -253,7 +253,7 @@ position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
 |---|---|
 | Quality | `none`, `single` (satellites only), `dgps`, `rtk_float` or `rtk_fixed` (about 2 cm). The names are the ones of [Mower-Protocol §16.4](Mower-Protocol#164-keys) |
 | Accuracy | One standard deviation of the horizontal error, as the module estimates it |
-| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, and below 3 times the error of the speed that the module estimates, because then it is only noise. A still antenna with weak reception showed up to 0.6 m/s (2026-12-23). When the mower drives backward, it points backward. The telemetry has the heading instead, where the front of the mower points |
+| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, and below 3 times the error of the speed that the module estimates, because then it is only noise. A still antenna with weak reception showed up to 0.6 m/s (2026-12-23). When the mower drives backward, it points backward. The telemetry has the heading instead ([below](#the-place-and-the-heading-of-the-mower)) |
 | Corrections | The age of the RTK corrections. It is not shown without corrections |
 
 - `status` does not show the latitude and the longitude, because people copy it into public issues. The log and the file of `tools/link_test.py` do not have them either. Do not publish what `position` shows.
@@ -261,7 +261,19 @@ position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
 - After 1 s without a good message, the position is unknown. The last known position is never kept longer.
 - After 3 s without a good message, the firmware tells the module again to send. So a module that starts later, or restarts, needs no help.
 - When the module does not answer, `status` and `position` say `the GNSS module does not answer`, the log says it once, and the telemetry has `null` for the quality and the satellites. Everything else works. With an antenna that sees no satellites, the quality is `none`.
-- It is the place of the antenna, not of the drive axle.
+- `position` and `status` over USB show the place of the antenna. The telemetry shows the middle of the drive axle.
+
+### The place and the heading of the mower
+
+The mower turns about the middle of its drive axle, and the antenna is 0.18 m in front of it ([Mower-Hardware](Mower-Hardware#geometry)). So each position in the telemetry is corrected to the middle of the axle.
+
+- While the mower drives forward or backward, the heading follows the direction in which the antenna moves, within about 1 s. In a curve the antenna also moves to the side, and the wheel speeds correct this.
+- While the mower stands or turns on the spot, the wheel encoders keep the heading up to date.
+- After a start, the heading is unknown until the mower drives forward or backward for about half a second. Until then, `position.heading` is `null`, the position is the one of the antenna, and `gnss.accuracy` includes the 0.18 m.
+- When somebody lifts the mower and turns it, the heading is wrong until it drives again for some seconds.
+- The height is still the one of the antenna, because its height above the ground is not measured yet.
+
+In the simulation, a turn on the spot of more than 360 degrees moved the reported place by at most 7 mm, and the heading was less than 3 degrees wrong after each drive. The real module can be later than the simulated one, so the real mower must show the true values.
 
 ## Link to the gateway board
 
@@ -354,7 +366,8 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - After a failed or lost login, it waits 2 s, 4 s, 8 s and so on, up to 60 s, and up to 5 minutes after a refused login. The waiting time starts again from 2 s only after a connection of 2 minutes. So two mowers with the same name do not push each other out without a pause. When the internet comes back, or a new certificate is stored, the next login comes at once.
 - While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
-- The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, not even `stop`. This firmware answers `ota` with `unknown_cmd` until the update is built.
+- The mower reports protocol version 0.7. The server sends commands to each version from 0.5 on. A command that this firmware does not have yet gets `unknown_cmd`, for example `ota`.
+- The server asks once for the sizes of the mower with `geometry`, and again after a new firmware. The sizes are constants in `geometry_table.c`, and the mower drives with the same values.
 - The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)). No events yet.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
@@ -371,7 +384,7 @@ Losses at the same time, on a computer with a delay of 40 ms one way. These are 
 | The server restarts while the line is lost, and the mode changes meanwhile | 7 to 8 s after the line came back, with the new mode |
 | The mower restarts with a command in hand | 1 s after the start. The server shows the command as failed with `mower_restarted`, and the mower does not run it later |
 
-The commands ran in the same way, with a copy of the firmware that reports version 0.5, because the server sends no command to version 0.4. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
+The commands ran in the same way, at first with a copy of the firmware that reported version 0.5. Since the mower reports 0.7, they run without a change. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
 
 ### Driving through the server
 
@@ -458,8 +471,6 @@ If there is no answer, check TX and RX, then the supply, then the baud rate. The
 
 | Setting | Start value | Meaning |
 |---|---|---|
-| `wheel_diameter` | 0.30 m | Measured by the owner on 2026-12-16 |
-| `track_width` | 0.37 m | Between the tire centers: 0.32 m between the tires plus one tire width of 0.05 m, measured by the owner on 2026-12-16 |
 | `wheel_ratio` | 66 | Encoder turns for one wheel turn. Measured on the right wheel on 2026-12-16: 1833.39 encoder turns for 27.77 wheel turns. Then 116 wheel turns at 60 % duty (77 encoder turns per second) ended at the same spot. Both wheel motors are the same type (Bosch 0 390 241 509) |
 | `full_left`, `full_right` | 98, 140 | Encoder turns per second at 100 % duty, forward. From `benchmark` on 2026-12-16, without load |
 | `back_left`, `back_right` | 120, 107 | The same backward. Each wheel motor is faster in one direction |

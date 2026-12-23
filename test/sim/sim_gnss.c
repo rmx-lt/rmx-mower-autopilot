@@ -1,13 +1,17 @@
 #include "sim_gnss.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "gnss_seal.h"
+#include "sim.h"
 
 bool sim_gnss_connected = true, sim_gnss_damaged;
 const char *sim_gnss_kind = "SINGLE";
 double sim_gnss_latitude = 12.34567891, sim_gnss_longitude = -45.67891234, sim_gnss_speed, sim_gnss_speed_deviation = 0.04, sim_gnss_track = 271.5, sim_gnss_correction_age;
 int sim_gnss_refused;
+bool sim_gnss_drives;
+double sim_axle_latitude = 12.34567891, sim_axle_longitude = -45.67891234, sim_axle_heading = 30;
 
 static char s_line[128], s_out[4096];
 static size_t s_line_size, s_out_size;
@@ -50,8 +54,37 @@ void sim_gnss_take(const char *data, size_t size)
     }
 }
 
+/* 0.15 m of wheel radius, 66 turns of the motor for one of the wheel, 0.375 m between the wheels, the antenna 0.18 m in front.
+ * The speed is the mean since the last measurement, so it is late, as in the real module. */
+static void drive(void)
+{
+    static double before[2], old_latitude, old_longitude;
+    static bool started;
+    const double rad = M_PI / 180, north = 111195, east = north * cos(sim_axle_latitude * rad);
+    double way[2];
+    for (int i = 0; i < 2; i++) {
+        way[i] = started ? (sim_shaft[i].turns - before[i]) / 66 * M_PI * 0.3 : 0;
+        before[i] = sim_shaft[i].turns;
+    }
+    const double turn = (way[1] - way[0]) / 0.375, middle = sim_axle_heading * rad - turn / 2, forward = (way[0] + way[1]) / 2;
+    sim_axle_latitude += forward * cos(middle) / north;
+    sim_axle_longitude += forward * sin(middle) / east;
+    sim_axle_heading -= turn / rad;
+    sim_gnss_latitude = sim_axle_latitude + 0.18 * cos(sim_axle_heading * rad) / north;
+    sim_gnss_longitude = sim_axle_longitude + 0.18 * sin(sim_axle_heading * rad) / east;
+    const double x = (sim_gnss_longitude - old_longitude) * east, y = (sim_gnss_latitude - old_latitude) * north;
+    if (started) {
+        sim_gnss_speed = hypot(x, y) / s_period;
+        sim_gnss_track = fmod(atan2(x, y) / rad + 360, 360);
+    }
+    old_latitude = sim_gnss_latitude;
+    old_longitude = sim_gnss_longitude;
+    started = true;
+}
+
 static void measure(void)
 {
+    if (sim_gnss_drives) drive();
     char text[400], line[420];
     snprintf(text, sizeof text,
              "BESTNAVA,97,GPS,FINE,2190,364622000,0,0,18,9;%s,%s,%.11f,%.11f,60.2103,-8.4923,WGS84,0.0300,0.0400,0.0900,\"0\",%.3f,0.000,"

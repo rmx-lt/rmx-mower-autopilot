@@ -12,6 +12,7 @@ typedef enum { GNSS_FIX_NONE, GNSS_FIX_SINGLE, GNSS_FIX_DGPS, GNSS_FIX_RTK_FLOAT
 
 /* Of the antenna, all from one measurement. NAN: unknown. */
 typedef struct {
+    unsigned reading;       /* the number of the measurement. 0: none */
     bool answers;           /* false: no good message from the module, and nothing below is known */
     gnss_fix_t fix;
     unsigned satellites;    /* used for the position */

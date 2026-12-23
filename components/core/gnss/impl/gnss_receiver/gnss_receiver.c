@@ -54,6 +54,7 @@ static void run(void *arg)
     static char data[256];
     int64_t setup_us = 0;
     bool silent = false;
+    unsigned readings = 0;
     while (true) {
         const int64_t now = esp_timer_get_time();
         if (!setup_us || (now - s_position_us >= TRY_US && now - setup_us >= TRY_US)) {
@@ -70,7 +71,8 @@ static void run(void *arg)
             if (!gnss_message_read(&reader, data[i], &message)) continue;
             if (silent) ESP_LOGI(TAG, "the module answers again");
             silent = false;
-            const gnss_position_t position = position_of(&message);
+            gnss_position_t position = position_of(&message);
+            position.reading = ++readings;
             portENTER_CRITICAL(&s_lock);
             s_position = position;
             s_position_us = esp_timer_get_time();

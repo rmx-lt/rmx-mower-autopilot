@@ -29,8 +29,6 @@
 static const storage_list_item_t s_table[SETTING_COUNT] = {
     [SETTING_BUS_KHZ] = {"bus_khz", 50, 400, 400},
     [SETTING_BATTERY_SCALE] = {"battery_scale", 4, 6, 5.01f},
-    [SETTING_WHEEL_DIAMETER] = {"wheel_diameter", 0.05f, 1, 0.30f},
-    [SETTING_TRACK_WIDTH] = {"track_width", 0.1f, 2, 0.37f},
     [SETTING_WHEEL_RATIO] = {"wheel_ratio", 1, 500, 66},
     [SETTING_FULL_LEFT] = {"full_left", 5, 200, 98},
     [SETTING_FULL_RIGHT] = {"full_right", 5, 200, 140},

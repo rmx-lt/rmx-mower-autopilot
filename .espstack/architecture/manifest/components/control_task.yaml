@@ -10,11 +10,14 @@ uses:
   - mower_mode.h
   - control_message.h
   - metric_table.h
+  - monitor_task.h
   - axle_position.h
   - geometry.h
   - system_meter.h
   - motion.h
   - battery_last.h
+  - battery_now.h
+  - kept_text.h
   - gnss.h
   - storage_settings.h
   - storage_edit.h

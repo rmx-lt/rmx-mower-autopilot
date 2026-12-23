@@ -86,10 +86,13 @@ flowchart TD
       n_control_task["control task"]
       n_geometry_table["geometry table"]
       n_metric_table["metric table"]
+      n_monitor_task["monitor task"]
       n_mower_mode["mower mode"]
-      n_axle_position ~~~ n_geometry_table
-      n_control_message ~~~ n_metric_table
+      n_stream_table["stream table"]
+      n_axle_position ~~~ n_metric_table
+      n_control_message ~~~ n_monitor_task
       n_control_task ~~~ n_mower_mode
+      n_geometry_table ~~~ n_stream_table
     end
     subgraph n_link["link"]
       n_link_encryption["link encryption"]
@@ -123,11 +126,11 @@ flowchart TD
     end
     subgraph n_reporting["reporting"]
       n_broker_session["broker session"]
+      n_kept_text_ring["kept text ring"]
       n_server_link_task["server link task"]
       n_server_state["server state"]
-      p_n_broker_session[" "]
-      n_broker_session ~~~ n_server_state
-      n_server_link_task ~~~ p_n_broker_session
+      n_broker_session ~~~ n_server_link_task
+      n_kept_text_ring ~~~ n_server_state
     end
     subgraph n_modem_link["modem link"]
       n_bridge_channels["bridge channels"]
@@ -173,6 +176,7 @@ flowchart TD
   n_control --- n_processor
   n_control --- n_drive
   n_control --- n_power
+  n_control --- n_reporting
   n_control --- n_positioning
   n_control --- n_flash_storage
   n_certificates --- n_control
@@ -198,7 +202,6 @@ flowchart TD
   n_motor_link --- n_motor_output
   n_enrollment --- n_link
   n_certificates --- n_reporting
-  n_control --- n_reporting
   n_enrollment --- n_reporting
   n_online --- n_reporting
   n_reporting --- n_tests
@@ -218,5 +221,5 @@ flowchart TD
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_broker_session,p_n_internet_task pad
+  class p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_internet_task pad
 ```

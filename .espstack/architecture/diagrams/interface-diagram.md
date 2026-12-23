@@ -36,6 +36,7 @@ flowchart LR
   subgraph e_battery["battery (feature)"]
     h_battery["battery.h"]
     h_battery_last["battery_last.h"]
+    h_battery_now["battery_now.h"]
     subgraph n_battery_level["battery level"]
       h_battery_level["battery_level.h"]
     end
@@ -71,6 +72,7 @@ flowchart LR
     h_control_borrow["control_borrow.h"]
     h_control_connection["control_connection.h"]
     h_control_catalogue["control_catalogue.h"]
+    h_control_event["control_event.h"]
     subgraph n_axle_position["axle position"]
       h_axle_position["axle_position.h"]
     end
@@ -80,9 +82,18 @@ flowchart LR
     n_control_task["control task"]
     subgraph n_metric_table["metric table"]
       h_metric_table["metric_table.h"]
+      h_metric_table_stream["metric_table_stream.h"]
+      h_metric_table_types["metric_table_types.h"]
+    end
+    subgraph n_monitor_task["monitor task"]
+      h_monitor_task["monitor_task.h"]
     end
     subgraph n_mower_mode["mower mode"]
       h_mower_mode["mower_mode.h"]
+    end
+    subgraph n_stream_table["stream table"]
+      h_stream_table["stream_table.h"]
+      h_stream_table_types["stream_table_types.h"]
     end
     subgraph n_system_meter["system meter"]
       h_system_meter["system_meter.h"]
@@ -209,6 +220,10 @@ flowchart LR
     h_geometry["geometry.h"]
     n_geometry_table["geometry table"]
   end
+  subgraph e_kept_text["kept text (core)"]
+    h_kept_text["kept_text.h"]
+    n_kept_text_ring["kept text ring"]
+  end
   n_main["main"]
   n_battery_monitor --> h_battery_sensor_driver
   n_battery_monitor --> h_battery_level
@@ -223,11 +238,14 @@ flowchart LR
   n_control_task --> h_mower_mode
   n_control_task --> h_control_message
   n_control_task --> h_metric_table
+  n_control_task --> h_monitor_task
   n_control_task --> h_axle_position
   n_control_task --> h_geometry
   n_control_task --> h_system_meter
   n_control_task --> h_motion
   n_control_task --> h_battery_last
+  n_control_task --> h_battery_now
+  n_control_task --> h_kept_text
   n_control_task --> h_gnss
   n_control_task --> h_storage_settings
   n_control_task --> h_storage_edit
@@ -282,6 +300,9 @@ flowchart LR
   n_modem_test --> h_gateway_link_power
   n_modem_test --> h_gateway_link_power_key
   n_modem_test --> h_internet_pause
+  n_monitor_task --> h_stream_table
+  n_monitor_task --> h_stream_table_types
+  n_monitor_task --> h_metric_table_types
   n_motion_control --> h_motor_bus_close
   n_motion_control --> h_motor_output_driver
   n_motion_control --> h_motor_output_driver_close
@@ -304,9 +325,12 @@ flowchart LR
   n_server_link_task --> h_control_receive
   n_server_link_task --> h_control_connection
   n_server_link_task --> h_control_catalogue
+  n_server_link_task --> h_control_event
   n_server_link_task --> h_enrollment_login
   n_server_link_task --> h_internet
   n_server_link_task --> h_internet_clock
+  n_stream_table --> h_metric_table_stream
+  n_stream_table --> h_metric_table_types
   n_test_runner --> h_test_command
   n_test_runner --> h_test_sequence
   n_test_runner --> h_modem_test
@@ -335,6 +359,7 @@ flowchart LR
   n_motion_control ==>|implements| h_motion_duty
   n_battery_monitor ==>|implements| h_battery
   n_battery_monitor ==>|implements| h_battery_last
+  n_battery_monitor ==>|implements| h_battery_now
   n_test_runner ==>|implements| h_drive_test
   n_control_task ==>|implements| h_control_start
   n_control_task ==>|implements| h_control
@@ -343,6 +368,7 @@ flowchart LR
   n_control_task ==>|implements| h_control_borrow
   n_control_task ==>|implements| h_control_connection
   n_control_task ==>|implements| h_control_catalogue
+  n_control_task ==>|implements| h_control_event
   n_enrollment_task ==>|implements| h_enrollment_start
   n_enrollment_task ==>|implements| h_enrollment_page
   n_enrollment_task ==>|implements| h_enrollment_login
@@ -380,12 +406,16 @@ flowchart LR
   n_internet_task ==>|implements| h_internet_pause
   n_internet_task ==>|implements| h_internet_motors
   n_geometry_table ==>|implements| h_geometry
+  n_kept_text_ring ==>|implements| h_kept_text
+  h_metric_table -.-> h_metric_table_types
+  h_metric_table_stream -.-> h_metric_table_types
+  h_stream_table -.-> h_stream_table_types
   h_battery -.-> h_battery_last
   h_control_receive -.-> h_control
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet,e_geometry entry
+  class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet,e_geometry,e_kept_text entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_geometry api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_battery_now,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_control_event,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_geometry,h_kept_text api
   classDef main stroke-width:3px
   class n_main main
 ```

@@ -34,6 +34,8 @@ extern void (*sim_restart)(void); /* must not return. NULL: a restart is an erro
 void sim_store_old_certificate(const char *text); /* before sim_boot: what firmware without the partition of the identity stored */
 bool sim_has_old_certificate(void);
 void sim_flash_file(const char *path, bool save); /* the keys and the certificates, for a restart in another process */
+void sim_memory_file(const char *path, bool save); /* the number of the start, and the memory that a restart does not clear */
+int sim_running(const char *task); /* how many tasks with this name exist */
 extern int64_t sim_clock_shift_s; /* of the time server against the computer */
 extern bool sim_router_offered;
 extern char sim_names_network[6], sim_link_network[6], sim_page_network[6]; /* the networks that the servers are open to */

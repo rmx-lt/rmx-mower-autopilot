@@ -25,6 +25,7 @@
 #define MAX_SOCKETS 3 /* each one takes about 35 KB: the client, the next one, and one that says nothing */
 #define MAX_MESSAGE 4096
 #define QUEUED 32
+#define QUEUED_SAMPLES 16 /* one message of each stream */
 #define QUEUED_TELEMETRY 8 /* a slow link loses telemetry first, acks only when all places are taken */
 #define PING_US 1000000
 #define SILENCE_US 5000000
@@ -108,6 +109,7 @@ static void serve_client(void *arg)
 static void queue_message(const char *type, const char *json)
 {
     if (strcmp(type, "telemetry") == 0 && uxQueueMessagesWaiting(s_queue) >= QUEUED_TELEMETRY) return;
+    if (strcmp(type, "monitor") == 0 && uxQueueMessagesWaiting(s_queue) >= QUEUED_SAMPLES) return;
     const size_t size = strlen(type) + strlen(json) + sizeof "{\"type\":\"\",\"data\":}";
     char *text = malloc(size);
     if (!text) return;

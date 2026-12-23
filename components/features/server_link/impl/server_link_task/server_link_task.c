@@ -6,6 +6,7 @@
 #include "control.h"
 #include "control_catalogue.h"
 #include "control_connection.h"
+#include "control_event.h"
 #include "control_receive.h"
 #include "enrollment_login.h"
 #include "esp_log.h"
@@ -21,12 +22,14 @@
 
 #define TICK_MS 100
 #define WAITING_ANSWERS 16
+#define WAITING_SAMPLES 16 /* messages. A stream sends 5 per second */
 
 static const char *TAG = "server";
 static TaskHandle_t s_task;
 static unsigned s_mqtt_priority;
 static uint32_t s_mqtt_stack;
 static QueueHandle_t s_answers; /* texts from malloc. When one is lost, the server sends the command again */
+static QueueHandle_t s_samples; /* texts from malloc. When the line is slow, the new ones are lost */
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next five */
 static server_state_t s_state;
 static const char *s_missing = "it starts"; /* what the login needs. NULL: nothing */
@@ -60,10 +63,10 @@ static void take_note(broker_session_event_t event)
     if (event == BROKER_SESSION_REFUSED) enrollment_login_refused();
 }
 
-static void take_answer(const char *json)
+static void take_text(QueueHandle_t queue, const char *json)
 {
-    char *answer = strdup(json);
-    if (answer && xQueueSend(s_answers, &answer, 0) != pdTRUE) free(answer);
+    char *text = strdup(json);
+    if (text && xQueueSend(queue, &text, 0) != pdTRUE) free(text);
 }
 
 static void take_newest(char **place, const char *json, bool *missed)
@@ -77,10 +80,10 @@ static void take_newest(char **place, const char *json, bool *missed)
     free(old);
 }
 
-/* shortcut: events do not go to the server, until issue 92 */
 static void take_message(const char *type, const char *json)
 {
-    if (strcmp(type, "cmd/ack") == 0) take_answer(json);
+    if (strcmp(type, "cmd/ack") == 0) take_text(s_answers, json);
+    if (strcmp(type, "monitor") == 0) take_text(s_samples, json);
     if (strcmp(type, "state") == 0) take_newest(&s_report, json, &s_report_missed);
     if (strcmp(type, "telemetry") == 0) take_newest(&s_telemetry, json, NULL);
 }
@@ -170,6 +173,32 @@ static void send_catalogue(unsigned *part)
     free(text);
 }
 
+/* One at a time, in their order. An event stays in control until the broker has it. The server drops one that it gets again. */
+static void send_event(void)
+{
+    static broker_session_delivery_t sent;
+    static bool waiting;
+    static uint32_t number;
+    if (waiting) {
+        const broker_session_delivery_state_t state = broker_session_look(&sent);
+        if (state == BROKER_SESSION_WAITING) return;
+        if (state == BROKER_SESSION_DELIVERED) control_event_remove(number);
+        waiting = false;
+    }
+    char *event = control_event_read(&number);
+    if (event) waiting = broker_session_deliver("event", event, strlen(event), &sent);
+    free(event);
+}
+
+static void send_samples(bool up)
+{
+    char *text;
+    while (xQueueReceive(s_samples, &text, 0) == pdTRUE) {
+        if (up) broker_session_tell("monitor", text);
+        free(text);
+    }
+}
+
 /* Control sends the state at each start of the link, and then each change. */
 static void follow_link(void)
 {
@@ -191,7 +220,9 @@ static void follow_link(void)
         open = false;
         control_close(CONTROL_SERVER);
     }
-    if (!server_state_is_up(&state)) return;
+    const bool up = server_state_is_up(&state);
+    if (!up) send_samples(false);
+    if (!up) return;
     char *answer;
     while (xQueueReceive(s_answers, &answer, 0) == pdTRUE) {
         broker_session_publish("cmd/ack", answer, false);
@@ -207,6 +238,8 @@ static void follow_link(void)
     char *telemetry = take_out(&s_telemetry);
     if (telemetry) broker_session_tell("telemetry", telemetry);
     free(telemetry);
+    send_samples(true);
+    send_event();
     send_catalogue(&part);
 }
 
@@ -234,12 +267,14 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
     if (err == ESP_OK) err = control_receive_init();
     if (err == ESP_OK) err = control_connection_init();
     if (err == ESP_OK) err = control_catalogue_init();
+    if (err == ESP_OK) err = control_event_init();
     if (err == ESP_OK) err = enrollment_login_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;
     if (!s_answers) s_answers = xQueueCreate(WAITING_ANSWERS, sizeof(char *));
-    if (!s_answers) return ESP_ERR_NO_MEM;
+    if (!s_samples) s_samples = xQueueCreate(WAITING_SAMPLES, sizeof(char *));
+    if (!s_answers || !s_samples) return ESP_ERR_NO_MEM;
     control_connection_watch(CONTROL_SERVER, tell_condition);
     s_mqtt_priority = mqtt_priority;
     s_mqtt_stack = mqtt_stack_size;

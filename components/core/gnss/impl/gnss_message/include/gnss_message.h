@@ -18,8 +18,9 @@ typedef struct {
     double height;
     double latitude_deviation, longitude_deviation; /* m */
     double correction_age;                          /* s */
-    bool moves_known;                               /* speed and track are valid */
+    bool moves_known;                               /* the next three are valid */
     double speed, track;
+    double speed_deviation;                         /* m/s, INFINITY: the module did not send it */
 } gnss_message_t;
 
 /* All zero at the start */

@@ -331,6 +331,7 @@ static void gnss_tests(void)
     CHECK(m.moves_known && m.correction_age == 0);
     CHECK_NEAR(m.speed, 0.0014, 1e-9);
     CHECK_NEAR(m.track, 213.210639, 1e-9);
+    CHECK(isinf(m.speed_deviation)); /* the example has no such field */
 
     /* A wrong bit at any place is found, and the next message is whole again. The line end has no checksum. */
     char line[1200];
@@ -374,6 +375,11 @@ static void gnss_tests(void)
     };
     for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++) CHECK(read_sealed(kinds[i].text, &m) == 1 && m.kind == kinds[i].kind && m.satellites == 20);
     CHECK(!m.moves_known);
+    /* As the module on the board sent it, with an invented place */
+    CHECK(read_sealed("BESTNAVA,97,GPS,FINE,2190,364622000,0,0,18,9;SOL_COMPUTED,SINGLE,12.34567890123,-45.67890123456,60.2103,-8.4923,WGS84,5.3374,8.8067,"
+                      "9.1,\"0\",0.000,0.000,16,11,11,0,1,12,22,09,SOL_COMPUTED,DOPPLER_VELOCITY,0.000,0.000,0.0509,44.165417,0.0177,0.0511,0.0668", &m) == 1);
+    CHECK_NEAR(m.speed_deviation, 0.0668, 1e-9);
+    CHECK(m.satellites == 11 && m.moves_known);
 
     /* The checksum fits, but the content makes no sense. */
     static const char *const nonsense[] = {

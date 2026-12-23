@@ -7,7 +7,7 @@
 /* The fields of BESTNAVA after its header: Unicore N4 command manual, table 7-82 */
 enum {
     SOLUTION, KIND, LATITUDE, LONGITUDE, HEIGHT, LATITUDE_DEVIATION = 7, LONGITUDE_DEVIATION, CORRECTION_AGE = 11, SATELLITES = 14,
-    SPEED_SOLUTION = 21, SPEED_KIND, SPEED = 25, TRACK, FIELDS
+    SPEED_SOLUTION = 21, SPEED_KIND, SPEED = 25, TRACK, NEEDED, SPEED_DEVIATION = 29, FIELDS
 };
 
 static const struct {
@@ -48,9 +48,10 @@ static bool parse(char *line, size_t size, gnss_message_t *out)
     char *next = strchr(line, ';');
     if (strncmp(line, name, sizeof name - 1) != 0 || !next) return false;
 
-    const char *field[FIELDS];
+    const char *field[FIELDS] = {0};
     for (int i = 0; i < FIELDS; i++) {
-        if (!next) return false;
+        if (!next && i < NEEDED) return false;
+        if (!next) break;
         field[i] = ++next;
         next = strchr(next, ',');
         if (next) *next = 0;
@@ -73,6 +74,8 @@ static bool parse(char *line, size_t size, gnss_message_t *out)
     }
     m.moves_known = strcmp(field[SPEED_SOLUTION], "SOL_COMPUTED") == 0 && strcmp(field[SPEED_KIND], "NONE") != 0;
     if (m.moves_known && !(number(field[SPEED], 0, 1000, &m.speed) && number(field[TRACK], 0, 360, &m.track))) return false;
+    m.speed_deviation = INFINITY;
+    if (m.moves_known && field[SPEED_DEVIATION] && !number(field[SPEED_DEVIATION], 0, 1e6, &m.speed_deviation)) return false;
     *out = m;
     return true;
 }

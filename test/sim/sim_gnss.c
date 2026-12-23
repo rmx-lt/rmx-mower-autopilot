@@ -6,7 +6,7 @@
 
 bool sim_gnss_connected = true, sim_gnss_damaged;
 const char *sim_gnss_kind = "SINGLE";
-double sim_gnss_latitude = 12.34567891, sim_gnss_longitude = -45.67891234, sim_gnss_speed, sim_gnss_track = 271.5, sim_gnss_correction_age;
+double sim_gnss_latitude = 12.34567891, sim_gnss_longitude = -45.67891234, sim_gnss_speed, sim_gnss_speed_deviation = 0.04, sim_gnss_track = 271.5, sim_gnss_correction_age;
 int sim_gnss_refused;
 
 static char s_line[128], s_out[4096];
@@ -55,10 +55,10 @@ static void measure(void)
     char text[400], line[420];
     snprintf(text, sizeof text,
              "BESTNAVA,97,GPS,FINE,2190,364622000,0,0,18,9;%s,%s,%.11f,%.11f,60.2103,-8.4923,WGS84,0.0300,0.0400,0.0900,\"0\",%.3f,0.000,"
-             "47,28,28,0,16,12,02,09,%s,%s,0.000,0.000,%.4f,%.6f,0.0015,0.0200,0.0100",
+             "47,28,28,0,16,12,02,09,%s,%s,0.000,0.000,%.4f,%.6f,0.0015,0.0200,%.4f",
              sim_gnss_kind ? "SOL_COMPUTED" : "INSUFFICIENT_OBS", sim_gnss_kind ? sim_gnss_kind : "NONE", sim_gnss_latitude, sim_gnss_longitude,
              sim_gnss_correction_age, sim_gnss_kind ? "SOL_COMPUTED" : "INSUFFICIENT_OBS", sim_gnss_kind ? "DOPPLER_VELOCITY" : "NONE",
-             sim_gnss_speed, sim_gnss_track);
+             sim_gnss_speed, sim_gnss_track, sim_gnss_speed_deviation);
     gnss_seal(line, sizeof line, text);
     if (sim_gnss_damaged) line[80] ^= 1;
     say(line);

@@ -219,7 +219,7 @@ position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
 |---|---|
 | Quality | `none`, `single` (satellites only), `dgps`, `rtk_float` or `rtk_fixed` (about 2 cm). The names are the ones of [Mower-Protocol §16.4](Mower-Protocol#164-keys) |
 | Accuracy | One standard deviation of the horizontal error, as the module estimates it |
-| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, because then it is only noise. When the mower drives backward, it points backward |
+| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, and below 3 times the error of the speed that the module estimates, because then it is only noise. A still antenna with weak reception showed up to 0.6 m/s (2026-12-23). When the mower drives backward, it points backward |
 | Corrections | The age of the RTK corrections. It is not shown without corrections |
 
 - `status` does not show the latitude and the longitude, because people copy it into public issues.

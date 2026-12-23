@@ -624,6 +624,12 @@ static void gnss_tests(void)
         sim_gnss_track = tracks[i];
         CHECK_NEAR(position(0.5).direction, tracks[i], 1e-4);
     }
+    /* Weak reception: a still antenna seems to move. */
+    sim_gnss_speed_deviation = 0.2;
+    CHECK(isnan(position(0.5).direction));
+    sim_gnss_speed_deviation = 0.04;
+    CHECK_NEAR(position(0.5).direction, 0.1, 1e-4);
+    sim_gnss_speed_deviation = 0.001;
     sim_gnss_speed = 0.03;
     p = position(0.5);
     CHECK(p.fix == GNSS_FIX_RTK_FIXED && isnan(p.direction));

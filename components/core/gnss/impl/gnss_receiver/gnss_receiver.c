@@ -10,7 +10,9 @@
 #define READ_MS 100
 #define TOO_OLD_US 1000000
 #define TRY_US 3000000
-#define STANDS_STILL 0.1 /* m/s. Below it, the direction is only noise */
+/* A still antenna with weak reception measured up to 0.6 m/s, but never more than 2.4 times the deviation (2026-12-23). */
+#define MOVES 0.1 /* m/s */
+#define MOVES_DEVIATIONS 3
 
 /* The empty line ends a byte that the start of the UART can send. Without it, the module refuses the first command.
  * UNLOG stops what an earlier program asked for. */
@@ -38,7 +40,7 @@ static gnss_position_t position_of(const gnss_message_t *m)
     if (p.fix >= GNSS_FIX_DGPS) p.correction_age = m->correction_age;
     if (m->moves_known) {
         p.speed = m->speed;
-        if (m->speed >= STANDS_STILL) p.direction = m->track;
+        if (m->speed >= MOVES && m->speed >= MOVES_DEVIATIONS * m->speed_deviation) p.direction = m->track;
     }
     return p;
 }

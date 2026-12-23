@@ -7,7 +7,7 @@
 extern bool sim_gnss_connected;
 extern bool sim_gnss_damaged;     /* one wrong character in each message */
 extern const char *sim_gnss_kind; /* position type, NULL: no solution */
-extern double sim_gnss_latitude, sim_gnss_longitude, sim_gnss_speed, sim_gnss_track, sim_gnss_correction_age;
+extern double sim_gnss_latitude, sim_gnss_longitude, sim_gnss_speed, sim_gnss_speed_deviation, sim_gnss_track, sim_gnss_correction_age;
 extern int sim_gnss_refused; /* commands */
 
 void sim_gnss_restart(void); /* it forgets its commands */

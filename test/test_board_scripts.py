@@ -65,11 +65,17 @@ def test_guard(address, usb, folder):
 
 def test_supply():
     class Port:
-        def ask(self, line, pattern):
-            return re.search(pattern, f"battery {self.volts} V, level 0 %")
+        lines = []
+
+        def ask(self, line, pattern):  # as the real one: it returns at the line that fits, and the others come later
+            for text in ("firmware 1", f"battery {self.volts} V, level 0 %", "position: single, 9 satellites", "time: 12:00"):
+                self.lines.append((0, text))
+                if found := re.search(pattern, text):
+                    return found
     port = Port()
     port.volts = "11.00"
     assert board_test.supply(port) == 11
+    assert port.lines[-1][1].startswith("time: "), "a part of the answer comes later"
     port.volts = "10.99"
     try:
         board_test.supply(port)
@@ -77,6 +83,11 @@ def test_supply():
         assert "No test counts" in str(e)
     else:
         raise AssertionError("a test with a low battery")
+
+
+def test_log_limit():
+    lines = [{"part": "server", "text": "x" * 54}] * 25  # 3500 bytes: one full message before the last line
+    assert board_test.log_limit(lines[:1]) == 6 and board_test.log_limit(lines) == 14.6
 
 
 def test_results():
@@ -144,6 +155,7 @@ if __name__ == "__main__":
     logging.getLogger("websockets.server").setLevel(logging.CRITICAL)  # a killed client leaves a traceback
     test_results()
     test_supply()
+    test_log_limit()
     test_stored()
     for test in (test_drive, test_guard):
         with simulated(sys.argv[1]) as (address, usb), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

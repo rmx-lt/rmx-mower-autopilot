@@ -51,7 +51,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-041 | Wi-Fi password | Each mower has its own password of 12 to 63 characters. It is set over USB, stays after a restart and is never shown. Without a password there is no network. |
 | F-REQ-042 | Direct link | One phone or laptop at a time controls the mower over an encrypted WebSocket, with the messages of wiki Mower-Protocol §17. Only a page from `https://app.rmx.lt` or a program that is not a browser can use the link. |
 | F-REQ-043 | Name and internet | The mower answers for its own name on its network and refuses all other names. A phone keeps its mobile internet while it is on the network. |
-| F-REQ-044 | Certificate | The mower keeps the certificate of the link and its key. A new one comes over the link or over USB, and is used from the next connection without a restart. It replaces the old one only if the key fits, and over the link only if the name stays the same. The key is never shown. |
+| F-REQ-044 | Certificate | The mower keeps the certificate of the link and its key. A new one comes over the link or with a one-time code, and is used from the next connection without a restart. It replaces the old one only if the key fits, and over the link only if the name stays the same. The key is never shown. |
 | F-REQ-045 | Second connection | While a new connection opens, the setpoints of the open one have no gap of 0.5 s. |
 | F-REQ-046 | Only over the own Wi-Fi | The link and the answer for the own name exist only on the Wi-Fi network of the mower, never on its internet connection. |
 
@@ -59,10 +59,12 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 
 | ID | Title | Requirement |
 |---|---|---|
-| F-REQ-050 | Modes and commands | The mower is `idle`, `manual` or in `fault`. It obeys `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault` and `speed_limit` by the rules of wiki Mower-Protocol §5 and §8, the same for each side that sends them. |
+| F-REQ-050 | Modes and commands | The mower is `idle`, `manual` or in `fault`. It obeys `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault` and `speed_limit` by the rules of wiki Mower-Protocol §5 and §8, the same for each side that sends them. When more than one error applies, the answer is the first one in the order of §5.1. A command that comes again with the same id does not run again and gets the same answer. |
 | F-REQ-051 | Live driving | In `manual` the mower follows setpoints of forward speed and turn rate. After 0.5 s without one, the wheels and the blade stop, and the blade stays off until it is switched on again. |
 | F-REQ-052 | State and measurements | The controlling side gets the state on each change, the wheel speeds, blade and battery 5 times per second, and the events. |
 | F-REQ-053 | One side in control | The phone, the server and the tests over USB never drive at the same time. `stop` works from each of them at any time. |
+| F-REQ-054 | The same on every connection | A command has the same effect, errors and answer on each connection. Only the exceptions of wiki Mower-Protocol §5.1 are different. |
+| F-REQ-055 | Restart by command | `restart` works in `idle` and in `fault`, on each connection. The mower answers first. Before it restarts, the motors are off, no test runs and changed speed limits are stored. |
 
 ## Position
 
@@ -105,19 +107,52 @@ The agent wrote these requirements, F-REQ-026 and F-REQ-046 on 2026-12-23 from h
 | F-REQ-076 | Report | USB and the link show if the mower is online, since when, why not, and the signal in dBm. The signal is read once a minute and never stops the data. The messages of the link hold the time. |
 | F-REQ-077 | The repair does not stop a drive | While a wheel or the blade runs, the repair does not switch the modem off and does not let it join the network. It waits until all motors stand. It can still connect again without a restart of the modem. |
 
+## Certificates by one-time code
+
+The agent wrote these requirements and changed F-REQ-044 on 2026-12-23 from wiki Mower-Protocol §18 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/77, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-090 | Own key | The mower makes its own random private key at its first start. The key never leaves the board. No key, one-time code or certificate request is in a log or in an answer to a command. |
+| F-REQ-091 | One-time code | A mower gets its login certificate and its link certificate from the server with a one-time code that a person approves. It asks when one of them is missing or ended, or when the server refused the login certificate three times in a row. |
+| F-REQ-092 | Mobile data | The mower asks for a code only while a person has its page open. With a code, it asks for the certificates until the code ends, also when the page is closed. |
+| F-REQ-093 | Real server | The mower talks only to `https://app.rmx.lt`, checks its certificate, and follows no redirect. |
+| F-REQ-094 | Lost answers | After a lost answer or an error of the server, the mower asks again with growing waiting times up to 60 s. It waits as long as the server tells it. |
+| F-REQ-095 | Check before use | New certificates replace the old ones only if the keys and the names fit and none of them ended. Both change together, or none of them. |
+| F-REQ-096 | Not while it drives | The mower stores new certificates only while nobody controls it. |
+| F-REQ-097 | Page | `http://192.168.4.1/` shows the code, the link to the app and the state, and nothing else. It exists only on the Wi-Fi network of the mower, also without a certificate. Every other address answers 404. |
+| F-REQ-098 | Kept | The key and the certificates stay after a restart and after new firmware. |
+
+## Connection to the server
+
+The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to §7 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/78, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows. It removed F-REQ-027, the commands over USB that acted as a refused login: the real login took their place.
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-100 | Login | The mower logs in to `mqtt.rmx.lt` with its login certificate over an encrypted connection. It accepts only a certificate for that name from Let's Encrypt that did not end. It tries only with internet, a set clock and a login certificate. |
+| F-REQ-101 | Online and offline | The server sees the mower as online after each login. It sees it as offline within 30 s after the power or the line is gone. |
+| F-REQ-102 | State | The server gets the state of the mower each time that the link to it starts, and on each change. Each time that the server comes back is a new start, also after a few milliseconds. |
+| F-REQ-103 | Lost link | The link to the server counts as lost after 10 s without a break, not earlier. |
+| F-REQ-104 | Login again | A lost or failed login comes back without help, with waiting times that grow from 2 s to 60 s, and to 5 minutes after a refused login. They start again from 2 s only after a connection of 2 minutes, so two mowers with the same name do not push each other out without a pause. |
+| F-REQ-105 | Refused login | A login is refused when the server ends the connection after the mower accepted its certificate. The end comes as a TLS alert, or as a TCP reset that hides the alert. A lost line, no answer and a wrong certificate of the server are no refusals. New certificates are used at once, without a restart. |
+| F-REQ-106 | Nothing waits for the server | Driving, the Wi-Fi network of the mower and the tests never wait for the connection to the server. It opens only when enough memory stays free for the direct link. |
+| F-REQ-107 | Report | USB shows if the server is online, since when, and why not. |
+| F-REQ-108 | Commands of the server | The mower takes commands of up to 4096 bytes from the server and answers each one within 1 s on a good line. A lost command or a lost answer is repaired when the server sends the command again. A command that the broker kept from an earlier time never runs. |
+| F-REQ-109 | Stop of the server | `stop` from the server stops the motors at once, also when the phone drives and also in the moments when the link to the server starts or counts as lost. In those moments, the mower takes no other command from the server. |
+
 ## Firmware update
 
 The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/rmx-mower-autopilot/issues/98 and wiki Mower-Protocol §6 and §12, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
 
 | ID | Title | Requirement |
 |---|---|---|
-| F-REQ-100 | Update through the server | The command `ota` from the server replaces the firmware by the wanted version. Only the server can send it, and only in the mode `idle`. The app sees the reason when the mower refuses it. |
-| F-REQ-101 | Only our firmware | The mower starts a new version only if the whole file came without a change, it has the wanted version and size, and it is signed with the key whose fingerprint the running version holds. Without a fingerprint, the mower refuses every update. No eFuse is burned for this. |
-| F-REQ-102 | A failed update changes nothing | After a cancel, a lost connection, a loss of power or a wrong file, the mower runs the same version as before. |
-| F-REQ-103 | Way back | A new version stays only if it reaches the server within 5 minutes after its first start and does not restart before that. If not, the version before starts again without help. |
-| F-REQ-104 | Final answer | The server gets one final answer with the id of the command, also when the mower restarted in between: the new version and the one before, or the reason of the failure. |
-| F-REQ-105 | Motors during an update | The update stops the wheels and the blade, and starts only when they stand. Until its end, no side can start them, and `stop` cancels it before the restart. The battery is never a reason to refuse it. |
-| F-REQ-106 | Short loss | The download goes on at the same part after a loss of the connection of up to 5 minutes. |
+| F-REQ-120 | Update through the server | The command `ota` from the server replaces the firmware by the wanted version. Only the server can send it, and only in the mode `idle`. The app sees the reason when the mower refuses it. |
+| F-REQ-121 | Only our firmware | The mower starts a new version only if the whole file came without a change, it has the wanted version and size, and it is signed with the key whose fingerprint the running version holds. Without a fingerprint, the mower refuses every update. No eFuse is burned for this. |
+| F-REQ-122 | A failed update changes nothing | After a cancel, a lost connection, a loss of power or a wrong file, the mower runs the same version as before. |
+| F-REQ-123 | Way back | A new version stays only if it reaches the server within 5 minutes after its first start and does not restart before that. If not, the version before starts again without help. |
+| F-REQ-124 | Final answer | The server gets one final answer with the id of the command, also when the mower restarted in between: the new version and the one before, or the reason of the failure. |
+| F-REQ-125 | Motors during an update | The update stops the wheels and the blade, and starts only when they stand. Until its end, no side can start them, and `stop` cancels it before the restart. The battery is never a reason to refuse it. |
+| F-REQ-126 | Short loss | The download goes on at the same part after a loss of the connection of up to 5 minutes. |
 
 ## Quality
 

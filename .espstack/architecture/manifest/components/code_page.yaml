@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: code_page
+subsystem: enrollment
+feature: enrollment
+layer: algorithms
+description: "Writes the page of the mower for each state."
+interfaces: [{header: code_page.h}]

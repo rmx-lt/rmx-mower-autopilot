@@ -9,7 +9,7 @@
 #define SIM_RESTART 77
 #define SIM_IMAGE_MAX 0x20000
 
-extern const char *sim_flash_file; /* NULL: a restart is an error */
+extern const char *sim_restart_file; /* NULL: a restart is an error */
 
 /* Before sim_boot: the bootloader starts what is in the file, or the image. */
 void sim_firmware_start(void);

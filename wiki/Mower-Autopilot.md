@@ -28,7 +28,7 @@ cmake --build build/test
 ctest --test-dir build/test --output-on-failure -j 4
 ```
 
-`test_firmware` runs the whole firmware against a simulated mower. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
+`test_firmware` runs the whole firmware against a simulated mower. `first_code`, `lost_answer`, `enrollment` and `restart` run it against a simulated server that gives certificates. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
 
 ## Flash layout
 
@@ -36,14 +36,14 @@ The flash has 16 MB. The layout is in [`partitions.csv`](https://github.com/rmx-
 
 | Partition | Start | Size | Content |
 |---|---|---|---|
-| `nvs` | 0x9000 | 24 KB | The settings, the Wi-Fi password, the certificate of the direct link and its key |
+| `nvs` | 0x9000 | 24 KB | The settings and the Wi-Fi password. Also the certificate of the direct link and its key, if an older firmware stored them |
 | `phy_init` | 0xF000 | 4 KB | Not used |
 | `otadata` | 0x10000 | 8 KB | Which firmware starts. Empty: `ota_0` |
 | `ota_0` | 0x20000 | 4032 KB | Firmware |
 | `test_log` | 0x410000 | 1 MB | The last test record |
 | `ota_1` | 0x510000 | 4032 KB | Firmware, from the first update without USB on |
 | `coredump` | 0x900000 | 256 KB | Crash report. Not written yet: [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95) |
-| `identity` | 0x940000 | 64 KB | NVS (key-value storage) for the certificates and keys from the server. Not used yet: [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77) |
+| `identity` | 0x940000 | 64 KB | NVS (key-value storage) for the private key of the mower, its login certificate, and the certificate of the direct link with its key |
 | free | 0x950000 | 6848 KB | |
 
 - `idf.py flash` writes the firmware to `ota_0` and empties `otadata`, so the board starts the firmware that you flashed. It does not touch `nvs`, `test_log` and `identity`.
@@ -113,17 +113,29 @@ Without a password, or when the C6 does not answer, there is no network and ever
 
 The mower gives the client an address without a router, so a phone keeps its mobile internet. The mower also answers DNS questions: its own name gets `192.168.4.1`, and every other name is refused.
 
-### Certificate of the link
+### Certificates by one-time code
 
-The link is encrypted, so the mower needs a certificate and its private key. Without them the network is open, but every connection to the link is refused. The name in the certificate is the name of the mower on the link, for example `mower-01.direct.rmx.lt`.
+The mower needs two certificates from the server. The link is encrypted with the link certificate, for a name such as `mower-01.direct.rmx.lt`. With the login certificate, the mower logs in to the server. Without the link certificate the network is open, but every connection to the link is refused.
 
-1. Get the files in PEM format: the private key, the certificate of the mower, and the intermediate certificates. Together they have at most 8192 bytes.
-2. Run `python tools/mower_test.py COM5 cert <key file> <certificate file> <intermediate file>`. One file with everything in this order also works.
-3. Read the answer. The next connection uses the new certificate, without a restart.
+1. Join the Wi-Fi network of the mower and open `http://192.168.4.1`. The mower needs its internet connection for this.
+2. Wait until the page shows a code. Open the link next to it. A phone opens it over its mobile internet.
+3. Log in to the app, choose the name of the mower and approve the code.
+4. Wait until the page shows the name of the mower. The next connection uses the new certificate, without a restart.
 
-The mower checks that it can read everything, that the key fits the certificate, and that the name is under `direct.rmx.lt`. If a check fails, it says which one, and the old certificate stays. The key is not shown on the terminal or in the log.
+The rules are in [Mower-Protocol §18](Mower-Protocol#18-certificates-by-one-time-code). What this firmware adds:
 
-Later the app replaces the certificate over the link with the command `cert` ([Mower-Protocol §17.6](Mower-Protocol#176-certificate-of-the-link)). There, the name must be the name of the stored certificate. Over USB, any name under `direct.rmx.lt` is accepted.
+- The mower makes its private key at the first start. The random numbers for it come from the ADC (the converter that also measures the battery), so the key is made before the battery measurement starts.
+- The key and the certificates are in the partition `identity`. They stay after new firmware and after `idf.py flash`. An erase of the whole flash removes them, and then the mower needs a new code.
+- Both certificates are one entry in the flash, so a loss of power never leaves a new one next to an old one.
+- The mower stores certificates only when nobody controls it, because a write to the flash stops both processor cores for a moment. While somebody drives, the page still shows the code.
+- With less than 80 KB of free memory, the mower waits and does not ask the server.
+- Firmware before this change stored the link certificate in `nvs`, from a command over USB that does not exist any more. This firmware still reads it there. The first new certificate goes into `identity`, and the old one is removed. After that, the older firmware finds no certificate.
+
+When the server refuses the login certificate three times in a row, the mower also asks for new certificates ([Connection to the server](#connection-to-the-server)).
+
+The app can also replace only the link certificate, over the link with the command `cert` ([Mower-Protocol §17.6](Mower-Protocol#176-certificate-of-the-link)). There, the name must be the name of the stored certificate.
+
+The mower checks that it can read everything, that the keys fit the certificates, and that the names are right. If a check fails, it says which one, and the old certificates stay. No key, code or certificate request is on the terminal or in the log.
 
 Use a key of the type ECDSA P-256. The chip computes this curve in hardware, and a new connection takes about 100 ms. With an RSA key it took 0.75 s, and the setpoints of an open link would stop.
 
@@ -161,7 +173,7 @@ The range outdoors is not measured yet.
 
 The link is at `wss://<name in the certificate>/link`, port 443. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:
 
-- It supports the modes `idle`, `manual` and `fault`. The server link is not built yet, so the only sides that can drive are the direct link and the tests over USB.
+- It supports the modes `idle`, `manual` and `fault`. Only the direct link and the tests over USB can drive. Setpoints from the server follow in [rmx-mower-autopilot#86](https://github.com/rmx-lt/rmx-mower-autopilot/issues/86).
 - While a test runs over USB, the button counts down, or `log` prints, `manual_start` fails with `failed`. `stop` over the link ends the test and the countdown.
 - While the link drives, `run`, `set` and `log` over USB answer `busy`. `stop` over USB and the BOOT button end the mode `manual`.
 - `blade` with `on: true` fails with `failed` while no setpoints arrive, because the blade runs only together with them.
@@ -173,6 +185,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 - A connection without a sign of life for 5 s ends. The mower then drops the messages that the lost client did not confirm. Without that, TCP keeps 25 KB for each lost client and repeats them for many minutes, and after about ten losses the mower refuses every connection.
 - A new client closes the older one with the WebSocket code 4001 and the reason `replaced`. A client that gets it must not connect again by itself.
 - While a client drives, another one has 0.3 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.5 s without a setpoint, and the setpoints wait while a connection opens.
+- `restart` works in `idle` and in `fault`. The mower answers, waits one second, stops what started in that second, stores changed speed limits, and restarts. While a test runs over USB, it fails with `failed`.
 - `cert` fails with `failed` while a test runs over USB or the motors are not off yet. Send all parts again later.
 
 ### Test from a laptop
@@ -313,6 +326,28 @@ Results on the real boards on 2026-12-23, with the motors off:
 | Modem switched off | 10 s | After 60 s more. The mower switched the modem on by itself |
 | Open connection without data (a test build pretended it) | About 100 s at most, by the limits in the firmware | After 1.4 s more, in the same session of the modem |
 | Gateway board restarted with its reset pin | Not offline | The connection stayed open, and the next check of the host passed |
+
+## Connection to the server
+
+The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then the server shows it as online, with its state. The topics and the rules are in [Mower-Protocol §2 to §7](Mower-Protocol#2-version). `status` over USB shows if the server is online, since when, and why not.
+
+- The mower logs in when it has the internet, the time and a login certificate. It accepts only a certificate of the server from Let's Encrypt (the root certificates in `certs/`), for the right name and not ended.
+- After a failed or lost login, it waits 2 s, 4 s, 8 s and so on, up to 60 s, and up to 5 minutes after a refused login. The waiting time starts again from 2 s only after a connection of 2 minutes. So two mowers with the same name do not push each other out without a pause. When the internet comes back, or a new certificate is stored, the next login comes at once.
+- While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
+- A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
+- The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, not even `stop`. This firmware answers `ota` with `unknown_cmd` until the update is built.
+- The mower reads `cmd` and answers on `cmd/ack`. The status, the state and these answers go to the server, but no telemetry and no events yet.
+- `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
+- The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
+- With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
+
+The tests ran on a computer, with the real server and a real Mosquitto with the access rules of the server: login, refused login, restart of the server and of the broker, lost line, and a second mower with the same name. After a lost line, the server showed the mower as offline after 22 s.
+
+The commands ran in the same way, with a copy of the firmware that reports version 0.5, because the server sends no command to version 0.4. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
+
+### How a command is handled
+
+Every connection gives its commands to `control`, and only carries the messages. The table in `control_message` says for each command who can send it, in which modes, and if the sender must be in control. To add a command, add a line to that table and its work in `control_task`. To add a connection, add its name to `control_side_t` and to the texts of the state. No command changes. A host test sends the same list of commands over Wi-Fi and through the server, and compares each answer and each mode. The order of the errors is the one of [Mower-Protocol §5.1](Mower-Protocol#51-the-same-commands-on-every-connection).
 
 ## Update through the server
 

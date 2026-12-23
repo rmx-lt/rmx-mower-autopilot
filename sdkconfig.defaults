@@ -41,3 +41,17 @@ CONFIG_LWIP_SNTP_STARTUP_DELAY=n
 CONFIG_COMPILER_CXX_EXCEPTIONS=y
 # A new version that does not confirm itself is replaced by the one before at the next restart
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# The mower makes its own certificate request
+CONFIG_MBEDTLS_X509_CREATE_C=y
+CONFIG_MBEDTLS_X509_CSR_WRITE_C=y
+# Two web servers take 11, and the internet connection needs more
+CONFIG_LWIP_MAX_SOCKETS=16
+# A certificate that ended is not valid. The firmware opens no connection before it knows the time
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+# The server uses only Let's Encrypt, so no other issuer can make a certificate for a false server
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_NONE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="certs/rmx-ca-bundle.pem"
+CONFIG_MQTT_TRANSPORT_WEBSOCKET=n
+# The JSON reader calls itself for each level, and the stacks are small
+CONFIG_CJSON_NESTING_LIMIT=16

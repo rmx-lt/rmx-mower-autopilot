@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: certificate_request
+subsystem: certificates
+feature: certificate
+layer: algorithms
+description: "Makes the key of the mower, and writes the certificate request for it."
+idf_requires: [mbedtls]
+interfaces: [{header: certificate_request.h}]

@@ -5,7 +5,7 @@ usage: python test/make_certificates.py <folder> [name]
 Each <folder>/<file>.pem is what the mower takes: the private key, its certificate, and three intermediate ones. The size
 is the one of a real chain, about 5 KB. ca.pem is the CA for tools/link_test.py --ca. Needs cryptography.
   mower: the first one     next: the same name, a later end     other: for another name     foreign: not under direct.rmx.lt
-  mixed: the key does not fit     large: 8192 bytes
+  mixed: the key does not fit     large: 8192 bytes     ended: the same as mower, but it ended
 """
 import datetime
 import pathlib
@@ -64,6 +64,7 @@ def main(folder, name="mower-01.direct.rmx.lt"):
         "other": text(mower) + leaf(mower, later, "mower-77.direct.rmx.lt") + chain,
         "foreign": text(mower) + leaf(mower, later, "mower-01.example.com") + chain,
         "mixed": text(following) + first + chain,
+        "ended": text(mower) + leaf(mower, datetime.datetime(2026, 1, 2), name) + chain,
         "large": text(mower) + first + chain + chain[:chain.index(b"-----BEGIN", 1)] * 2,
     }
     files["large"] += b"\n" * (8192 - len(files["large"]))

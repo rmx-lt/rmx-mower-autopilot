@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: server_request
+subsystem: enrollment
+feature: enrollment
+layer: product_functions
+description: "Sends one request to the server over HTTPS and waits for the answer."
+idf_requires: [esp_http_client, esp_system, mbedtls]
+interfaces: [{header: server_request.h}]

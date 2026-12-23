@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: code_message
+subsystem: enrollment
+feature: enrollment
+layer: algorithms
+description: "Writes the requests to the server, and checks its answers."
+idf_requires: [espressif/cjson]
+interfaces: [{header: code_message.h}]

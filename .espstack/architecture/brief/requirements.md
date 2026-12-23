@@ -63,6 +63,8 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-051 | Live driving | In `manual` the mower follows setpoints of forward speed and turn rate. After 0.5 s without one, the wheels and the blade stop, and the blade stays off until it is switched on again. |
 | F-REQ-052 | State and measurements | The controlling side gets the state on each change, the wheel speeds, blade and battery 5 times per second, and the events. |
 | F-REQ-053 | One side in control | The phone, the server and the tests over USB never drive at the same time. `stop` works from each of them at any time. |
+| F-REQ-054 | The same on every connection | A command has the same effect, errors and answer on each connection. Only the exceptions of wiki Mower-Protocol §5.1 are different. |
+| F-REQ-055 | Restart by command | `restart` works in `idle` and in `fault`, on each connection. The mower answers first. Before it restarts, the motors are off, no test runs and changed speed limits are stored. |
 
 ## Position
 

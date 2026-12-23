@@ -200,6 +200,12 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The server sends a command that the mower does not know. The mower answers `unknown_cmd` and changes nothing.
 3. The answer is lost. The server sends the same command again, and the mower sends the same answer without a second run.
 
+### SC-32 A restart from far away
+
+1. The mower has a fault that stays. A person sends `restart` from the app or from the phone.
+2. The mower answers, waits one second, and restarts.
+3. A person who drives gets `wrong_mode` for `restart`. The other side gets `not_in_control`.
+
 ## Out of scope
 
 - The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.

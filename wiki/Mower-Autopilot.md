@@ -584,6 +584,52 @@ espsecure digest-sbv2-public-key --keyfile <key>.pem --output digest.bin
 
 `test_update` runs the update on the simulated mower against a server that the test plays, with throwaway keys. A file that `espsecure` signed passed the check of the mower and the one of the server on 2026-12-23. On the same day, the update code ran as a Linux program with the real esp-mqtt, a real Mosquitto and the real server code: a good update of 1.3 MB, a restart of the server and 45 s without a line in the middle, a wrong key, and a version that cannot connect and goes back after 5 minutes.
 
+## Publish a version
+
+A merge to `production` builds the firmware, signs it and uploads it to the server. No other build is ever uploaded. The setup below is not done yet, so no version is published yet.
+
+1. In a PR to `development`, put a new version into the file `VERSION`, for example `0.2.0`.
+2. Merge `development` into `production`. The check `new-version` of this PR fails if the version is published already. A PR that changes only the wiki does not need a new version.
+3. The workflow [`publish.yml`](https://github.com/rmx-lt/rmx-mower-autopilot/blob/development/.github/workflows/publish.yml) runs. After it, the version is in the list of the app, and the GitHub release `v<version>` holds the ELF file, which crash reports need.
+
+Builds on a PC and the test builds of CI have the name that git gives them, for example `53092c6`, so they never look like a published version.
+
+If the workflow fails, its last line says why. "Re-run failed jobs" is always safe:
+
+| The line says | What to do |
+|---|---|
+| `the server gave no good answer` | Run the failed job again. It sends the same file, and a version that the server has already from this file is a success |
+| `published already`, or `from another upload` | Put a new version into `VERSION` |
+| `the key does not fit the fingerprint` | The secret and `main/firmware_key.h` are of different keys. Correct the wrong one |
+| `an earlier run for another commit left the draft release` | Put a new version into `VERSION`. If the server does not have the version, you can delete the draft instead |
+
+The build gets no secret, because it runs code of many others. The key exists only in the job `sign`: the script writes it into a private file, never shows it, and removes the file at the end. The token exists only in the job `upload`. Both secrets are in the environment `production`, which only the branch `production` can use. So a pull request, also from a fork, cannot reach them.
+
+### Set it up once
+
+1. Make the key on the PC of the owner. Keep a copy on an offline medium:
+
+   ```powershell
+   . C:/Espressif/tools/Microsoft.v6.1.PowerShell_profile.ps1
+   mkdir "$env:USERPROFILE/.rmx-firmware-key"
+   espsecure generate-signing-key --version 2 --scheme rsa3072 "$env:USERPROFILE/.rmx-firmware-key/key.pem"
+   espsecure digest-sbv2-public-key --keyfile "$env:USERPROFILE/.rmx-firmware-key/key.pem" --output "$env:USERPROFILE/.rmx-firmware-key/digest.bin"
+   [Convert]::ToHexString([IO.File]::ReadAllBytes("$env:USERPROFILE/.rmx-firmware-key/digest.bin")).ToLower()
+   ```
+
+2. Put the text of the last command, the fingerprint, into `main/firmware_key.h` with a PR, and into `FIRMWARE_KEY_SHA256` of the server ([Server-App](Server-App)). It is public.
+3. In the settings of the repo, make the environment `production`. Under "Deployment branches and tags", select "Selected branches and tags" and add only the branch `production`.
+4. Put the key into this environment. This command does not show it:
+
+   ```powershell
+   Get-Content -Raw "$env:USERPROFILE/.rmx-firmware-key/key.pem" | gh secret set FIRMWARE_SIGNING_KEY --env production --repo rmx-lt/rmx-mower-autopilot
+   ```
+
+5. On the server, make the token with `docker compose exec -T app /app/rmx-server create-upload-token autopilot-ci`, and put it into the secret `FIRMWARE_UPLOAD_TOKEN` of the same environment.
+6. Make the check `new-version` required for `production`, in `tools/rulesets/` of [blade-of-grass](https://github.com/rmx-lt/blade-of-grass).
+
+If the key is lost or stolen, each mower needs a firmware with a new fingerprint over USB. To change the key while you still have the old one, follow [Signature](#signature) by hand: the workflow refuses a key that does not fit `main/firmware_key.h`.
+
 ## Check the GNSS module
 
 `tools/gnss_check` is a small test program. It connects the USB port to the GNSS module: each line that you type goes to the module, and everything that the module sends is printed. Use it when the mower has no position, to find a wrong wire. The wiring is on [Mower-Hardware](Mower-Hardware#gnss-module).

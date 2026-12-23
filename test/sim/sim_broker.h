@@ -15,6 +15,7 @@ extern int sim_broker_cut_events;    /* so many events arrive, and the connectio
 extern int sim_broker_logins, sim_broker_refusals, sim_broker_states;
 
 bool sim_broker_has_mower(void);
+bool sim_broker_logs_in(void); /* the login runs */
 const char *sim_broker_name(void);   /* of the last login */
 const char *sim_broker_status(void); /* the kept message */
 const char *sim_broker_state(void);  /* the kept message */

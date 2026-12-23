@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: memory_share
+subsystem: online
+feature: connection_memory
+layer: product_functions
+description: "Lets a connection start only when its memory is free. It counts what the others that start still need, and keeps the memory for the login at the server."
+idf_requires: [esp_system, freertos]

@@ -3,13 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include "connection_memory.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
-#include "esp_system.h"
 
 #define SERVER "https://app.rmx.lt"
 #define WAIT_MS 15000
-#define MEMORY_NEEDED 80000 /* the encryption takes about 45 KB, and the driver of the Wi-Fi chip restarts the mower when it gets no memory */
 
 static esp_err_t read_header(esp_http_client_event_t *event)
 {
@@ -29,10 +28,8 @@ static int exchange(esp_http_client_handle_t client, const char *json, char *bod
     return esp_http_client_get_status_code(client);
 }
 
-int server_request_post(const char *path, const char *json, char *body, size_t body_size, int *retry_after_s)
+static int post(const char *path, const char *json, char *body, size_t body_size, int *retry_after_s)
 {
-    *retry_after_s = 0;
-    if (esp_get_free_heap_size() < MEMORY_NEEDED) return 0;
     char url[96];
     snprintf(url, sizeof url, SERVER "%s", path);
     const esp_http_client_config_t config = {
@@ -53,6 +50,15 @@ int server_request_post(const char *path, const char *json, char *body, size_t b
         status = exchange(client, json, body, body_size);
     }
     esp_http_client_cleanup(client);
+    return status;
+}
+
+int server_request_post(const char *path, const char *json, char *body, size_t body_size, int *retry_after_s)
+{
+    *retry_after_s = 0;
+    if (connection_memory_init() != ESP_OK || !connection_memory_take(CONNECTION_MEMORY_REQUEST)) return 0;
+    const int status = post(path, json, body, body_size, retry_after_s);
+    connection_memory_release(CONNECTION_MEMORY_REQUEST);
     return status;
 }
 

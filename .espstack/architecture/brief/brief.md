@@ -194,6 +194,12 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 1. A second mower logs in with a certificate for the same name. The server ends the connection of the first one.
 2. Each of them waits longer after each short connection, up to 60 s.
 
+### SC-63 The connection to the server is lost while two phones are there
+
+1. Two phones are on the Wi-Fi link: one drives, and the old connection of the other one did not end yet.
+2. The connection to the server is lost. The mower logs in again, and the drive goes on.
+3. A third phone comes before the login is done. The mower refuses it, and the phone tries again.
+
 ### SC-31 A command from the server
 
 1. The server sends `stop` while a person drives over the Wi-Fi of the mower. The mower stops and answers `done`.

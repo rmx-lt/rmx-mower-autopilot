@@ -3,6 +3,7 @@
 #include <string.h>
 #include "broker_session.h"
 #include "certificate_login.h"
+#include "connection_memory_login.h"
 #include "control.h"
 #include "control_catalogue.h"
 #include "control_connection.h"
@@ -172,6 +173,7 @@ static void keep_session(void)
         open = false;
     }
     if (!open || state.connected) certificate_login_free(&login);
+    connection_memory_login_want(certificate_login_until() && !(open && state.connected));
     count = stored;
     portENTER_CRITICAL(&s_lock);
     if (new_certificate || (missed && !missing)) server_state_hurry(&s_state);
@@ -336,6 +338,7 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
 {
     if (s_task) return ESP_OK;
     esp_err_t err = certificate_login_init();
+    if (err == ESP_OK) err = connection_memory_login_init();
     if (err == ESP_OK) err = control_init();
     if (err == ESP_OK) err = control_receive_init();
     if (err == ESP_OK) err = control_connection_init();

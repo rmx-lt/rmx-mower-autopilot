@@ -202,3 +202,4 @@ The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/
 | NF-REQ-001 | Host tests | The logic for rotation, speed control, stall, battery level, commands and sequences runs on a computer without the board. |
 | NF-REQ-002 | Public repository | The firmware and its logs hold no secret and no personal data. |
 | NF-REQ-003 | Memory | The record of a test takes memory only while the test runs. When memory is short, the mower refuses the connection or the test, and does not restart. |
+| NF-REQ-004 | Memory for connections | A new connection starts only when its memory is free, with 45 KB left for the rest of the mower. Two connections never count the same memory. While the mower waits for its login at the server, a new phone must leave the memory for this login. A phone that is connected stays connected. |

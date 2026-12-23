@@ -68,6 +68,12 @@ core:
     requirements: [F-REQ-058]
     api:
       - {header: geometry.h, implemented_by: geometry_table}
+  - id: connection_memory
+    description: "Shares out the free memory between the connections that start."
+    requirements: [NF-REQ-004]
+    api:
+      - {header: connection_memory.h, implemented_by: memory_share}
+      - {header: connection_memory_login.h, implemented_by: memory_share}
   - id: kept_text
     description: "Texts that wait for the server, in memory that keeps its content over a restart."
     requirements: [F-REQ-119]

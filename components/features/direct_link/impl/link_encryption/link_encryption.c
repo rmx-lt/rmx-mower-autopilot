@@ -1,15 +1,12 @@
 #include <stdlib.h>
 #include <string.h>
 #include "certificate_text.h"
+#include "connection_memory.h"
 #include "esp_log.h"
-#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
 #include "link_encryption.h"
 #include "lwip/sockets.h"
-
-/* One connection takes about 35 KB. The driver of the Wi-Fi chip restarts the mower when it gets no memory. */
-#define MEMORY_NEEDED 80000
 
 static const char *TAG = "encryption";
 
@@ -49,13 +46,9 @@ static esp_err_t shake_hands(esp_tls_t *tls, int socket, int64_t end_us)
     }
 }
 
-esp_err_t link_encryption_start(httpd_handle_t server, int socket, int wait_ms)
+static esp_err_t open_connection(httpd_handle_t server, int socket, int wait_ms)
 {
     const int64_t start = esp_timer_get_time();
-    if (esp_get_free_heap_size() < MEMORY_NEEDED) {
-        ESP_LOGW(TAG, "a connection is refused: not enough memory");
-        return ESP_ERR_NO_MEM;
-    }
     esp_err_t err = certificate_text_init();
     if (err != ESP_OK) return err;
     char *text = certificate_text_read();
@@ -87,6 +80,19 @@ esp_err_t link_encryption_start(httpd_handle_t server, int socket, int wait_ms)
     httpd_sess_set_recv_override(server, socket, receive);
     httpd_sess_set_send_override(server, socket, send_all);
     httpd_sess_set_pending_override(server, socket, count_waiting);
-    ESP_LOGI(TAG, "connection open after %d ms, free memory %u", took_ms, (unsigned)esp_get_free_heap_size());
+    ESP_LOGI(TAG, "connection open after %d ms", took_ms);
     return ESP_OK;
+}
+
+esp_err_t link_encryption_start(httpd_handle_t server, int socket, int wait_ms)
+{
+    esp_err_t err = connection_memory_init();
+    if (err != ESP_OK) return err;
+    if (!connection_memory_take(CONNECTION_MEMORY_LINK)) {
+        ESP_LOGW(TAG, "a connection is refused: not enough memory");
+        return ESP_ERR_NO_MEM;
+    }
+    err = open_connection(server, socket, wait_ms);
+    connection_memory_release(CONNECTION_MEMORY_LINK);
+    return err;
 }

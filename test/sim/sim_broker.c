@@ -1,3 +1,4 @@
+#include "sim.h"
 #include "sim_broker.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -48,6 +49,7 @@ struct sim_mqtt_client {
 static esp_mqtt_client_handle_t s_client;
 
 bool sim_broker_has_mower(void) { return s_client && s_client->phase == CONNECTED; }
+bool sim_broker_logs_in(void) { return s_client && s_client->phase == LOGIN; }
 const char *sim_broker_name(void) { return s_name; }
 const char *sim_broker_status(void) { return s_status; }
 const char *sim_broker_state(void) { return s_state; }
@@ -177,6 +179,7 @@ static void keep_part(const char *name, const char *text)
 
 static void end(void)
 {
+    sim_use_memory(s_client->phase == CONNECTED ? -25000 : -48000);
     if (s_client->phase == CONNECTED) strcpy(s_status, "offline"); /* the last will */
     s_client->phase = OVER;
     tell(MQTT_EVENT_DISCONNECTED, 0, NULL);
@@ -207,6 +210,11 @@ static void login(void)
         return;
     }
     if (esp_timer_get_time() - s_client->since < LOGIN_MS * 1000) return;
+    if (sim_no_memory == SIM_NO_LOGIN) {
+        tell(MQTT_EVENT_ERROR, 0, NULL);
+        end();
+        return;
+    }
     mbedtls_ssl_config tls;
     mbedtls_ssl_config_init(&tls);
     CHECK(s_client->config.broker.verification.crt_bundle_attach(&tls) == ESP_OK);
@@ -223,6 +231,7 @@ static void login(void)
     check_certificate();
     strcpy(s_name, s_client->name);
     s_client->phase = CONNECTED;
+    sim_use_memory(-23000);
     s_client->since = esp_timer_get_time();
     sim_broker_logins++;
     sim_broker_kick = false;
@@ -271,6 +280,7 @@ static void run(void *arg)
 
 esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *c)
 {
+    if (sim_no_memory == SIM_NO_CLIENT) return NULL;
     CHECK(!s_client); /* one connection at a time */
     CHECK(strcmp(c->broker.address.uri, "mqtts://mqtt.rmx.lt:8884") == 0 && c->broker.verification.crt_bundle_attach);
     CHECK(c->session.keepalive == 15 && !c->session.disable_clean_session && c->network.disable_auto_reconnect);
@@ -294,7 +304,9 @@ esp_err_t esp_mqtt_client_register_event(esp_mqtt_client_handle_t client, int32_
 
 esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client)
 {
+    if (sim_no_memory == SIM_NO_CLIENT_TASK) return ESP_FAIL;
     client->phase = LOGIN;
+    sim_use_memory(68000);
     client->since = esp_timer_get_time();
     if (!s_task) xTaskCreate(run, "mqtt_task", client->config.task.stack_size, NULL, client->config.task.priority, &s_task);
     return ESP_OK;
@@ -303,7 +315,9 @@ esp_err_t esp_mqtt_client_start(esp_mqtt_client_handle_t client)
 esp_err_t esp_mqtt_client_stop(esp_mqtt_client_handle_t client)
 {
     while (client->phase == LOGIN) vTaskDelay(TICK_MS); /* the real one holds its lock during a login */
+    if (client->phase == CONNECTED) sim_use_memory(-25000);
     client->phase = OVER; /* a goodbye: no last will */
+    sim_use_memory(-20000);
     return ESP_OK;
 }
 

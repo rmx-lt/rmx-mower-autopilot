@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: kept_text_ring
+subsystem: reporting
+feature: kept_text
+layer: algorithms
+description: "Short texts in a ring of memory, the oldest one goes first. It finds them again after a restart, and starts empty when the memory lost its content."

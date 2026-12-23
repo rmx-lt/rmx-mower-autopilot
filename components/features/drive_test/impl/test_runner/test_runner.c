@@ -22,6 +22,7 @@
 #include "gateway_link_version.h"
 #include "internet.h"
 #include "internet_clock.h"
+#include "logbook_count.h"
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
@@ -312,7 +313,8 @@ static void print_help(void)
            "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n"
            "modem                                    test the gateway board and the modem, 1 to 4 minutes. Driving still works\n"
            "outputs <on|off>                         show the motor outputs at each start, stop and change of direction\n"
-           "internet <radio_off|radio_on|modem_off>  break the internet connection, to test its repair\n");
+           "internet <radio_off|radio_on|modem_off>  break the internet connection, to test its repair\n"
+           "crash                                    crash the firmware, to test the crash report. Only while no motor runs\n");
 }
 
 /* The status is without the place, because people copy it into public issues. */
@@ -363,6 +365,8 @@ static void print_status(void)
     server_link_read(&server);
     printf("\nserver: %s for %" PRIu32 " s", server.online ? "online" : "offline", server.seconds);
     if (server.error) printf(", %s", server.error);
+    const logbook_count_t lines = logbook_count_read();
+    printf("\nlog: %u lines wait for the server, %u lost", lines.waiting, lines.lost);
     double now;
     if (internet_clock_read(&now)) {
         char text[24];
@@ -495,6 +499,21 @@ static void switch_outputs(const char *how)
     else printf(strcmp(how, "off") == 0 ? "done\n" : "not understood. Type help\n");
 }
 
+/* The name of this function is in the crash report, so it must stay one. */
+static void __attribute__((noinline)) crash_on_command(void)
+{
+    motion_status_t motion;
+    motion_read(&motion);
+    for (int i = 0; i < MOTION_SHAFTS; i++) {
+        if (motion.duty[i] == 0) continue;
+        printf("busy. A motor runs\n");
+        return;
+    }
+    printf("crash\n");
+    vTaskDelay(pdMS_TO_TICKS(200)); /* the text leaves the board */
+    esp_system_abort("the command crash over USB");
+}
+
 static void obey(const char *line)
 {
     const test_command_t c = test_command_parse(line);
@@ -511,7 +530,7 @@ static void obey(const char *line)
     /* These move the motors, write the flash, or keep this task busy for seconds, as log does. */
     const bool alone = c.kind == TEST_COMMAND_RUN || c.kind == TEST_COMMAND_DUTY || c.kind == TEST_COMMAND_DRIVE ||
                        c.kind == TEST_COMMAND_SET || c.kind == TEST_COMMAND_BUTTON || c.kind == TEST_COMMAND_WIFI ||
-                       c.kind == TEST_COMMAND_LOG;
+                       c.kind == TEST_COMMAND_LOG || c.kind == TEST_COMMAND_CRASH;
     if (alone && !take()) return;
     switch (c.kind) {
     case TEST_COMMAND_HELP: print_help(); break;
@@ -527,6 +546,7 @@ static void obey(const char *line)
         break;
     case TEST_COMMAND_INTERNET: break_internet(c.name); break;
     case TEST_COMMAND_OUTPUTS: switch_outputs(c.name); break;
+    case TEST_COMMAND_CRASH: crash_on_command(); break;
     case TEST_COMMAND_RUN:
         if ((sequence = find(c.name, &index))) begin(sequence);
         break;
@@ -613,6 +633,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = server_link_init();
     if (err == ESP_OK) err = modem_test_init();
+    if (err == ESP_OK) err = logbook_count_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();
     if (err != ESP_OK) return err;

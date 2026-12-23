@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "link_encryption.h"
+#include "logbook_secret.h"
 #include "lwip/sockets.h"
 #include "name_server.h"
 #include "page_server.h"
@@ -25,6 +26,7 @@
 #define MAX_SOCKETS 3 /* each one takes about 35 KB: the client, the next one, and one that says nothing */
 #define MAX_MESSAGE 4096
 #define QUEUED 32
+#define QUEUED_SAMPLES 16 /* one message of each stream */
 #define QUEUED_TELEMETRY 8 /* a slow link loses telemetry first, acks only when all places are taken */
 #define PING_US 1000000
 #define SILENCE_US 5000000
@@ -108,6 +110,7 @@ static void serve_client(void *arg)
 static void queue_message(const char *type, const char *json)
 {
     if (strcmp(type, "telemetry") == 0 && uxQueueMessagesWaiting(s_queue) >= QUEUED_TELEMETRY) return;
+    if (strcmp(type, "monitor") == 0 && uxQueueMessagesWaiting(s_queue) >= QUEUED_SAMPLES) return;
     const size_t size = strlen(type) + strlen(json) + sizeof "{\"type\":\"\",\"data\":}";
     char *text = malloc(size);
     if (!text) return;
@@ -247,10 +250,12 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = control_receive_init();
     if (err == ESP_OK) err = control_connection_init();
     if (err == ESP_OK) err = storage_password_init();
+    if (err == ESP_OK) err = logbook_secret_init();
     if (err != ESP_OK) return err;
     control_connection_watch(CONTROL_LINK, tell_condition);
     err = storage_password_get(password);
     if (err == ESP_ERR_NOT_FOUND) ESP_LOGW(TAG, "no Wi-Fi network: no password is stored. Type wifi <password>");
+    if (err == ESP_OK) logbook_secret_set(LOGBOOK_WIFI_PASSWORD, password);
     if (err == ESP_OK) err = access_point_driver_open("mower", password);
     struct ifreq network = {0};
     if (err == ESP_OK) err = access_point_driver_ioctl_interface(network.ifr_name);

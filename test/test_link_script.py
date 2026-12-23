@@ -1,6 +1,7 @@
 """Runs tools/link_test.py against the firmware on the simulated mower. usage: python test_link_script.py <sim_mower> <certificates>
 The encryption is the one of this script, because the simulated mower has no sockets."""
 import concurrent.futures
+import contextlib
 import json
 import re
 import pathlib
@@ -17,7 +18,9 @@ SCRIPT = pathlib.Path(__file__).parent.parent / "tools" / "link_test.py"
 CERTIFICATES = pathlib.Path(sys.argv[2])
 
 
-def run(mower_program, *faults, at_full_power=None, move_usb=False, options=()):
+@contextlib.contextmanager
+def simulated(mower_program, *faults, at_full_power=None, move_usb=False):
+    """The simulated mower. Gives the addresses of its link and of its USB port, which serves one program at a time."""
     mower = subprocess.Popen(mower_program, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
     clients, consoles = {"/link": [], "/second": []}, []
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -35,8 +38,9 @@ def run(mower_program, *faults, at_full_power=None, move_usb=False, options=()):
             if kind == "USB":
                 if move_usb:  # 0.0001 degrees are 11 m
                     line = re.sub(r"(?<=latitude )[-0-9.]+", lambda m: f"{float(m[0]) + 0.0001:.8f}", line)
-                for console in consoles:
-                    console.sendall(line.encode())
+                for console in consoles[:]:
+                    with contextlib.suppress(OSError):  # the script left
+                        console.sendall(line.encode())
                 continue
             if kind not in ("LINK", "SECOND"):
                 continue
@@ -74,40 +78,51 @@ def run(mower_program, *faults, at_full_power=None, move_usb=False, options=()):
             tell(prefix + "LEAVE")
 
     def console():
-        connection, _ = usb.accept()
-        consoles.append(connection)
-        with connection, connection.makefile(encoding="utf-8") as lines:
+        while True:
             try:
-                for line in lines:
-                    tell("USB " + line.strip())
+                connection, _ = usb.accept()
             except OSError:
-                pass  # the script left
+                return  # the test is over
+            consoles.append(connection)
+            with connection, connection.makefile(encoding="utf-8") as lines:
+                try:
+                    for line in lines:
+                        tell("USB " + line.strip())
+                except OSError:
+                    pass  # the script left
+                consoles.remove(connection)
 
     for fault in faults:
         tell(fault)
     threading.Thread(target=to_client, daemon=True).start()
     usb = socket.create_server(("127.0.0.1", 0))
-    if "--usb" in options:
-        threading.Thread(target=console, daemon=True).start()
+    threading.Thread(target=console, daemon=True).start()
 
     def only_link(connection, request):
         return None if request.path in clients else connection.respond(404, "")
 
     with serve(from_client, "127.0.0.1", 0, ssl=tls, process_request=only_link,
-               origins=["https://app.rmx.lt", None]) as server, tempfile.TemporaryDirectory() as folder:
+               origins=["https://app.rmx.lt", None]) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        out = subprocess.run([sys.executable, str(SCRIPT), "--address", f"127.0.0.1:{server.socket.getsockname()[1]}", "--ca",
-                              str(CERTIFICATES / "ca.pem"), "--cert", str(CERTIFICATES / "next.pem"), "--yes",
-                              *(o.format(port=usb.getsockname()[1]) for o in options)],
+        try:
+            yield f"127.0.0.1:{server.socket.getsockname()[1]}", f"socket://127.0.0.1:{usb.getsockname()[1]}"
+        finally:
+            server.shutdown()
+            usb.close()
+            mower.kill()
+
+
+def run(mower_program, *faults, options=(), **how):
+    with simulated(mower_program, *faults, **how) as (address, usb), tempfile.TemporaryDirectory() as folder:
+        out = subprocess.run([sys.executable, str(SCRIPT), "--address", address, "--ca", str(CERTIFICATES / "ca.pem"),
+                              "--cert", str(CERTIFICATES / "next.pem"), "--yes", *(o.format(usb=usb) for o in options)],
                              cwd=folder, capture_output=True, text=True, timeout=150)
         log = next(pathlib.Path(folder, "logs").glob("*-link.jsonl")).read_text(encoding="utf-8")
-        server.shutdown()
-    mower.kill()
     print(out.stdout, out.stderr)
     return out.returncode, out.stdout, log
 
 
-USB = ["--usb", "socket://127.0.0.1:{port}"]
+USB = ["--usb", "{usb}"]
 DESK = ["BLOCK 0", "BLOCK 1", "BLOCK 2"]  # as motors without power
 if __name__ == "__main__":
     with concurrent.futures.ThreadPoolExecutor() as pool:
@@ -123,7 +138,8 @@ if __name__ == "__main__":
     assert '"event": "drive_timeout"' in log and '"mode": "manual"' in log
     assert "until 2037-01-01" in text and "PRIVATE" not in log + text
     assert "USB and the link are 0.0" in text and '"gnss.fix": 1' in log
-    assert "12.345" not in log + text and "45.678" not in log + text and "position.alt" not in log
+    # A time in the log has three decimals, so it can be 12.345
+    assert "12.3456" not in log + text and "45.6789" not in log + text and "position.alt" not in log
 
     for desk in (over_wifi, over_second):
         code, text, log = desk.result()

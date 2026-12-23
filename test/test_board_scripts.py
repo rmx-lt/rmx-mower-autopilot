@@ -1,0 +1,133 @@
+"""Runs tools/board_drive.py against the firmware on the simulated mower, and tests what tools/board_test.py keeps out of its results.
+usage: python test_board_scripts.py <sim_mower> <certificates>"""
+import argparse
+import datetime
+import json
+import logging
+import pathlib
+import subprocess
+import sys
+import tempfile
+import time
+
+from test_link_script import CERTIFICATES, simulated
+
+TOOLS = pathlib.Path(__file__).parent.parent / "tools"
+sys.path.insert(0, str(TOOLS))
+import board_test  # noqa: E402
+from link_test import OFF, Usb  # noqa: E402
+
+
+def start(address, usb, folder, *options):
+    return subprocess.Popen([sys.executable, str(TOOLS / "board_drive.py"), "--usb", usb, "--address", address, "--ca",
+                             str(CERTIFICATES / "ca.pem"), "--stay", "--results", folder, *options],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def result(folder, name):
+    path, = pathlib.Path(folder).glob(f"*-{name}.json")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def changes(usb):
+    port = Usb(usb)
+    port.ask("outputs on", "outputs: ")
+    time.sleep(1)
+    port.port.close()
+    return [now for _, now in port.outputs()]
+
+
+def test_drive(address, usb, folder):
+    refused = start(address, usb, folder, "wifi_drive")
+    assert refused.wait(20) == 2 and "--motors-may-run" in refused.stdout.read()
+    p = start(address, usb, folder, "wifi_drive", "--motors-may-run", "--seconds", "5")
+    text = p.communicate(timeout=60)[0]
+    assert p.returncode == 0 and "all motors are off" in text and "RESULT: PASS" in text, text
+    assert result(folder, "wifi_drive")["values"]["stops_in_between"] == 0
+    assert "12.345" not in text and not list(pathlib.Path(folder).glob("*-guard.json"))
+
+
+def test_guard(address, usb, folder):
+    """The runner is killed, and its test drives on. The guard ends it."""
+    p = start(address, usb, folder, "wifi_drive", "--motors-may-run", "--seconds", "60")
+    time.sleep(8)
+    p.kill()
+    end = time.monotonic() + 30
+    while not list(pathlib.Path(folder).glob("*-guard.json")):
+        assert time.monotonic() < end, "the guard did nothing"
+        time.sleep(0.2)
+    time.sleep(0.5)
+    got = result(folder, "guard")
+    assert got["error"] == "the runner is gone" and got["values"]["motors_off"], got
+    assert changes(usb) == [OFF], "the test still drives"
+
+
+def test_results():
+    for text, kind in (("-----BEGIN PRIVATE", "certificate or key"), ("password=abc", "password"), ("type AB12-CD34 now", "code"),
+                       ("imei 123456789012345", "identity"), ("at 12.34567891", "position"), ("from 203.0.113.7", "address")):
+        assert board_test.found_in(text) == [kind], text
+    assert board_test.found_in("battery 12.61 V, 192.168.4.1, 1.0.0, password=[removed], free 200000") == []
+    assert board_test.found_in("user is abcd", ["abcd"]) == ["a value of this mower"]
+    try:
+        board_test.results_folder(TOOLS)
+    except SystemExit:
+        pass
+    else:
+        raise AssertionError("results in the repo")
+    with tempfile.TemporaryDirectory() as folder:
+        assert not board_test.save(pathlib.Path(folder), "x", True, None, {"text": "abcd"}, ["abcd"])
+        assert "abcd" not in json.dumps(result(folder, "x"))
+
+
+class Server(board_test.App):
+    """An hour of stored values and log lines, as the live server gives them."""
+    ahead = 0
+
+    def __init__(self, lines=6000):
+        now = time.time()
+        self.text = [{"boot": 1, "line": n, "part": "gnss", "text": f"line {n}", "time": stamp(now - 3500 + n / 2)} for n in range(lines)]
+
+    def get(self, path="", body=None, device=True, **query):
+        if path == "/logs":
+            fits = [x for x in self.text if query["from"] <= x["time"] <= query.get("to", "9")]
+            return {"lines": fits[-query["limit"]:]}
+        step = {"usage.total.up": 5000, "usage.total.down": 2000}[query["metric"]]
+        return {"points": [{"time": stamp(time.time() - 3580 + n * 60), "value": step * n} for n in range(60) if n != 30]}
+
+
+def stamp(seconds):
+    return datetime.datetime.fromtimestamp(seconds, datetime.timezone.utc).isoformat()
+
+
+def test_stored():
+    v = {}
+    board_test.data_use(Server(), 3600, v)
+    assert v["usage.total.up_mb_per_hour"] == 0.3 and v["minutes"] == 59, v
+
+    class Port:
+        lines = []
+
+        def ask(self, line, pattern):
+            self.lines = [(0, "latitude 12.34567891, longitude 45.67891234, height 1.0 m"), (0, "position: single")]
+    app, v = Server(), {}
+    board_test.secrets(app, Port(), argparse.Namespace(hidden=["abcd"]), v)
+    assert v["stored_lines"] == 6000 and v["position_known"], v
+    for n, text in ((3, "at 12.345"), (5500, "user abcd")):  # in the older page, and in the newest
+        app.text[n]["text"], v = text, {}
+        try:
+            board_test.secrets(app, Port(), argparse.Namespace(hidden=["abcd"]), v)
+        except board_test.Failed:
+            assert v["found_in_stored"][0]["line"] == n and text not in json.dumps(v), v
+        else:
+            raise AssertionError(text)
+        app.text[n]["text"] = ""
+
+
+if __name__ == "__main__":
+    logging.getLogger("websockets.server").setLevel(logging.CRITICAL)  # a killed client leaves a traceback
+    test_results()
+    test_stored()
+    for test in (test_drive, test_guard):
+        with simulated(sys.argv[1]) as (address, usb), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            test(address, usb, folder)
+        print(f"{test.__name__}: passed", flush=True)

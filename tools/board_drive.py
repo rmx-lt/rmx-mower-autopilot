@@ -1,0 +1,378 @@
+"""Runs the driving tests that move the motors. Do not start it before the owner of the mower said yes. The mower is lifted.
+
+usage: python tools/board_drive.py --usb COM5 --motors-may-run <test>
+
+  wifi_set      the common set over the Wi-Fi, the motors have no power
+  server_set    the common set through the live server, the motors have no power
+  both_set      the same, and the Wi-Fi as the other side. The PC needs a second connection to the internet, for example a cable
+  wifi_all      the common set and the whole test over the Wi-Fi, with the wheels and the blade at full power
+  server_drive  the common set through the live server, slow, with power
+  wifi_drive    a drive over the Wi-Fi for --seconds, while somebody restarts the broker or the corrections run: no gap
+  wifi_restart  the command restart over the Wi-Fi, without a drive
+  spacing       how far apart the setpoints arrive over LTE, for --seconds (600 for the final values, then also the data use), and the time to the stop
+  lte_drop      LTE goes away during a drive through the server: the time to the stop, and the event comes once
+  drop_crash    the same, with a forced crash before LTE comes back
+  stream        4 x 100 values per second, the most that the mower allows, to the server during a drive over the Wi-Fi. Needs the second connection too
+
+Each test ends with a stop of all motors over USB, also after an error, Ctrl+C or the time limit. A second program, the guard, does the
+same when this one hangs or is gone. It also takes the PC back to its earlier Wi-Fi network. If the stop is not confirmed, both say so:
+then switch the mower off by hand. The mower also stops by itself 0.4 s after the last setpoint.
+
+The login and the results are as in board_test.py. --dry-run starts and stops everything, but the test only waits.
+"""
+import argparse
+import io
+import os
+import pathlib
+import re
+import signal
+import statistics
+import subprocess
+import sys
+import threading
+import time
+
+import board_test as board
+from link_test import OFF, Bench, Failed, Link, Server, Usb, check
+
+HERE = pathlib.Path(__file__).parent
+WIFI = ("wifi_set", "both_set", "wifi_all", "wifi_drive", "wifi_restart", "stream")  # the PC must join the Wi-Fi of the mower
+LINK_TEST = {"wifi_set": ["--power-off"], "server_set": ["--power-off", "--through", "server"],
+             "both_set": ["--power-off", "--through", "server", "--other", "wifi"], "wifi_all": [], "server_drive": ["--through", "server"]}
+TRACK = 0.375  # metres between the wheels, wiki Mower-Hardware
+WINDOWS = os.name == "nt"
+
+
+# ---- the stop, for the runner and for the guard
+
+def stop_motors(name, seconds=15):
+    """Types `stop` until the three outputs are off. Another program can hold the port for a moment."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        try:
+            usb = Usb(name)
+            try:
+                usb.type("stop")
+                usb.ask("outputs on", "outputs: ")
+                usb.wait_outputs(OFF, 3, "after stop")
+                usb.type("outputs off")
+                time.sleep(0.1)
+                return True
+            finally:
+                usb.port.close()
+        except Exception:
+            time.sleep(0.5)
+    return False
+
+
+def netsh(*words):
+    return subprocess.run(["netsh", "wlan", *words], capture_output=True, text=True, errors="replace").stdout
+
+
+def network():
+    """The profile of the Wi-Fi network of this PC."""
+    found = re.search(r"^\s+Profile\s+: (.+?)\s*$", netsh("show", "interfaces"), re.M)
+    return found and found[1]
+
+
+def join(profile, seconds=30):
+    end = time.monotonic() + seconds
+    while network() != profile:
+        if time.monotonic() > end:
+            return False
+        netsh("connect", f"name={profile}")
+        time.sleep(3)
+    return True
+
+
+def kill(pid):
+    """Ends a program and all that it started."""
+    if WINDOWS:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def clean(usb, profile, job):
+    """Safe to run two times."""
+    if job:
+        kill(job)
+    stopped = stop_motors(usb)
+    return stopped, join(profile) if profile else True
+
+
+def guard(usb, profile, limit, results):
+    """Reads what the runner says: `job <pid>`, `done`. When the runner is gone, the input ends."""
+    job, said = 0, threading.Event()
+    done = False
+
+    def listen():
+        nonlocal job, done
+        for line in sys.stdin:
+            word, *rest = line.split()
+            if word == "job":
+                job = int(rest[0])
+            done = done or word == "done"
+        said.set()
+    threading.Thread(target=listen, daemon=True).start()
+    said.wait(limit)
+    if done:
+        return
+    why = "the runner is gone" if said.is_set() else "the time limit is over"
+    stopped, back = clean(usb, profile, job)
+    board.save(pathlib.Path(results), "guard", False, why + ("" if stopped else ". THE STOP IS NOT CONFIRMED: SWITCH THE MOWER OFF BY HAND"),
+               {"motors_off": stopped, "wifi_back": back}, [])
+
+
+# ---- the tests of this file
+
+def server(o):
+    link = Server(argparse.Namespace(server=o.server, name=o.name, cert=None, address="", ca=None), io.StringIO(), "server")
+    link.wait("state", lambda s: True, 5, "no state from the server")
+    return link
+
+
+def bench(link, usb):
+    usb.ask("outputs on", "outputs: ")
+    return Bench(link, None, usb, False)
+
+
+def times_to_stop(link, b, count):
+    took = []
+    for _ in range(count):
+        b.start(link)
+        last = b.drive(0.5, (link, 0.05, 0))
+        took.append((b.usb.wait_outputs(OFF, 2, "without setpoints") - last) * 1000)
+        link.command("stop")
+        link.wait_mode("idle")
+    return took
+
+
+def spacing(o, usb, v):
+    """Each setpoint stops one wheel and turns the other. So each one changes the outputs, and USB says when."""
+    link = server(o)
+    b = bench(link, usb)
+    link.command("manual_start")
+    b.drive(0.5, (link, 0.05, 0))
+    usb.wait_outputs((1, 1, 0), 1, "the mower does not drive")
+    start, turn = time.monotonic(), 1
+    while time.monotonic() < start + o.seconds:
+        asked = time.monotonic()
+        link.setpoint(0.05, 0.05 / (TRACK / 2) * turn)
+        turn = -turn
+        time.sleep(max(0, asked + 0.1 - time.monotonic()))
+    b.drive(0.3, (link, 0, 0))
+    changes = [(t, now) for t, now in usb.outputs() if t > start + 1]
+    apart = sorted((b[0] - a[0]) * 1000 for a, b in zip(changes, changes[1:]))
+    check(len(apart) > 5 * o.seconds, f"only {len(apart)} changes of the outputs")
+    stops = sum(now == OFF for _, now in changes[:-1])
+    link.command("stop")
+    link.wait_mode("idle")
+    v.update(setpoints_seen=len(apart), stops_in_between=stops, apart_ms={"middle": statistics.median(apart),
+             "99_percent": apart[int(len(apart) * 0.99)], "longest": apart[-1]})
+    if o.seconds >= 300:  # the mower reports the bytes once a minute
+        board.data_use(board.App(o.server, o.name), o.seconds, v)
+    took = times_to_stop(link, b, 10)
+    v["stop_after_last_setpoint_ms"] = {"middle": statistics.median(took), "longest": max(took)}
+
+
+def lte_drop(o, usb, v, crash=False):
+    app = board.App(o.server, o.name)
+    m = app.online(0)
+    check(m, "the mower is not online on the server")
+    boot, known = m["boot"], {(x["boot"], x["seq"]) for x in app.events()}
+    link = server(o)
+    b = bench(link, usb)
+    b.start(link)
+    b.drive(1, (link, 0.05, 0))
+    asked = time.monotonic()
+    usb.type("internet radio_off")
+    try:
+        while usb.outputs()[-1][1] != OFF:
+            check(time.monotonic() < asked + 10, "the motors still run 10 s after the radio went off")
+            b.drive(0.1, (link, 0.05, 0))
+        v["motors_off_after_radio_off_ms"] = (usb.outputs()[-1][0] - asked) * 1000
+        usb.type("stop")
+        board.wait(60, "the server still shows the mower as online", lambda: app.mower().get("status") == "offline")
+        if crash:
+            usb.ask("crash", "^crash$")
+    finally:
+        if not crash:
+            usb.ask("internet radio_on", "^done")
+    m, _ = board.wait(240, "the mower did not come back", lambda: app.online(boot + crash))
+    v["fault"] = m["state"]["fault"] and m["state"]["fault"]["code"]
+    time.sleep(5)
+    v["new_events"] = board.once(app, boot, known)
+    check(v["new_events"].count("drive_timeout") == 1, "the server does not have the event drive_timeout once")
+    check(v["new_events"].count("boot") == int(crash), "the event of the start is wrong")
+
+
+def drop_crash(o, usb, v):
+    lte_drop(o, usb, v, True)
+
+
+def wifi(o):
+    link = Link(argparse.Namespace(name=f"{o.name}.direct.rmx.lt", cert=None, address=o.address, ca=o.ca), io.StringIO())
+    link.wait("state", lambda s: True, 5, "no state over the Wi-Fi")
+    return link
+
+
+def wifi_drive(o, usb, v):
+    link = wifi(o)
+    b = bench(link, usb)
+    v["memory_before"] = link.command("memory")["result"]["internal"]
+    b.start(link)
+    start, before, v["changes"] = time.monotonic(), None, []
+    while time.monotonic() < start + o.seconds:
+        b.drive(2, (link, 0.05, 0))
+        asked = len(usb.lines)
+        usb.type("status")
+        b.drive(0.5, (link, 0.05, 0))
+        now = dict(m.groups() for _, text in usb.lines[asked:] if (m := re.match(r"(internet|server|corrections): (on|off|no login)", text)))
+        if now != before:
+            before = now
+            v["changes"].append({"at_s": round(time.monotonic() - start), **now})
+    v["stops_in_between"] = sum(now == OFF for t, now in usb.outputs() if t > start)
+    link.command("stop")
+    link.wait_mode("idle")
+    v.update(memory_after=link.command("memory")["result"]["internal"], usb=board.usb_status(usb))
+    v["stack_free"] = {t["name"]: t["stack_free"] for t in link.command("tasks")["result"]["tasks"]}
+    check(v["stops_in_between"] == 0, "the drive stopped")
+
+
+def wifi_restart(o, usb, v):
+    link = wifi(o)
+    boot, asked = link.last("state")["boot"], time.monotonic()
+    link.command("restart")
+    v["answer_after_s"] = time.monotonic() - asked
+    board.wait(30, "the mower does not start", lambda: any(t > asked and re.search(board.START, text) for t, text in usb.lines[:]))
+
+    def back():
+        try:
+            return wifi(o)
+        except (OSError, Failed, TimeoutError):
+            return None
+    link, _ = board.wait(60, "the Wi-Fi of the mower did not come back", back)
+    v["wifi_after_s"] = time.monotonic() - asked
+    check(link.last("state")["boot"] == boot + 1, "the mower did not start exactly once")
+
+
+def stream(o, usb, v):
+    app, link = board.App(o.server, o.name), wifi(o)
+    b = bench(link, usb)
+    b.start(link)
+    following = 0
+
+    def drive():
+        nonlocal following
+        if time.monotonic() >= following:
+            following = time.monotonic() + 0.1
+            link.setpoint(0.05, 0)
+    since = time.monotonic()
+    v.update(app.stream(["battery.v", "drive.left.speed", "drive.right.speed", "blade.rpm"], 100, min(o.seconds, 60), drive))
+    stops = sum(now == OFF for t, now in usb.outputs() if t > since)
+    link.command("stop")
+    link.wait_mode("idle")
+    v.update(board.condition(app))
+    v["stops_in_between"] = stops
+    check(stops == 0, "the drive stopped during the stream")
+    check(v["gaps"] == 0, f"{v['gaps']} gaps in the stream")
+
+
+OWN = {f.__name__: f for f in (wifi_drive, wifi_restart, spacing, lte_drop, drop_crash, stream)}
+LIMIT = {"spacing": 90, "lte_drop": 420, "drop_crash": 420}  # seconds more than --seconds. The others: 180
+
+
+def job(o):
+    """The test, in a program of its own so that it can be ended from outside."""
+    if o.dry_run:
+        print("dry run: waiting", flush=True)
+        time.sleep(o.seconds)
+        return 0
+    if o.test in LINK_TEST:
+        options = ["--usb", o.usb, "--yes", "--server", o.server, "--name", f"{o.name}.direct.rmx.lt", "--address", o.address]
+        os.chdir(o.results)  # its log goes there
+        return subprocess.call([sys.executable, str(HERE / "link_test.py"), *options, *(["--ca", o.ca] if o.ca else []), *LINK_TEST[o.test]])
+    values, error, usb = {}, None, Usb(o.usb)
+    try:
+        OWN[o.test](o, usb, values)
+    except Failed as e:
+        error = str(e)
+    except Exception as e:  # its text can hold an address. The reason of the server for a closed connection cannot
+        error = f"{type(e).__name__} {getattr(getattr(e, 'rcvd', None), 'reason', '')}".strip()
+    finally:
+        usb.type("stop")
+    return 0 if board.save(pathlib.Path(o.results), o.test, error is None, error, values, [os.environ.get("RMX_PASSWORD") or "\0"]) else 1
+
+
+def own_group():
+    """So that Ctrl+C in this window does not reach the program."""
+    return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
+
+
+def run(o):
+    limit = o.seconds + LIMIT.get(o.test, 180)
+    profile = None
+    if o.test in WIFI and not o.stay:
+        profile = network()
+        if not profile or profile == o.wifi:
+            sys.exit("This PC is in no other Wi-Fi network, so there is nothing to go back to")
+    watcher = subprocess.Popen([sys.executable, __file__, "--guard", o.usb, profile or "", str(limit + 60), o.results],
+                               stdin=subprocess.PIPE, text=True, **own_group())
+
+    def tell(line):
+        watcher.stdin.write(line + "\n")
+        watcher.stdin.flush()
+    code, child = 1, None
+    try:
+        if not stop_motors(o.usb):
+            sys.exit("The mower does not answer over USB. Nothing started")
+        if profile and not o.dry_run:
+            check(join(o.wifi), f"this PC did not get into the Wi-Fi network {o.wifi}")
+        child = subprocess.Popen([sys.executable, __file__, *sys.argv[1:], "--job"], **({} if WINDOWS else {"start_new_session": True}))
+        tell(f"job {child.pid}")
+        code = child.wait(limit)
+    except (Failed, KeyboardInterrupt, subprocess.TimeoutExpired) as e:
+        print(f"ended: {e or type(e).__name__}", flush=True)
+    finally:
+        stopped, back = clean(o.usb, profile, child and child.poll() is None and child.pid)
+        if stopped and back:
+            tell("done")  # without it, the guard tries it again
+        watcher.stdin.close()
+        print("all motors are off" if stopped else "THE STOP IS NOT CONFIRMED: SWITCH THE MOWER OFF BY HAND", flush=True)
+        print("" if back else "This PC is not back in its Wi-Fi network", end="", flush=True)
+    good = code == 0 and stopped and back
+    print(f"RESULT: {'PASS' if good else 'FAIL'}. Results: {o.results}")
+    return 0 if good else 1
+
+
+def main():
+    if sys.argv[1:2] == ["--guard"]:
+        usb, profile, limit, results = sys.argv[2:]
+        return guard(usb, profile, float(limit), results)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("test", choices=[*LINK_TEST, *OWN], metavar="test")
+    parser.add_argument("--usb", required=True)
+    parser.add_argument("--motors-may-run", action="store_true", help="the owner said yes, and the mower is lifted")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--name", default="mower-01")
+    parser.add_argument("--server", default="https://app.rmx.lt")
+    parser.add_argument("--address", default="192.168.4.1")
+    parser.add_argument("--ca")
+    parser.add_argument("--wifi", default="mower", help="the Wi-Fi profile of the mower on this PC")
+    parser.add_argument("--stay", action="store_true", help="do not change the Wi-Fi of this PC")
+    parser.add_argument("--results", default=str(pathlib.Path.home() / "rmx-mower-results"))
+    parser.add_argument("--seconds", type=int, default=60)
+    parser.add_argument("--job", action="store_true", help=argparse.SUPPRESS)
+    o = parser.parse_args()
+    if not o.motors_may_run and not o.dry_run:
+        parser.error("this test runs the motors. It needs --motors-may-run")
+    o.results = str(board.results_folder(o.results))
+    return job(o) if o.job else run(o)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

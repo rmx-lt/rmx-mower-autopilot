@@ -30,7 +30,7 @@ jobs:
           python-version: "3.13"
       - name: Test
         run: |
-          pip install websockets cryptography pyserial esptool==5.5.0
+          pip install websockets cryptography pyserial
           cmake -S test -B build/test -DCMAKE_C_COMPILER=gcc
           cmake --build build/test -j
           ctest --test-dir build/test --output-on-failure -j 4

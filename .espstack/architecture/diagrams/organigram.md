@@ -47,7 +47,6 @@ flowchart TD
   end
   subgraph n_firmware["firmware"]
     n_firmware_file["firmware file"]
-    n_firmware_signature["firmware signature"]
     n_update_task["update task"]
   end
   subgraph n_control["control"]
@@ -239,7 +238,6 @@ flowchart TD
   n_test_runner --> n_button_driver
   n_test_runner --> n_flash_store
   n_update_task --> n_firmware_file
-  n_update_task --> n_firmware_signature
   n_update_task --> n_firmware_place
   n_update_task --> n_flash_store
   n_access_point_driver --> n_wifi_sdio

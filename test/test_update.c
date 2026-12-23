@@ -141,7 +141,7 @@ static void refuse(void)
     first_step();
     sim_battery_volts = 11; /* never a reason to refuse */
     sim_boot();
-    CHECK(update_start_init("", 1, 1) == ESP_OK && update_init() == ESP_OK && update_link_init() == ESP_OK && storage_update_init() == ESP_OK && storage_firmware_init() == ESP_OK);
+    CHECK(update_start_init(1, 1) == ESP_OK && update_init() == ESP_OK && update_link_init() == ESP_OK && storage_update_init() == ESP_OK && storage_firmware_init() == ESP_OK);
     run(2);
     open_server();
     HEARD("\"previous\":null");
@@ -223,13 +223,6 @@ static void refuse(void)
     take_image("gateway");
     order("");
     ends_with("bad_image", 1);
-    take_image("other_key");
-    order("");
-    ends_with("bad_image", 3);
-    CHECK(s_last == 8);
-    take_image("unsigned");
-    order("");
-    ends_with("bad_image", 3);
     take_image("1.1.0");
 
     /* The server is silent, or the connection stays away. */

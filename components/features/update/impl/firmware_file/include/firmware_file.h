@@ -24,7 +24,6 @@ typedef struct {
 typedef struct {
     uint32_t next, count, size;
     uint8_t hash[32];
-    uint8_t signed_hash[32]; /* SHA-256 of everything before the last part, when the file is whole */
     psa_hash_operation_t sum;
 } firmware_file_t;
 

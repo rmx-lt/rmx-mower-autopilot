@@ -310,7 +310,7 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 ### SC-62 The update does not come to its end
 
 1. The connection is lost for a short time. The download waits and goes on where it was.
-2. The person sends `stop`, the connection stays away, or the file is damaged, signed with another key or not the wanted version.
+2. The person sends `stop`, the connection stays away, or the file is damaged or not the wanted version.
 3. The old version keeps running, and the server gets the reason. The mower can drive again.
 
 ## Out of scope

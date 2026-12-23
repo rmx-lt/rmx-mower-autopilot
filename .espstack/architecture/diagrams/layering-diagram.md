@@ -48,7 +48,6 @@ flowchart TD
     n_control_message["control message"]
     n_crash_message["crash message"]
     n_firmware_file["firmware file"]
-    n_firmware_signature["firmware signature"]
     n_geometry_table["geometry table"]
     n_gnss_message["gnss message"]
     n_kept_text_ring["kept text ring"]
@@ -208,7 +207,6 @@ flowchart TD
   n_test_runner --- n_button_driver
   n_test_runner --- n_flash_store
   n_update_task --- n_firmware_file
-  n_update_task --- n_firmware_signature
   n_update_task --- n_firmware_place
   n_update_task --- n_flash_store
   n_access_point_driver --- n_wifi_sdio

@@ -20,3 +20,4 @@ uses:
   - certificate_edit.h
   - internet.h
   - internet_clock.h
+  - internet_motors.h

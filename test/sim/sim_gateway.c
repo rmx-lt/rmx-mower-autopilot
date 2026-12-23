@@ -10,7 +10,7 @@
 
 bool sim_gateway_connected = true, sim_modem_on = true, sim_radio_on = true, sim_modem_wrong;
 const char *sim_gateway_version = "rmx-mower-gateway,1.0.0,14d02ee";
-int sim_gateway_questions, sim_gateway_pauses, sim_gateway_lost, sim_gateway_damaged, sim_gateway_damage;
+int sim_radio_steps, sim_gateway_questions, sim_gateway_pauses, sim_gateway_lost, sim_gateway_damaged, sim_gateway_damage;
 
 typedef struct { uint8_t data[1 << 17]; size_t from, to; } pipe_t;
 static pipe_t s_wire, s_to_modem, s_from_modem; /* s_wire: to the mower */
@@ -114,6 +114,7 @@ void sim_gateway_take(const void *data, size_t size)
         } else if (f.payload[0] == 2 && f.size == 1) {
             status();
         } else if (f.payload[0] == 4 && f.size == 3 && f.payload[1] == 2) {
+            sim_radio_steps += sim_modem_on && sim_radio_on != f.payload[2];
             sim_radio_on = f.payload[2];
             status();
         } else if (f.payload[0] == 5 && f.size == 3) {
@@ -150,12 +151,14 @@ void sim_gateway_step(void)
         else if (s_pressed_ms >= 3000) s_stop_ms = 2000;
     }
     if (s_stop_ms && !--s_stop_ms) {
+        sim_radio_steps += sim_radio_on;
         sim_modem_on = s_receiving = false;
         s_echo = true;
         status();
     }
     if (s_start_ms && !--s_start_ms) {
         sim_modem_on = true;
+        sim_radio_steps += sim_radio_on;
         status();
         say("\r\n+CME ERROR: a start message\r\n");
     }

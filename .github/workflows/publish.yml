@@ -1,0 +1,114 @@
+# Builds, signs and uploads a firmware version to the live server. Runs only after a merge to production.
+# Why three jobs: the build runs a lot of code from others, so it gets no secret. The key is only in the job "sign", and the
+# token only in the job "upload". Both secrets are in the environment "production", which only the branch production can use,
+# so a pull request never reaches them. Do not add another trigger here.
+# After a failure, "Re-run failed jobs" is safe: it sends the same file again.
+# Actions and the container are pinned, because they run beside the secrets.
+name: Publish firmware
+
+on:
+  push:
+    branches: [production]
+    paths-ignore: ['wiki/**']
+
+permissions: {}
+
+# One version at a time, and never stop one halfway.
+concurrency:
+  group: publish-firmware
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'rmx-lt/rmx-mower-autopilot' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container: espressif/idf:v6.1@sha256:81893c71bb5e570088901f21def8684c25cd2a9020281bd01b843a7655edb18c
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py -D PROJECT_VER="$(cat VERSION)" build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned
+          path: |
+            build/rmx_mower_autopilot.bin
+            build/rmx_mower_autopilot.elf
+          if-no-files-found: error
+          retention-days: 7
+
+  new-version:
+    if: github.repository == 'rmx-lt/rmx-mower-autopilot' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/release.py check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
+  sign:
+    needs: [build, new-version]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: production
+    permissions:
+      contents: read
+    container: espressif/idf:v6.1@sha256:81893c71bb5e570088901f21def8684c25cd2a9020281bd01b843a7655edb18c
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unsigned
+          path: unsigned
+      - name: Sign
+        shell: bash
+        env:
+          FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          exec python tools/release.py sign unsigned/rmx_mower_autopilot.bin signed.bin
+      - name: Remove the key
+        if: always()
+        shell: bash
+        run: rm -rf "${RUNNER_TEMP:?}/firmware-key"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed
+          path: signed.bin
+          if-no-files-found: error
+          retention-days: 7
+
+  upload:
+    needs: sign
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: production
+    permissions:
+      contents: write # the release with the ELF file
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Upload
+        run: python3 tools/release.py publish signed/signed.bin unsigned/rmx_mower_autopilot.elf
+        env:
+          FIRMWARE_UPLOAD_TOKEN: ${{ secrets.FIRMWARE_UPLOAD_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

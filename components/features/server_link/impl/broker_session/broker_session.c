@@ -5,6 +5,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/ssl.h"
@@ -15,7 +16,9 @@
 #define KEEP_ALIVE_S 15
 #define WAIT_MS 20000
 #define TOPIC_SIZE 112
-#define COUNTED_TOPICS 24 /* the contract has 20 for one mower */
+#define CONFIRMED 32 /* messages in 0.1 s */
+#define DELIVERY_US 40000000 /* esp-mqtt gives up after 30 s, and it tells nobody */
+#define COUNTED_TOPICS 32 /* the contract has 28 for one mower, with 10 parts of the catalogue */
 #define MAX_RECEIVED (4096 + 256) /* the longest message of the contract with its topic */
 /* The connection takes about 68 KB while it opens. The rest is for a new connection of the direct link, which needs 80 KB. */
 #define MEMORY_NEEDED 148000
@@ -31,13 +34,17 @@ typedef struct {
 
 static const char *TAG = "server";
 /* That the mower reads, after mower/<name>/. A lost command comes again, and a lost setpoint must not. */
-static const struct { const char *end; int qos; } s_topics[] = {{"cmd", 1}, {"drive", 0}, {"fw/chunk", 1}, {"fw/res", 1}};
+static const struct { const char *end; int qos; } s_topics[] = {{"cmd", 1}, {"fw/chunk", 1}, {"fw/res", 1}, {"drive", 0}, {"crash/req", 1}, {"crash/done", 1}};
 #define TOPICS (int)(sizeof s_topics / sizeof *s_topics)
+#define UPDATE_TOPICS 3 /* the first ones: without them, a new firmware cannot bring the next one */
 static session_t *s_session;
 static int (*s_verify)(void *, mbedtls_x509_crt *, int, uint32_t *); /* the check of ESP-IDF against the stored root certificates */
 static uint32_t s_wrong; /* of the certificates of the broker */
 static bool s_accepted;
-static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next two */
+static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next five */
+static unsigned s_number; /* of the session */
+static int s_confirmed[CONFIRMED];
+static unsigned s_next_confirmed;
 static struct { char topic[24]; uint32_t up, down; } s_used[COUNTED_TOPICS];
 static unsigned s_topics_used;
 
@@ -78,13 +85,23 @@ static void count(const char *end, bool up, size_t topic, int qos, size_t text)
     portEXIT_CRITICAL(&s_lock);
 }
 
-static bool publish(const char *end, const char *text, int qos, bool keep)
+/* Returns the number of the message, or a negative one. */
+static int send(const char *end, const void *data, size_t size, int qos, bool keep)
 {
     char topic[TOPIC_SIZE];
     snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, end);
-    if (esp_mqtt_client_publish(s_session->client, topic, text, 0, qos, keep) < 0) return false;
-    count(end, true, strlen(topic), qos, strlen(text));
-    return true;
+    const int id = esp_mqtt_client_publish(s_session->client, topic, data, size, qos, keep);
+    if (id >= 0) count(end, true, strlen(topic), qos, size);
+    return id;
+}
+
+static bool publish(const char *end, const char *text, int qos, bool keep) { return send(end, text, strlen(text), qos, keep) >= 0; }
+
+static void confirm(int id)
+{
+    portENTER_CRITICAL(&s_lock);
+    s_confirmed[s_next_confirmed++ % CONFIRMED] = id;
+    portEXIT_CRITICAL(&s_lock);
 }
 
 static void subscribe(void)
@@ -105,7 +122,7 @@ static void take_subscription(const esp_mqtt_event_t *event)
     for (int i = 0; i < TOPICS; i++) {
         if ((uint8_t)event->data[i] < 0x80) continue;
         ESP_LOGE(TAG, "the broker refuses the topic %s", s_topics[i].end);
-        return;
+        if (i < UPDATE_TOPICS) return;
     }
     s_session->note(BROKER_SESSION_SUBSCRIBED);
 }
@@ -151,6 +168,7 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         hear(event);
         take_message(event);
         break;
+    case MQTT_EVENT_PUBLISHED: confirm(event->msg_id); break;
     case MQTT_EVENT_ERROR:
         s_session->refused = !s_session->connected && s_accepted && event->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT &&
                              is_refusal(event->error_handle->esp_tls_stack_err);
@@ -190,6 +208,10 @@ bool broker_session_open(const char *name, const char *certificate, const char *
         .buffer.out_size = 2048,
     };
     s_accepted = false;
+    portENTER_CRITICAL(&s_lock);
+    s_number++;
+    memset(s_confirmed, 0, sizeof s_confirmed); /* a new client counts from 1 again */
+    portEXIT_CRITICAL(&s_lock);
     session->client = esp_mqtt_client_init(&config);
     s_session = session;
     if (session->client && esp_mqtt_client_register_event(session->client, ESP_EVENT_ANY_ID, take_event, NULL) == ESP_OK &&
@@ -204,6 +226,24 @@ bool broker_session_open(const char *name, const char *certificate, const char *
 bool broker_session_publish(const char *end, const char *text, bool keep) { return s_session && s_session->connected && publish(end, text, 1, keep); }
 
 bool broker_session_tell(const char *end, const char *text) { return s_session && s_session->connected && publish(end, text, 0, false); }
+
+bool broker_session_deliver(const char *end, const void *data, size_t size, broker_session_delivery_t *out)
+{
+    if (!s_session || !s_session->connected) return false;
+    *out = (broker_session_delivery_t){s_number, send(end, data, size, 1, false), esp_timer_get_time()};
+    return out->id > 0;
+}
+
+broker_session_delivery_state_t broker_session_look(const broker_session_delivery_t *delivery)
+{
+    if (!s_session || !s_session->connected || delivery->session != s_number) return BROKER_SESSION_LOST;
+    bool confirmed = false;
+    portENTER_CRITICAL(&s_lock);
+    for (int i = 0; i < CONFIRMED; i++) if (s_confirmed[i] == delivery->id) confirmed = true;
+    portEXIT_CRITICAL(&s_lock);
+    if (confirmed) return BROKER_SESSION_DELIVERED;
+    return esp_timer_get_time() - delivery->sent_us > DELIVERY_US ? BROKER_SESSION_LOST : BROKER_SESSION_WAITING;
+}
 
 bool broker_session_is_idle(void) { return s_session && esp_mqtt_client_get_outbox_size(s_session->client) == 0; }
 

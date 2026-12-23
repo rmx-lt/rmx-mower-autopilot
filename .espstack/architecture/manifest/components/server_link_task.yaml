@@ -4,6 +4,6 @@ id: server_link_task
 subsystem: reporting
 feature: server_link
 layer: product_functions
-description: "Opens a connection when internet, clock and certificate are there, and carries commands, answers, the state and the measurements between the server and control, and the parts of a new firmware for the update."
+description: "Opens a connection when internet, clock and certificate are there, and carries commands, answers, the state, the events and the measurements between the server and control. It also sends the log lines, and carries the parts of a new firmware for the update."
 idf_requires: [freertos, esp_timer, log]
-uses: [server_state.h, broker_session.h, certificate_login.h, control.h, control_receive.h, control_connection.h, control_catalogue.h, enrollment_login.h, internet.h, internet_clock.h, update_link.h]
+uses: [crash_sender.h, server_state.h, broker_session.h, certificate_login.h, control.h, control_receive.h, control_connection.h, control_catalogue.h, control_event.h, enrollment_login.h, internet.h, internet_clock.h, logbook_send.h, update_link.h]

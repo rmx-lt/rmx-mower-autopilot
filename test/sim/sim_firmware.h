@@ -11,6 +11,9 @@
 
 extern const char *sim_restart_file; /* NULL: a restart is an error */
 
+/* Writes what sim_firmware_start reads. */
+void sim_firmware_save(const char *path);
+
 /* Before sim_boot: the bootloader starts what is in the file, or the image. */
 void sim_firmware_start(void);
 void sim_firmware_start_with(const uint8_t *image, size_t size);

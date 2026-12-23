@@ -19,16 +19,18 @@
 #define STATUS_TOPIC "mower/status/server"
 
 bool sim_broker_answers = true, sim_broker_refuses, sim_broker_false, sim_broker_server = true, sim_broker_kick;
-int sim_broker_lost_answers;
+int sim_broker_lost_answers, sim_broker_cut_events, sim_broker_event_copies;
 int sim_broker_restarts, sim_broker_logins, sim_broker_refusals, sim_broker_states;
 
-bool sim_broker_refuses_files;
+bool sim_broker_refuses_files, sim_broker_refuses_crash;
 const uint8_t *sim_broker_file;
 size_t sim_broker_file_size;
 int sim_broker_requests, sim_broker_last_part;
 static char s_request[256];
 
-static char s_name[80], s_status[16], s_state[4097], s_answers[262144], s_telemetry[262144];
+static char s_name[80], s_status[16], s_state[4097], s_answers[262144], s_telemetry[262144], s_events[65536], s_samples[1 << 20], s_log[1 << 20];
+static int s_next_id;
+static struct { int id; int64_t at; } s_confirm[64]; /* id 0: free */
 int sim_broker_parts, sim_broker_telemetry_bytes;
 static struct { char name[33], *text; } s_part[16];
 static struct { const char *end; char *text; bool kept; } s_messages[16];
@@ -106,11 +108,54 @@ static void add(const char *end, const char *json, bool kept)
     s_messages[s_waiting++].kept = kept;
 }
 void sim_broker_send(const char *json, bool kept) { add("cmd", json, kept); }
+void sim_broker_crash(const char *end, const char *json) { add(end, json, false); }
 void sim_broker_drive(const char *json) { add("drive", json, false); }
 const char *sim_broker_answers_text(void) { return s_answers; }
 void sim_broker_clear(void) { s_answers[0] = 0; }
 const char *sim_broker_telemetry(void) { return s_telemetry; }
 void sim_broker_clear_telemetry(void) { s_telemetry[0] = 0; }
+const char *sim_broker_events(void) { return s_events; }
+const char *sim_broker_samples(void) { return s_samples; }
+const char *sim_broker_log(void) { return s_log; }
+void sim_broker_clear_log(void) { s_log[0] = 0; }
+void sim_broker_clear_samples(void) { s_samples[0] = 0; }
+
+/* Returns the number of the message. The broker needs some time to confirm it. */
+static int take(void)
+{
+    int i = 0;
+    while (i < 64 && s_confirm[i].id) i++;
+    CHECK(i < 64);
+    s_confirm[i].at = s_client->confirmed = esp_timer_get_time() + 150000;
+    return s_confirm[i].id = ++s_next_id;
+}
+
+static void confirm(void)
+{
+    for (int i = 0; i < 64; i++) {
+        if (!s_confirm[i].id || esp_timer_get_time() < s_confirm[i].at) continue;
+        esp_mqtt_event_t event = {.client = s_client, .msg_id = s_confirm[i].id};
+        s_confirm[i].id = 0;
+        s_client->run(NULL, "MQTT_EVENTS", MQTT_EVENT_PUBLISHED, &event);
+    }
+}
+
+static void take_event(const char *text)
+{
+    cJSON *json = cJSON_Parse(text);
+    const cJSON *boot = cJSON_GetObjectItem(json, "boot"), *seq = cJSON_GetObjectItem(json, "seq"), *time = cJSON_GetObjectItem(json, "time");
+    CHECK(cJSON_IsNumber(boot) && cJSON_IsNumber(seq) && cJSON_IsString(cJSON_GetObjectItem(json, "event")) && (cJSON_IsNull(time) || cJSON_IsNumber(time)));
+    char key[64];
+    snprintf(key, sizeof key, "{\"boot\":%d,\"seq\":%d,", boot->valueint, seq->valueint);
+    cJSON_Delete(json);
+    CHECK(strncmp(text, key, strlen(key)) == 0 && strlen(text) <= 4096 && strlen(s_events) + strlen(text) + 2 < sizeof s_events);
+    sim_broker_event_copies++;
+    if (!strstr(s_events, key)) strcat(strcat(s_events, text), "\n");
+    if (sim_broker_cut_events > 0) {
+        sim_broker_cut_events--;
+        sim_broker_kick = true;
+    }
+}
 
 const char *sim_broker_part(const char *name)
 {
@@ -192,6 +237,7 @@ static void talk(void)
         sim_broker_kick = false;
         end();
     } else if (line_works()) {
+        confirm();
         for (; sim_broker_restarts > 0; sim_broker_restarts--) {
             tell(MQTT_EVENT_DATA, 0, "offline");
             tell(MQTT_EVENT_DATA, 0, "online");
@@ -205,7 +251,7 @@ static void talk(void)
         s_waiting = 0;
         s_client->server = sim_broker_server;
         if (!s_client->answered) {
-            const char codes[] = {1, 0, sim_broker_refuses_files ? 0x80 : 1, 1};
+            const char codes[] = {1, sim_broker_refuses_files ? 0x80 : 1, 1, 0, sim_broker_refuses_crash ? 0x80 : 1, 1};
             esp_mqtt_event_t event = {.client = s_client, .data = codes, .data_len = sizeof codes, .total_data_len = sizeof codes, .msg_id = 7};
             s_client->answered = true;
             s_client->run(NULL, "MQTT_EVENTS", MQTT_EVENT_SUBSCRIBED, &event);
@@ -235,6 +281,8 @@ esp_mqtt_client_handle_t esp_mqtt_client_init(const esp_mqtt_client_config_t *c)
     snprintf(client->will, sizeof client->will, "mower/%s/status", client->name);
     CHECK(strcmp(c->session.last_will.topic, client->will) == 0 && strcmp(c->session.last_will.msg, "offline") == 0);
     CHECK(c->session.last_will.qos == 1 && c->session.last_will.retain == 1);
+    s_next_id = 0;
+    memset(s_confirm, 0, sizeof s_confirm);
     return s_client = client;
 }
 
@@ -268,12 +316,12 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
 
 int esp_mqtt_client_subscribe_multiple(esp_mqtt_client_handle_t client, const esp_mqtt_topic_t *topics, int size)
 {
-    static const char *const end[] = {"cmd", "drive", "fw/chunk", "fw/res"};
-    CHECK(!client->subscribed && size == 4); /* the server can send at once after "online" */
+    static const char *const end[] = {"cmd", "fw/chunk", "fw/res", "drive", "crash/req", "crash/done"};
+    CHECK(!client->subscribed && size == 6); /* the server can send at once after "online" */
     for (int i = 0; i < size; i++) {
         char expected[112];
         snprintf(expected, sizeof expected, "mower/%s/%s", client->name, end[i]);
-        CHECK(strcmp(topics[i].filter, expected) == 0 && topics[i].qos == (i != 1)); /* a lost setpoint must not come again */
+        CHECK(strcmp(topics[i].filter, expected) == 0 && topics[i].qos == (i != 3)); /* a lost setpoint must not come again */
     }
     client->reads_commands = client->reads_setpoints = true;
     return 7;
@@ -287,6 +335,30 @@ int esp_mqtt_client_subscribe_single(esp_mqtt_client_handle_t client, const char
     return 1;
 }
 
+static char s_crash[8192]; /* one message per line, with info or res before it */
+static uint8_t s_chunk[64 + 4096];
+static int s_chunk_size;
+const char *sim_broker_crash_text(void) { return s_crash; }
+const uint8_t *sim_broker_chunk(int *size) { *size = s_chunk_size; return s_chunk; }
+void sim_broker_clear_crash(void) { s_crash[0] = s_chunk_size = 0; }
+static bool take_crash(esp_mqtt_client_handle_t client, const char *topic, const char *data, int size, int qos, int retain)
+{
+    char start[112];
+    const int length = snprintf(start, sizeof start, "mower/%s/crash/", client->name);
+    if (strncmp(topic, start, length) != 0) return false;
+    CHECK(qos == 1 && !retain);
+    if (strcmp(topic + length, "chunk") == 0) {
+        CHECK(size > 64 && size <= (int)sizeof s_chunk);
+        memcpy(s_chunk, data, size);
+        s_chunk_size = size;
+        return true;
+    }
+    CHECK(strcmp(topic + length, "info") == 0 || strcmp(topic + length, "res") == 0);
+    CHECK(size == (int)strlen(data) && strlen(s_crash) + size + 10 < sizeof s_crash);
+    sprintf(s_crash + strlen(s_crash), "%s %s\n", topic + length, data);
+    return true;
+}
+
 /* The broker needs some time to confirm a message. */
 int esp_mqtt_client_get_outbox_size(esp_mqtt_client_handle_t client) { return esp_timer_get_time() < client->confirmed ? 100 : 0; }
 
@@ -295,35 +367,54 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic, 
     if (client->phase != CONNECTED) return -1;
     if (!line_works()) {
         vTaskDelay(2000); /* as with full buffers */
-        return 1;
+        return qos ? ++s_next_id : 0;
     }
+    if (take_crash(client, topic, data, size, qos, retain)) return take();
+    CHECK(size == (int)strlen(data));
     char expected[112], answer[112], telemetry[112], part[112];
     snprintf(telemetry, sizeof telemetry, "mower/%s/telemetry", client->name);
     if (strcmp(topic, telemetry) == 0) {
-        CHECK(size == 0 && qos == 0 && !retain && strlen(data) > 125 && strlen(data) <= 4096);
+        CHECK(qos == 0 && !retain && strlen(data) > 125 && strlen(data) <= 4096);
         CHECK(strlen(s_telemetry) + strlen(data) + 2 < sizeof s_telemetry);
         strcat(strcat(s_telemetry, data), "\n");
         sim_broker_telemetry_bytes += 1 + 2 + 2 + strlen(topic) + strlen(data);
         return 0;
     }
-    client->confirmed = esp_timer_get_time() + 150000;
+    snprintf(part, sizeof part, "mower/%s/monitor", client->name);
+    if (strcmp(topic, part) == 0) {
+        CHECK(qos == 0 && !retain && strlen(data) <= 4096 && strlen(s_samples) + strlen(data) + 2 < sizeof s_samples);
+        strcat(strcat(s_samples, data), "\n");
+        return 0;
+    }
+    const int id = take();
+    snprintf(part, sizeof part, "mower/%s/log", client->name);
+    if (strcmp(topic, part) == 0) {
+        CHECK(qos == 1 && !retain && strlen(data) <= 2048 && strlen(s_log) + strlen(data) + 2 < sizeof s_log);
+        strcat(strcat(s_log, data), "\n");
+        return id;
+    }
+    snprintf(part, sizeof part, "mower/%s/event", client->name);
+    if (strcmp(topic, part) == 0) {
+        CHECK(qos == 1 && !retain);
+        take_event(data);
+        return id;
+    }
     const int length = snprintf(part, sizeof part, "mower/%s/metrics/", client->name);
     if (strncmp(topic, part, length) == 0) {
-        CHECK(size == 0 && qos == 1 && retain && strlen(data) <= 4096);
+        CHECK(qos == 1 && retain && strlen(data) <= 4096);
         keep_part(topic + length, data);
-        return 1;
+        return id;
     }
     snprintf(expected, sizeof expected, "mower/%s/state", client->name);
     snprintf(answer, sizeof answer, "mower/%s/cmd/ack", client->name);
-    char request[112];
-    snprintf(request, sizeof request, "mower/%s/fw/req", client->name);
-    if (strcmp(topic, request) == 0) {
-        CHECK(size == 0 && qos == 1 && !retain && !sim_broker_refuses_files);
+    snprintf(part, sizeof part, "mower/%s/fw/req", client->name);
+    if (strcmp(topic, part) == 0) {
+        CHECK(qos == 1 && !retain && !sim_broker_refuses_files);
         snprintf(s_request, sizeof s_request, "%s", data);
         sim_broker_requests++;
-        return 1;
+        return id;
     }
-    CHECK(size == 0 && qos == 1 && retain == (strcmp(topic, answer) != 0));
+    CHECK(qos == 1 && retain == (strcmp(topic, answer) != 0));
     if (strcmp(topic, client->will) == 0) {
         CHECK(strcmp(data, "online") == 0 || strcmp(data, "offline") == 0);
         CHECK(client->reads_commands);
@@ -336,10 +427,10 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic, 
         if (!retain) {
             if (sim_broker_lost_answers > 0) sim_broker_lost_answers--;
             else CHECK(strlen(s_answers) + strlen(data) + 2 < sizeof s_answers && strcat(strcat(s_answers, data), "\n"));
-            return 1;
+            return id;
         }
         strcpy(s_state, data);
         sim_broker_states++;
     }
-    return 1;
+    return id;
 }

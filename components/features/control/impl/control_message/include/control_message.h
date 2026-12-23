@@ -27,6 +27,9 @@ typedef enum {
     CONTROL_MESSAGE_RESTART,
     CONTROL_MESSAGE_NTRIP_SET,
     CONTROL_MESSAGE_NTRIP_CLEAR,
+    CONTROL_MESSAGE_MONITOR_START,
+    CONTROL_MESSAGE_MONITOR_STOP,
+    CONTROL_MESSAGE_LOG_LEVEL,
     CONTROL_MESSAGE_OTA
 } control_message_kind_t;
 
@@ -60,8 +63,13 @@ typedef struct {
     char version[32], file[129]; /* of ota */
     uint32_t size;               /* 0: not told */
     /* The next two can hold a secret: never print them. control_message_free_command wipes them */
-    char *data;                       /* of cert, or NULL */
+    char *data;                       /* of cert, or the list of metrics of monitor_start, or NULL */
     control_message_caster_t *caster; /* of ntrip_set, or NULL */
+    char session[65]; /* of the monitor commands. Empty: all */
+    int level;        /* of log_level: 1 for error, to 4 for debug */
+    unsigned seconds; /* 0: no end */
+    int rate;
+    float hold;
 } control_message_command_t;
 
 typedef struct { const char *version, *previous, *partition; } control_message_update_t;
@@ -75,6 +83,14 @@ typedef struct {
     const control_message_update_t *update;
     bool accepted; /* the final ack comes later */
 } control_message_result_t;
+
+/* A field that is NULL is not in the message. */
+typedef struct {
+    const char *event;
+    const char *code, *text; /* of a fault */
+    const char *firmware, *reason;
+    const char *fix;
+} control_message_event_t;
 
 typedef enum { CONTROL_MESSAGE_NOT_ASKED, CONTROL_MESSAGE_SILENT, CONTROL_MESSAGE_ANSWERS } control_message_part_t;
 
@@ -156,8 +172,16 @@ char *control_message_write_ack(const control_message_command_t *command, const 
 
 char *control_message_write_state(const control_message_state_t *state, double time);
 
-/* code and text of a fault, or NULL. */
-char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text, double time);
+char *control_message_write_event(uint32_t boot, unsigned seq, const control_message_event_t *event, double time);
+
+/* level: 1 for error, to 4 for debug */
+const char *control_message_level(int level);
+
+/* The result of log_level. The caller frees it. seconds 0: no end */
+char *control_message_write_level(int level, unsigned seconds);
+
+/* Values per second. The caller frees it. */
+char *control_message_write_budget(unsigned budget, unsigned used);
 
 #ifdef __cplusplus
 }

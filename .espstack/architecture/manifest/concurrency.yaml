@@ -6,6 +6,7 @@ tasks:
   - {id: test, component: test_runner, description: "Reads commands and the button, runs the sequences, updates the battery level, and writes the settings and the record."}
   - {id: gnss, component: gnss_receiver, description: "Tells the GNSS module to send, and reads its messages."}
   - {id: control, component: control_task, description: "Stops the motors when the setpoints stop, watches for faults, and sends the state and the telemetry."}
+  - {id: monitor, component: monitor_task, description: "Takes the samples of the streams. It exists only while a stream runs."}
   - {id: link, component: link_server, description: "The web server of ESP-IDF. It receives and sends the messages of the direct link."}
   - {id: gateway, component: bridge_channels, description: "Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version."}
   - {id: internet, component: internet_task, description: "Restarts the modem, opens the internet connection, checks it, and repairs it."}

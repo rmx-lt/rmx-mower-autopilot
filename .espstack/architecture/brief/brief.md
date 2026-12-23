@@ -239,22 +239,31 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. The mower turns on the spot, and then stands. The front on the map turns with the mower, and the place stays.
 4. The app draws the mower to scale, with the sizes that the mower told.
 
-### SC-40 A new firmware version
+### SC-38 Something happens while the line is gone
 
-1. A person starts the update in the app. The mower stops the motors and the blade, and waits until they stand.
-2. The mower downloads the new version from the server in parts, checks it, and restarts into it.
-3. The new version reaches the server and confirms itself. The app shows the new version and the one before.
+1. A wheel is blocked while the mower has no internet. The mower stops, and its state is `fault`.
+2. The internet comes back. The app shows the fault once, with the time when it happened.
+3. The firmware crashes and starts again. The app shows the start with its reason, and also what the mower could not send before.
 
-### SC-41 The new version does not work
+### SC-39 A person watches a value
 
-1. The new version crashes, or it does not reach the server within 5 minutes.
-2. The old version starts again and tells the server that the update failed.
+1. A person opens the chart of the battery voltage in the app. The mower sends 100 values per second.
+2. A second person drives over the Wi-Fi of the mower. The steering and the stop are as fast as before.
+3. The first person closes the chart, or loses the connection. The stream ends without help.
 
-### SC-42 The update does not come to its end
+### SC-40 A developer looks for the reason of a problem
 
-1. The connection is lost for a short time. The download waits and goes on where it was.
-2. The person sends `stop`, the connection stays away, or the file is damaged, signed with another key or not the wanted version.
-3. The old version keeps running, and the server gets the reason. The mower can drive again.
+1. The GNSS module does not answer. Some seconds later, the developer reads the warning on the server, with its time.
+2. The mower loses the internet for an hour. After that, the lines of this hour arrive. Where lines were lost, the server shows a gap.
+3. The developer asks for more lines for ten minutes. After that, only warnings and errors come again.
+4. A part of the program writes the Wi-Fi password into its log by mistake. The server gets the line without it.
+
+### SC-41 The firmware crashes
+
+1. The firmware crashes while a person drives. The motors stop at once. The board writes a crash report and starts again.
+2. The mower is on the server again. The server fetches the report in parts. The line breaks in the middle, and later the server goes on where it stopped.
+3. The server has the whole report, and only then the mower deletes its copy.
+4. A developer reads which function crashed.
 
 ### SC-50 The mower gets the login of the caster
 
@@ -281,10 +290,26 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 1. The module forgets what to send. It says that it started, and the mower tells it again at once. When this message is lost, the mower does it after 3 s without a message.
 2. The commands go between two corrections, never inside one.
 
+### SC-60 A new firmware version
+
+1. A person starts the update in the app. The mower stops the motors and the blade, and waits until they stand.
+2. The mower downloads the new version from the server in parts, checks it, and restarts into it.
+3. The new version reaches the server and confirms itself. The app shows the new version and the one before.
+
+### SC-61 The new version does not work
+
+1. The new version crashes, or it does not reach the server within 5 minutes.
+2. The old version starts again and tells the server that the update failed.
+
+### SC-62 The update does not come to its end
+
+1. The connection is lost for a short time. The download waits and goes on where it was.
+2. The person sends `stop`, the connection stays away, or the file is damaged, signed with another key or not the wanted version.
+3. The old version keeps running, and the server gets the reason. The mower can drive again.
+
 ## Out of scope
 
 - The rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- Events and fast measurements over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
 - Paths: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.

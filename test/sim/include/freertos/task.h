@@ -14,5 +14,6 @@ unsigned uxTaskGetNumberOfTasks(void);
 unsigned uxTaskGetSystemState(TaskStatus_t *out, unsigned room, uint32_t *us);
 TaskHandle_t xTaskGetIdleTaskHandleForCore(int core);
 TickType_t xTaskGetTickCount(void);
+void vTaskDelete(TaskHandle_t task); /* only NULL */
 void vTaskDelay(TickType_t ticks);
 int xTaskDelayUntil(TickType_t *wake, TickType_t period);

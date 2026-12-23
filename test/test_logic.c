@@ -17,6 +17,8 @@
 #include "mbedtls/x509_csr.h"
 #include "gnss_message.h"
 #include "gnss_seal.h"
+#include "kept_text.h"
+#include "log_filter.h"
 #include "metric_table.h"
 #include "motor_guard.h"
 #include "mower_mode.h"
@@ -24,6 +26,7 @@
 #include "psa/crypto.h"
 #include "server_state.h"
 #include "shaft_motion.h"
+#include "stream_table.h"
 #include "test_command.h"
 #include "test_sequence.h"
 #include "wheel_control.h"
@@ -205,6 +208,7 @@ static void command_tests(void)
     CHECK(c.kind == TEST_COMMAND_RUN && strcmp(c.name, "steps") == 0);
     c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
     CHECK(c.kind == TEST_COMMAND_WIFI && strlen(c.name) == 63);
+    CHECK(test_command_parse("crash").kind == TEST_COMMAND_CRASH && test_command_parse("crash now").kind == TEST_COMMAND_INVALID);
     c = test_command_parse("outputs on");
     CHECK(c.kind == TEST_COMMAND_OUTPUTS && strcmp(c.name, "on") == 0);
     CHECK(test_command_parse("position").kind == TEST_COMMAND_POSITION);
@@ -851,8 +855,8 @@ static void caster_message_tests(void)
 
 /* The server reads the catalogue again only with a new revision. After a change of the table, raise REVISION in metric_table.c, and put the new
  * numbers here. */
-#define CATALOGUE_REVISION 3
-#define CATALOGUE_CHECKSUM 2929863361u
+#define CATALOGUE_REVISION 4
+#define CATALOGUE_CHECKSUM 3739474028u
 
 static void metric_tests(void)
 {
@@ -904,6 +908,178 @@ static void metric_tests(void)
     text = metric_table_write_telemetry(4294967295u, 1794650000.25, UINT32_MAX >> (32 - METRIC_TABLE_METRICS), value, topics, 48);
     CHECK(text && strlen(text) <= 4096);
     free(text);
+}
+
+static void kept_tests(void)
+{
+    static uint32_t memory[64 / sizeof(uint32_t) + 6];
+    char text[32];
+    memset(memory, 0x5A, sizeof memory); /* after a loss of power, anything */
+    kept_text_t *k = kept_text_init(memory, sizeof memory);
+    CHECK(k->first == 0 && k->next == 0 && kept_text_read(k, 0, text, sizeof text) == 0);
+
+    /* Many times around, with each size: the newest ones are whole, and the numbers go on after a restart. */
+    for (unsigned i = 0; i < 500; i++) {
+        memset(text, 'a' + i % 26, sizeof text);
+        kept_text_add(k, text, i % 23 + 1);
+        k = kept_text_init(memory, sizeof memory);
+        CHECK(k->next == i + 1 && k->next - k->first >= (i ? 2 : 1));
+        for (uint32_t n = k->first; n != k->next; n++) {
+            memset(text, 0, sizeof text);
+            CHECK(kept_text_read(k, n, text, sizeof text) == n % 23 + 1);
+            CHECK(strlen(text) == n % 23 + 1 && strspn(text, (char[]){'a' + n % 26, 0}) == strlen(text));
+        }
+    }
+    const uint32_t first = k->first;
+    kept_text_remove(k, first - 1); /* gone already */
+    CHECK(k->first == first);
+    kept_text_remove(k, first);
+    CHECK(k->first == first + 1 && kept_text_read(k, first, text, sizeof text) == 0 && kept_text_read(k, first + 1, NULL, 0) > 0);
+    kept_text_remove(k, k->next - 1);
+    CHECK(k->first == k->next && k->used == 0);
+    kept_text_add(k, memory, 100); /* longer than the ring */
+    CHECK(k->first == k->next);
+    kept_text_add(k, "one", 3);
+    for (size_t i = 0; i < sizeof *k / sizeof *memory; i++) { /* a damaged head, each word of it */
+        uint32_t copy[sizeof memory / sizeof *memory];
+        memcpy(copy, memory, sizeof copy);
+        CHECK(kept_text_init(copy, sizeof copy)->used == 5);
+        copy[i] ^= 0x100;
+        CHECK(kept_text_init(copy, sizeof copy)->used == 0);
+    }
+}
+
+static void filter_tests(void)
+{
+    static const struct { const char *text, *clean; } line[] = {
+        {"password=hunter2 is wrong", "password=*** is wrong"},
+        {"{\"Password\": \"two words\", \"n\":1}", "{\"Password\": ***, \"n\":1}"},
+        {"{\\\"token\\\":\\\"abc\\\"}", "{\\\"token\\\":***}"},
+        {"Authorization: Basic dXNlcjpwYXNz", "Authorization: ***"},
+        {"ntrip://some:one@caster.example:2101/BASE", "ntrip://***@caster.example:2101/BASE"},
+        {"https://app.rmx.lt/a@b", "https://app.rmx.lt/a@b"},
+        {"got -----BEGIN PRIVATE KEY-----\\nMIGHAgEAMBMG", "got ***"},
+        {"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg==", "***"},
+        {"key 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b", "key ***"},
+        {"code BCDF-GHJK.", "code ***."}, {"(WXZT-RRRR)", "(***)"}, {"TEST-CODE ABCD-EFGH", "TEST-CODE ABCD-EFGH"},
+        {"IMEI 490154203237518", "IMEI ***"}, {"+CCID: 89014103211118510720", "+CCID: ***"}, {"uptime 1234567890123", "uptime 1234567890123"},
+        {"30 7d fe 01 02 03 04", "***"}, {"0x30, 0x7d, 0xfe, 0x01, 0x02, 0x03", "***"}, {"at 12:30:45 10 20", "at 12:30:45 10 20"},
+        {"got ip:10.64.12.7, mask", "got ip:***, mask"}, {"version 1.2.3", "version 1.2.3"},
+        {"the module does not answer", "the module does not answer"}, {"no password is stored. Type wifi <password>", "no password is stored. Type wifi <password>"},
+        {"components/features/direct_link/impl", "components/features/direct_link/impl"}, {"", ""},
+        {"my cat likes fish, my cat", "*** likes fish, ***"}, {"abc", "abc"},
+    };
+    static const char *const secrets[] = {NULL, "my cat", "abc", ""};
+    for (size_t i = 0; i < sizeof line / sizeof *line; i++) {
+        char text[200];
+        strcpy(text, line[i].text);
+        log_filter_clean(text, secrets, 4);
+        if (strcmp(text, line[i].clean) != 0) fprintf(stderr, "%s: %s\n", line[i].text, text);
+        CHECK(strcmp(text, line[i].clean) == 0);
+    }
+}
+
+static bool count_topic(unsigned n, const char **topic, uint32_t *up, uint32_t *down)
+{
+    *topic = n ? "telemetry" : "cmd";
+    *up = 4000000000u + n;
+    *down = 10 + n;
+    return n < 2;
+}
+
+static const char *start(stream_table_t *t, int side, const char *session, const char *metrics, int rate, float hold)
+{
+    const char *text = NULL;
+    const char *error = stream_table_start(t, side, &(stream_table_request_t){session, metrics, rate, hold}, count_topic, &text);
+    CHECK(!error == !text);
+    return error ? error : "done";
+}
+
+/* Runs so many ticks. Counts the messages, and keeps the last one. */
+static int run_streams(stream_table_t *t, int ticks, char **last)
+{
+    int messages = 0, side;
+    double value[METRIC_TABLE_METRICS];
+    for (int i = 0; i < METRIC_TABLE_METRICS; i++) value[i] = i;
+    value[METRIC_TABLE_ACCURACY] = NAN;
+    for (int i = 0; i < ticks; i++) {
+        stream_table_next(t);
+        stream_table_add(t, value, count_topic, 1794650000 + t->tick * 0.01);
+        for (char *text; (text = stream_table_take(t, &side)); messages++) {
+            CHECK(strlen(text) <= 4096);
+            free(*last);
+            *last = text;
+        }
+    }
+    return messages;
+}
+
+static void stream_tests(void)
+{
+    stream_table_t t = {0};
+    char *last = NULL;
+    /* 100 samples per second, five messages. A sample has the values in the order of the metrics. */
+    CHECK(strcmp(start(&t, 1, "a", "[\"battery.v\",\"drive.left.rpm\"]", 100, 1), "done") == 0 && stream_table_used(&t) == 200);
+    CHECK(run_streams(&t, 100, &last) == 5);
+    CHECK(strncmp(last, "{\"session\":\"a\",\"index\":80,\"time\":1794650000.810,\"rate\":100,\"metrics\":[\"battery.v\",\"drive.left.rpm\"],\"samples\":[[9.00,13.0],[9.00,", 128) == 0);
+    cJSON *json = cJSON_Parse(last);
+    CHECK(json && cJSON_GetArraySize(cJSON_GetObjectItem(json, "samples")) == 20);
+    cJSON_Delete(json);
+
+    /* The end of the hold, also in the middle of a message. Then the same session starts from 0. */
+    CHECK(strcmp(start(&t, 1, "a", "[\"battery.v\",\"drive.left.rpm\"]", 100, 0.5f), "done") == 0);
+    CHECK(run_streams(&t, 200, &last) == 3 && strstr(last, "\"index\":140,") && !t.first && stream_table_used(&t) == 0);
+    CHECK(strcmp(start(&t, 1, "a", "[\"gnss.accuracy\",\"usage.mqtt.up.telemetry\",\"usage.mqtt.down.cmd\"]", 10, 60), "done") == 0);
+    CHECK(run_streams(&t, 20, &last) == 1 && strstr(last, "\"index\":0,") && strstr(last, "\"samples\":[[null,4000000001,10],[null,4000000001,10]]}"));
+
+    /* A request that is wrong changes nothing. */
+    static const struct { const char *metrics; int rate; } bad[] = {
+        {"[]", 10}, {"[7]", 10}, {"{}", 10}, {"[\"battery.a\"]", 10}, {"[\"battery.v\"]", 30}, {"[\"battery.v\"]", 1000}, {"[\"battery.pct\"]", 1}, {"[\"position.lat\"]", 20},
+        {"[\"usage.mqtt.up.*\"]", 1}, {"[\"usage.mqtt.up.event\"]", 1}, {"[\"usage.mqtt.up.cmd\"]", 20}, {"[\"battery.v\",\"position.lat\"]", 100}, {"[\"\"]", 1}};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(strcmp(start(&t, 1, "b", bad[i].metrics, bad[i].rate, 10), "bad_request") == 0);
+    CHECK(strcmp(start(&t, 1, "a", "[\"battery.v\"]", 10, 10), "bad_request") == 0 && stream_table_used(&t) == 30);
+
+    /* 400 values per second, and no more. Each side has its own sessions. */
+    CHECK(strcmp(start(&t, 1, "c", "[\"battery.v\",\"blade.rpm\",\"drive.left.rpm\"]", 100, 60), "done") == 0);
+    CHECK(strcmp(start(&t, 2, "c", "[\"battery.v\"]", 100, 60), "over_budget") == 0 && stream_table_used(&t) == 330);
+    CHECK(strcmp(start(&t, 2, "c", "[\"battery.v\"]", 50, 60), "done") == 0 && strcmp(start(&t, 2, "d", "[\"battery.v\",\"blade.rpm\"]", 10, 60), "done") == 0);
+    CHECK(stream_table_used(&t) == 400 && strcmp(start(&t, 2, "e", "[\"usage.total.up\"]", 1, 60), "over_budget") == 0);
+    CHECK(run_streams(&t, 100, &last) == 20);
+    stream_table_stop(&t, 2, "a");
+    CHECK(stream_table_used(&t) == 400);
+    stream_table_stop(&t, 2, NULL);
+    CHECK(stream_table_used(&t) == 330);
+    stream_table_stop(&t, 1, "c");
+    CHECK(stream_table_used(&t) == 30);
+    stream_table_stop(&t, 1, NULL);
+    CHECK(!t.first);
+
+    /* Without a clock */
+    start(&t, 1, "a", "[\"battery.v\"]", 10, 60);
+    for (int i = 0; i < 20; i++) {
+        stream_table_next(&t);
+        stream_table_add(&t, (double[METRIC_TABLE_METRICS]){0}, NULL, 0);
+    }
+    int side;
+    char *early = stream_table_take(&t, &side);
+    CHECK(side == 1 && strstr(early, "\"index\":0,\"time\":null,"));
+    free(early);
+    stream_table_stop(&t, 1, NULL);
+
+    /* 16 streams, and the longest message */
+    for (int i = 0; i < 17; i++) CHECK(strcmp(start(&t, 1, (char[]){'a' + i, 0}, "[\"usage.total.up\"]", 1, 60), i < 16 ? "done" : "over_budget") == 0);
+    stream_table_stop(&t, 1, NULL);
+    char metrics[4096] = "[";
+    while (strlen(metrics) < 2180) strcat(metrics, "\"usage.total.up\",");
+    metrics[strlen(metrics) - 1] = ']';
+    CHECK(strcmp(start(&t, 1, "a", metrics, 1, 60), "done") == 0 && run_streams(&t, 100, &last) == 1);
+    json = cJSON_Parse(last);
+    CHECK(json);
+    cJSON_Delete(json);
+    strcpy(metrics + strlen(metrics) - 1, ",\"usage.total.up\",\"usage.total.up\"]");
+    CHECK(strcmp(start(&t, 1, "b", metrics, 1, 60), "bad_request") == 0);
+    stream_table_stop(&t, 1, NULL);
+    free(last);
 }
 
 static void axle_tests(void)
@@ -978,6 +1154,9 @@ int main(void)
     caster_message_tests();
     metric_tests();
     axle_tests();
+    kept_tests();
+    filter_tests();
+    stream_tests();
     page_tests();
     name_tests();
     gnss_tests();

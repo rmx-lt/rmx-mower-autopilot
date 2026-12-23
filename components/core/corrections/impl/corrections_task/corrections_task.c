@@ -11,6 +11,7 @@
 #include "gnss_correction.h"
 #include "gnss_gga.h"
 #include "internet.h"
+#include "logbook_secret.h"
 #include "storage_caster.h"
 
 #define TAG "corrections"
@@ -53,6 +54,21 @@ static void count(uint32_t sent, uint32_t received)
 static void wipe(void *data, size_t size)
 {
     for (size_t i = 0; i < size; i++) ((volatile char *)data)[i] = 0;
+}
+
+/* Returns if a login is stored. The logs for the server know its secrets before anything uses it. */
+static bool read_login(void)
+{
+    storage_caster_t caster;
+    if (!storage_caster_get(&caster)) return false;
+    char text[CASTER_MESSAGE_LOGIN_SIZE];
+    caster_message_write_login(text, sizeof text, caster.user, caster.password);
+    logbook_secret_set(LOGBOOK_NTRIP_LOGIN, text);
+    logbook_secret_set(LOGBOOK_NTRIP_PASSWORD, caster.password);
+    logbook_secret_set(LOGBOOK_NTRIP_USER, caster.user);
+    wipe(&caster, sizeof caster);
+    wipe(text, sizeof text);
+    return true;
 }
 
 static bool is_online(void)
@@ -145,9 +161,7 @@ static void run(void *arg)
     for (;; vTaskDelay(pdMS_TO_TICKS(TICK_MS))) {
         const unsigned stored = storage_caster_count();
         if (stored != login) {
-            storage_caster_t caster;
-            known = storage_caster_get(&caster);
-            wipe(&caster, sizeof caster);
+            known = read_login();
             login = stored;
             s_state = (caster_state_t){0};
             trouble = "the first connection runs";
@@ -170,7 +184,9 @@ esp_err_t corrections_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = gnss_gga_init();
     if (err == ESP_OK) err = gnss_correction_init();
+    if (err == ESP_OK) err = logbook_secret_init();
     if (err != ESP_OK) return err;
+    read_login();
     return xTaskCreate(run, "corrections", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 

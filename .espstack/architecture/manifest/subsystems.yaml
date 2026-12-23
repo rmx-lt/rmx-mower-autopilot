@@ -16,7 +16,8 @@ subsystems:
   - {id: flash_storage, class: driver, description: Settings and the last test record.}
   - {id: control, class: owner, description: "Decides who controls the mower, and follows the commands."}
   - {id: link, class: owner, description: The link for a phone or a laptop over the mower's own Wi-Fi.}
-  - {id: certificates, class: owner, description: The certificate of the link and its key.}
+  - {id: certificates, class: owner, description: "The key of the mower, and its certificates."}
+  - {id: enrollment, class: owner, description: Gets the certificates with a one-time code.}
   - {id: modem_link, class: owner, description: The link to the gateway board and its modem.}
   - {id: online, class: owner, description: The internet connection over the modem.}
   - {id: bridge, class: driver, description: The UART to the gateway board.}

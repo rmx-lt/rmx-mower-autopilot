@@ -2,7 +2,7 @@
 version: 1
 core:
   - id: storage
-    description: The settings, the Wi-Fi password, the certificate and the last test record in flash. Its one component is the only writer of the flash.
+    description: The settings, the Wi-Fi password, the certificates and the last test record in flash. Its one component is the only writer of the flash.
     requirements: [F-REQ-030]
     api:
       - {header: storage_settings.h, implemented_by: flash_store}
@@ -13,13 +13,15 @@ core:
       - {header: storage_password_edit.h, implemented_by: flash_store}
       - {header: storage_boot.h, implemented_by: flash_store}
       - {header: storage_certificate.h, implemented_by: flash_store}
+      - {header: storage_identity.h, implemented_by: flash_store}
   - id: certificate
-    description: "The certificate of the direct link: it checks a new one, keeps it, and gives it to the link."
-    requirements: [F-REQ-044]
+    description: "The key of the mower, its login certificate and the certificate of the direct link: it checks new ones, keeps them, and gives them to their users."
+    requirements: [F-REQ-044, F-REQ-090, F-REQ-095, F-REQ-098]
     api:
       - {header: certificate.h, implemented_by: certificate_keeper}
       - {header: certificate_edit.h, implemented_by: certificate_keeper}
       - {header: certificate_name.h, implemented_by: certificate_keeper}
+      - {header: certificate_new.h, implemented_by: certificate_keeper}
       - {header: certificate_text.h, implemented_by: certificate_keeper}
   - id: gnss
     description: The position of the antenna from the GNSS module, with its quality and the direction of movement.
@@ -61,7 +63,7 @@ features:
       - {header: battery_last.h, implemented_by: battery_monitor}
   - id: drive_test
     description: Self-test and test sequences, started over USB or with the button, with a record. Also the test of the modem.
-    requirements: [F-REQ-020, F-REQ-021, F-REQ-022, F-REQ-023, F-REQ-024, F-REQ-025, F-REQ-026]
+    requirements: [F-REQ-020, F-REQ-021, F-REQ-022, F-REQ-023, F-REQ-024, F-REQ-025, F-REQ-026, F-REQ-027]
     api:
       - {header: drive_test.h, implemented_by: test_runner}
   - id: control
@@ -71,6 +73,14 @@ features:
       - {header: control_start.h, implemented_by: control_task}
       - {header: control.h, implemented_by: control_task}
       - {header: control_local.h, implemented_by: control_task}
+      - {header: control_borrow.h, implemented_by: control_task}
+  - id: enrollment
+    description: "Gets the certificates from the server with a one-time code, and writes the page that shows the code."
+    requirements: [F-REQ-091, F-REQ-092, F-REQ-093, F-REQ-094, F-REQ-096, F-REQ-097]
+    api:
+      - {header: enrollment_start.h, implemented_by: enrollment_task}
+      - {header: enrollment_page.h, implemented_by: enrollment_task}
+      - {header: enrollment_login.h, implemented_by: enrollment_task}
   - id: direct_link
     description: The mower's own Wi-Fi network and the link over it for a phone or a laptop.
     requirements: [F-REQ-040, F-REQ-041, F-REQ-042, F-REQ-043, F-REQ-045, F-REQ-046]

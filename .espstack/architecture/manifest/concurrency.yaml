@@ -9,4 +9,6 @@ tasks:
   - {id: link, component: link_server, description: "The web server of ESP-IDF. It receives and sends the messages of the direct link."}
   - {id: gateway, component: bridge_channels, description: "Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version."}
   - {id: internet, component: internet_task, description: "Restarts the modem, opens the internet connection, checks it, and repairs it."}
+  - {id: code, component: enrollment_task, description: "Asks the server for a code and for the certificates, and stores them."}
+  - {id: page, component: page_server, description: "The web server of ESP-IDF for the page with the code."}
   - {id: modem, component: modem_session, description: "Gives the bytes of the modem to esp_modem, while a session is open."}

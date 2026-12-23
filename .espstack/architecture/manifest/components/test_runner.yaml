@@ -16,11 +16,13 @@ uses:
   - gateway_link_radio.h
   - internet.h
   - internet_clock.h
+  - enrollment_login.h
   - motion.h
   - motion_duty.h
   - battery.h
   - gnss.h
   - control_local.h
+  - control_borrow.h
   - console_driver.h
   - button_driver.h
   - storage_settings.h
@@ -28,4 +30,3 @@ uses:
   - storage_list.h
   - storage_log.h
   - storage_password_edit.h
-  - certificate_edit.h

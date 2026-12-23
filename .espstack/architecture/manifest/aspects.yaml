@@ -11,4 +11,4 @@ aspects:
   - {device: wifi_chip, bus: wifi_sdio, names: [access point]}
   - {device: gnss_module, bus: gnss_uart, names: [position messages]}
   - {device: gateway_board, bus: bridge_uart, names: [bridge frames]}
-  - {device: flash_memory, bus: flash_spi, title: stored data, names: [settings, Wi-Fi password, certificate, boot counter, test record]}
+  - {device: flash_memory, bus: flash_spi, title: stored data, names: [settings, Wi-Fi password, certificates, boot counter, test record]}

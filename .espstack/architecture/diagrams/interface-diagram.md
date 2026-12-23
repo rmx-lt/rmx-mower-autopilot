@@ -67,12 +67,31 @@ flowchart LR
     h_control_start["control_start.h"]
     h_control["control.h"]
     h_control_local["control_local.h"]
+    h_control_borrow["control_borrow.h"]
     subgraph n_control_message["control message"]
       h_control_message["control_message.h"]
     end
     n_control_task["control task"]
     subgraph n_mower_mode["mower mode"]
       h_mower_mode["mower_mode.h"]
+    end
+  end
+  subgraph e_enrollment["enrollment (feature)"]
+    h_enrollment_start["enrollment_start.h"]
+    h_enrollment_page["enrollment_page.h"]
+    h_enrollment_login["enrollment_login.h"]
+    subgraph n_code_message["code message"]
+      h_code_message["code_message.h"]
+    end
+    subgraph n_code_page["code page"]
+      h_code_page["code_page.h"]
+    end
+    subgraph n_code_state["code state"]
+      h_code_state["code_state.h"]
+    end
+    n_enrollment_task["enrollment task"]
+    subgraph n_server_request["server request"]
+      h_server_request["server_request.h"]
     end
   end
   subgraph e_direct_link["direct link (feature)"]
@@ -90,6 +109,9 @@ flowchart LR
     subgraph n_name_server["name server"]
       h_name_server["name_server.h"]
     end
+    subgraph n_page_server["page server"]
+      h_page_server["page_server.h"]
+    end
   end
   subgraph e_storage["storage (core)"]
     h_storage_settings["storage_settings.h"]
@@ -100,17 +122,22 @@ flowchart LR
     h_storage_password_edit["storage_password_edit.h"]
     h_storage_boot["storage_boot.h"]
     h_storage_certificate["storage_certificate.h"]
+    h_storage_identity["storage_identity.h"]
     n_flash_store["flash store"]
   end
   subgraph e_certificate["certificate (core)"]
     h_certificate["certificate.h"]
     h_certificate_edit["certificate_edit.h"]
     h_certificate_name["certificate_name.h"]
+    h_certificate_new["certificate_new.h"]
     h_certificate_text["certificate_text.h"]
     subgraph n_certificate_check["certificate check"]
       h_certificate_check["certificate_check.h"]
     end
     n_certificate_keeper["certificate keeper"]
+    subgraph n_certificate_request["certificate request"]
+      h_certificate_request["certificate_request.h"]
+    end
   end
   subgraph e_gnss["gnss (core)"]
     h_gnss_start["gnss_start.h"]
@@ -158,7 +185,9 @@ flowchart LR
   n_bridge_channels --> h_bridge_frame
   n_bridge_channels --> h_bridge_uart_driver
   n_certificate_keeper --> h_certificate_check
+  n_certificate_keeper --> h_certificate_request
   n_certificate_keeper --> h_storage_certificate
+  n_certificate_keeper --> h_storage_identity
   n_control_task --> h_mower_mode
   n_control_task --> h_control_message
   n_control_task --> h_motion
@@ -173,6 +202,15 @@ flowchart LR
   n_control_task --> h_internet
   n_control_task --> h_internet_clock
   n_encoder_driver --> h_motor_bus
+  n_enrollment_task --> h_code_state
+  n_enrollment_task --> h_code_message
+  n_enrollment_task --> h_code_page
+  n_enrollment_task --> h_server_request
+  n_enrollment_task --> h_certificate_new
+  n_enrollment_task --> h_certificate_name
+  n_enrollment_task --> h_control_borrow
+  n_enrollment_task --> h_internet
+  n_enrollment_task --> h_internet_clock
   n_gnss_receiver --> h_gnss_message
   n_gnss_receiver --> h_gnss_uart_driver
   n_internet_task --> h_modem_session
@@ -184,6 +222,7 @@ flowchart LR
   n_link_server --> h_access_point_driver
   n_link_server --> h_link_encryption
   n_link_server --> h_name_server
+  n_link_server --> h_page_server
   n_link_server --> h_storage_password
   n_link_server --> h_control
   n_main --> h_motion_start
@@ -191,6 +230,7 @@ flowchart LR
   n_main --> h_gnss_start
   n_main --> h_gateway_link_start
   n_main --> h_internet_start
+  n_main --> h_enrollment_start
   n_main --> h_drive_test
   n_main --> h_direct_link
   n_modem_session --> h_gateway_link_data
@@ -211,6 +251,7 @@ flowchart LR
   n_motor_output_driver --> h_motor_bus_out
   n_name_server --> h_name_answer
   n_name_server --> h_certificate_name
+  n_page_server --> h_enrollment_page
   n_test_runner --> h_test_command
   n_test_runner --> h_test_sequence
   n_test_runner --> h_modem_test
@@ -220,11 +261,13 @@ flowchart LR
   n_test_runner --> h_gateway_link_radio
   n_test_runner --> h_internet
   n_test_runner --> h_internet_clock
+  n_test_runner --> h_enrollment_login
   n_test_runner --> h_motion
   n_test_runner --> h_motion_duty
   n_test_runner --> h_battery
   n_test_runner --> h_gnss
   n_test_runner --> h_control_local
+  n_test_runner --> h_control_borrow
   n_test_runner --> h_console_driver
   n_test_runner --> h_button_driver
   n_test_runner --> h_storage_settings
@@ -232,7 +275,6 @@ flowchart LR
   n_test_runner --> h_storage_list
   n_test_runner --> h_storage_log
   n_test_runner --> h_storage_password_edit
-  n_test_runner --> h_certificate_edit
   n_motion_control ==>|implements| h_motion_start
   n_motion_control ==>|implements| h_motion
   n_motion_control ==>|implements| h_motion_duty
@@ -242,6 +284,10 @@ flowchart LR
   n_control_task ==>|implements| h_control_start
   n_control_task ==>|implements| h_control
   n_control_task ==>|implements| h_control_local
+  n_control_task ==>|implements| h_control_borrow
+  n_enrollment_task ==>|implements| h_enrollment_start
+  n_enrollment_task ==>|implements| h_enrollment_page
+  n_enrollment_task ==>|implements| h_enrollment_login
   n_link_server ==>|implements| h_direct_link
   n_flash_store ==>|implements| h_storage_settings
   n_flash_store ==>|implements| h_storage_edit
@@ -251,9 +297,11 @@ flowchart LR
   n_flash_store ==>|implements| h_storage_password_edit
   n_flash_store ==>|implements| h_storage_boot
   n_flash_store ==>|implements| h_storage_certificate
+  n_flash_store ==>|implements| h_storage_identity
   n_certificate_keeper ==>|implements| h_certificate
   n_certificate_keeper ==>|implements| h_certificate_edit
   n_certificate_keeper ==>|implements| h_certificate_name
+  n_certificate_keeper ==>|implements| h_certificate_new
   n_certificate_keeper ==>|implements| h_certificate_text
   n_gnss_receiver ==>|implements| h_gnss_start
   n_gnss_receiver ==>|implements| h_gnss
@@ -269,9 +317,9 @@ flowchart LR
   n_internet_task ==>|implements| h_internet_pause
   h_battery -.-> h_battery_last
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet entry
+  class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_control_borrow,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_storage_identity,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause api
   classDef main stroke-width:3px
   class n_main main
 ```

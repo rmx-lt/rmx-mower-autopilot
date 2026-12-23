@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: enrollment_task
+subsystem: enrollment
+feature: enrollment
+layer: product_functions
+description: "Gets a code while the page is open, collects the certificates, and stores them while nobody drives."
+idf_requires: [freertos, esp_timer, log]
+uses: [code_state.h, code_message.h, code_page.h, server_request.h, certificate_new.h, certificate_name.h, control_borrow.h, internet.h, internet_clock.h]

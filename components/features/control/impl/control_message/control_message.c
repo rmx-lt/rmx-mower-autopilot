@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "cJSON.h"
+#include "geometry.h"
 
 #define ID_CHARACTERS "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
 #define FILE_CHARACTERS ID_CHARACTERS "."
@@ -82,6 +83,28 @@ static bool read_blade(const cJSON *root, control_message_command_t *out)
     return true;
 }
 
+/* The request to the caster is lines of text with user:password in it. first, last: the characters that it can carry here */
+static bool read_text(const cJSON *root, const char *key, char out[CONTROL_MESSAGE_CASTER_TEXT], unsigned char first, unsigned char last, char never)
+{
+    const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, key));
+    if (!text || strlen(text) >= CONTROL_MESSAGE_CASTER_TEXT) return false;
+    for (const char *c = text; *c; c++) {
+        if ((unsigned char)*c < first || (unsigned char)*c > last || *c == 127 || *c == never) return false;
+    }
+    strcpy(out, text);
+    return true;
+}
+
+static bool read_caster(const cJSON *root, control_message_command_t *out)
+{
+    out->caster = calloc(1, sizeof *out->caster);
+    if (!out->caster) return false;
+    control_message_caster_t *c = out->caster;
+    c->port = read_count(cJSON_GetObjectItemCaseSensitive(root, "port"), 65535);
+    return c->port && read_text(root, "host", c->host, '!', '~', 0) && c->host[0] && read_text(root, "mountpoint", c->mountpoint, '!', '~', 0) &&
+           c->mountpoint[0] && read_text(root, "user", c->user, ' ', 255, ':') && read_text(root, "password", c->password, ' ', 255, 0);
+}
+
 static const struct {
     const char *name;
     control_message_kind_t kind;
@@ -95,7 +118,13 @@ static const struct {
     {"clear_fault", CONTROL_MESSAGE_CLEAR_FAULT, {CONTROL_MESSAGE_EACH_SIDE, FAULT, true}, NULL},
     {"speed_limit", CONTROL_MESSAGE_SPEED_LIMIT, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_limits},
     {"cert", CONTROL_MESSAGE_CERT, {CONTROL_MESSAGE_ONLY_LINK, IDLE | FAULT, true}, read_part},
+    {"status", CONTROL_MESSAGE_STATUS, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"tasks", CONTROL_MESSAGE_TASKS, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"memory", CONTROL_MESSAGE_MEMORY, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
     {"network", CONTROL_MESSAGE_NETWORK, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"geometry", CONTROL_MESSAGE_GEOMETRY, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"ntrip_set", CONTROL_MESSAGE_NTRIP_SET, {CONTROL_MESSAGE_ONLY_SERVER, ANY, true}, read_caster},
+    {"ntrip_clear", CONTROL_MESSAGE_NTRIP_CLEAR, {CONTROL_MESSAGE_ONLY_SERVER, ANY, true}, NULL},
     {"restart", CONTROL_MESSAGE_RESTART, {CONTROL_MESSAGE_EACH_SIDE, IDLE | FAULT, false}, NULL},
     {"ota", CONTROL_MESSAGE_OTA, {CONTROL_MESSAGE_ONLY_SERVER, IDLE, false}, read_update},
 };
@@ -128,13 +157,28 @@ void control_message_read_command(const char *json, control_message_command_t *o
     cJSON_Delete(root);
 }
 
+static void wipe(void *secret, size_t size)
+{
+    for (size_t i = 0; i < size; i++) ((volatile char *)secret)[i] = 0;
+}
+
+void control_message_free_command(control_message_command_t *command)
+{
+    if (command->data) wipe(command->data, strlen(command->data));
+    if (command->caster) wipe(command->caster, sizeof *command->caster);
+    free(command->data);
+    free(command->caster);
+    command->data = NULL;
+    command->caster = NULL;
+}
+
 bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out)
 {
     cJSON *root = cJSON_Parse(json);
     const cJSON *seq = cJSON_GetObjectItemCaseSensitive(root, "seq"), *v = cJSON_GetObjectItemCaseSensitive(root, "v"),
-                *w = cJSON_GetObjectItemCaseSensitive(root, "w");
+                *w = cJSON_GetObjectItemCaseSensitive(root, "w"), *time = cJSON_GetObjectItemCaseSensitive(root, "time");
     const bool valid = cJSON_IsNumber(seq) && cJSON_IsNumber(v) && cJSON_IsNumber(w);
-    if (valid) *out = (control_message_setpoint_t){seq->valuedouble, v->valuedouble, w->valuedouble};
+    if (valid) *out = (control_message_setpoint_t){seq->valuedouble, cJSON_IsNumber(time) ? time->valuedouble : 0, v->valuedouble, w->valuedouble};
     cJSON_Delete(root);
     return valid && isfinite(out->seq) && isfinite(out->forward) && isfinite(out->turn);
 }
@@ -162,19 +206,6 @@ static void add_decimals(cJSON *to, const char *key, double v, int decimals)
     else cJSON_AddNullToObject(to, key);
 }
 
-static void add_position(cJSON *metrics, const control_message_position_t *p)
-{
-    add_decimals(metrics, "position.lat", p->latitude, 8);
-    add_decimals(metrics, "position.lon", p->longitude, 8);
-    add_decimals(metrics, "position.heading", p->heading, 1);
-    add_decimals(metrics, "position.alt", p->height, 3);
-    add_decimals(metrics, "position.speed", p->speed, 2);
-    add_decimals(metrics, "gnss.fix", p->fix < 0 ? NAN : p->fix, 0);
-    add_decimals(metrics, "gnss.sats", p->satellites < 0 ? NAN : p->satellites, 0);
-    add_decimals(metrics, "gnss.accuracy", p->accuracy, 3);
-    add_decimals(metrics, "gnss.correction_age", p->correction_age, 1);
-}
-
 static void add_limits(cJSON *to, const char *key, const float *limits)
 {
     cJSON *object = cJSON_AddObjectToObject(to, key);
@@ -187,17 +218,135 @@ static void add_signal(cJSON *to, const char *key, int dbm)
     else cJSON_AddNullToObject(to, key);
 }
 
-/* The parts that this firmware does not know yet are null. */
-static void add_network(cJSON *root, const control_message_lte_t *lte)
+static char *print(cJSON *root)
 {
-    cJSON *network = cJSON_AddObjectToObject(root, "result"), *object = cJSON_AddObjectToObject(network, "lte");
-    cJSON_AddBoolToObject(object, "up", lte->up);
-    cJSON_AddNumberToObject(object, "seconds", lte->seconds);
-    add_signal(object, "rssi", lte->signal_dbm);
-    add_text(object, "error", lte->error);
-    cJSON_AddNullToObject(network, "server");
-    cJSON_AddNullToObject(network, "ntrip");
-    cJSON_AddNullToObject(network, "wifi");
+    char *text = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    return text;
+}
+
+static void add_part(cJSON *to, const char *key, control_message_part_t part)
+{
+    if (part == CONTROL_MESSAGE_NOT_ASKED) cJSON_AddNullToObject(to, key);
+    else cJSON_AddBoolToObject(to, key, part == CONTROL_MESSAGE_ANSWERS);
+}
+
+char *control_message_write_status(const control_message_status_t *status)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "uptime", status->uptime);
+    cJSON_AddStringToObject(root, "reset", status->reset);
+    cJSON_AddBoolToObject(root, "clock", status->clock);
+    add_decimals(root, "temperature", status->temperature, 1);
+    char load[48];
+    if (isfinite(status->load[0]) && isfinite(status->load[1])) snprintf(load, sizeof load, "[%.1f,%.1f]", status->load[0], status->load[1]);
+    else strcpy(load, "[null,null]");
+    cJSON_AddRawToObject(root, "load", load);
+    add_text(root, "gateway", status->gateway);
+    cJSON_AddStringToObject(root, "log_level", status->log_level);
+    cJSON_AddBoolToObject(root, "crash_report", status->crash_report);
+    cJSON *parts = cJSON_AddObjectToObject(root, "parts");
+    add_part(parts, "motors", status->motors);
+    add_part(parts, "gnss", status->gnss);
+    add_part(parts, "gateway", status->gateway_board);
+    add_part(parts, "modem", status->modem);
+    add_part(parts, "wifi", status->wifi);
+    return print(root);
+}
+
+/* Each task is one text: a tree of 32 tasks would take 20 KB for a moment. */
+char *control_message_write_tasks(unsigned count, const control_message_task_t *tasks, unsigned listed)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "count", count);
+    cJSON *list = cJSON_AddArrayToObject(root, "tasks");
+    for (unsigned i = 0; i < listed; i++) {
+        const control_message_task_t *t = &tasks[i];
+        char text[128];
+        snprintf(text, sizeof text, "{\"name\":\"%s\",\"core\":%s,\"priority\":%u,\"cpu\":%.1f,\"stack_free\":%u}", t->name,
+                 t->core < 0 ? "null" : t->core ? "1" : "0", t->priority, t->cpu, (unsigned)t->stack_free);
+        cJSON_AddItemToArray(list, cJSON_CreateRaw(text));
+    }
+    return print(root);
+}
+
+static void add_heap(cJSON *to, const char *key, const control_message_heap_t *heap)
+{
+    cJSON *object = cJSON_AddObjectToObject(to, key);
+    cJSON_AddNumberToObject(object, "total", heap->total);
+    cJSON_AddNumberToObject(object, "free", heap->free);
+    cJSON_AddNumberToObject(object, "min_free", heap->min_free);
+    cJSON_AddNumberToObject(object, "largest", heap->largest);
+}
+
+char *control_message_write_memory(const control_message_heap_t *internal, const control_message_heap_t *external, float settings, float identity)
+{
+    cJSON *root = cJSON_CreateObject();
+    add_heap(root, "internal", internal);
+    add_heap(root, "psram", external);
+    cJSON *areas = cJSON_AddObjectToObject(root, "nvs");
+    add_decimals(areas, "nvs", settings, 1);
+    add_decimals(areas, "identity", identity, 1);
+    return print(root);
+}
+
+static cJSON *add_connection(cJSON *to, const char *key, const control_message_connection_t *c)
+{
+    cJSON *object = cJSON_AddObjectToObject(to, key);
+    cJSON_AddBoolToObject(object, "up", c->up);
+    cJSON_AddNumberToObject(object, "seconds", c->seconds);
+    return object;
+}
+
+static void add_known_connection(cJSON *to, const char *key, const control_message_connection_t *c)
+{
+    if (c->known) add_text(add_connection(to, key, c), "error", c->error);
+    else cJSON_AddNullToObject(to, key);
+}
+
+char *control_message_write_network(const control_message_network_t *network)
+{
+    cJSON *root = cJSON_CreateObject(), *lte = add_connection(root, "lte", &network->lte);
+    add_signal(lte, "rssi", network->signal_dbm);
+    add_text(lte, "error", network->lte.error);
+    add_known_connection(root, "server", &network->server);
+    add_known_connection(root, "ntrip", &network->ntrip);
+    if (network->wifi.known) {
+        cJSON *wifi = cJSON_AddObjectToObject(root, "wifi");
+        cJSON_AddBoolToObject(wifi, "up", network->wifi.up);
+        cJSON_AddNumberToObject(wifi, "clients", network->clients);
+        cJSON_AddBoolToObject(wifi, "link", network->link);
+    } else {
+        cJSON_AddNullToObject(root, "wifi");
+    }
+    return print(root);
+}
+
+static cJSON *make_point(geometry_point_t p)
+{
+    char text[40];
+    snprintf(text, sizeof text, "[%.4g,%.4g]", p.x, p.y);
+    return cJSON_CreateRaw(text);
+}
+
+char *control_message_write_geometry(void)
+{
+    if (geometry_init() != ESP_OK) return NULL;
+    const geometry_t *geometry = geometry_get();
+    cJSON *root = cJSON_CreateObject();
+    cJSON *outline = cJSON_AddArrayToObject(root, "outline");
+    for (int i = 0; i < GEOMETRY_OUTLINE; i++) cJSON_AddItemToArray(outline, make_point(geometry->outline[i]));
+    cJSON *wheels = cJSON_AddObjectToObject(root, "wheels");
+    add_number(wheels, "track_width", geometry->track_width);
+    add_number(wheels, "diameter", geometry->wheel_diameter);
+    add_number(wheels, "width", geometry->wheel_width);
+    cJSON_AddItemToObject(root, "antenna", make_point(geometry->antenna));
+    cJSON *blade = cJSON_CreateObject();
+    cJSON_AddItemToObject(blade, "centre", make_point(geometry->blade));
+    add_number(blade, "diameter", geometry->blade_diameter);
+    cJSON_AddItemToArray(cJSON_AddArrayToObject(root, "blades"), blade);
+    add_number(root, "cut_width", geometry->cut_width);
+    return print(root);
 }
 
 static void add_update(cJSON *root, const control_message_update_t *update)
@@ -214,9 +363,7 @@ static char *finish(cJSON *root, double time)
     snprintf(number, sizeof number, "%.3f", time);
     if (time > 0) cJSON_AddRawToObject(root, "time", number);
     else cJSON_AddNullToObject(root, "time");
-    char *text = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    return text;
+    return print(root);
 }
 
 char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result, double time)
@@ -230,15 +377,15 @@ char *control_message_write_ack(const control_message_command_t *command, const 
     if (error && text) cJSON_AddStringToObject(root, "message", text);
     if (result.limits) add_limits(root, "result", result.limits);
     if (result.key) cJSON_AddNumberToObject(cJSON_AddObjectToObject(root, "result"), result.key, result.number);
-    if (result.lte) add_network(root, result.lte);
     if (result.update) add_update(root, result.update);
+    if (result.json) cJSON_AddRawToObject(root, "result", result.json);
     return finish(root, time);
 }
 
 char *control_message_write_state(const control_message_state_t *state, double time)
 {
     cJSON *root = cJSON_CreateObject();
-    cJSON_AddStringToObject(root, "protocol", "0.4");
+    cJSON_AddStringToObject(root, "protocol", "0.7");
     cJSON_AddNumberToObject(root, "boot", state->boot);
     cJSON_AddStringToObject(root, "firmware", state->firmware);
     add_text(root, "previous", state->previous);
@@ -258,24 +405,6 @@ char *control_message_write_state(const control_message_state_t *state, double t
     add_limits(root, "speed_limit", state->limit);
     if (state->cert_until) cJSON_AddNumberToObject(root, "cert_until", state->cert_until);
     else cJSON_AddNullToObject(root, "cert_until");
-    return finish(root, time);
-}
-
-char *control_message_write_telemetry(const control_message_telemetry_t *t, double time)
-{
-    cJSON *root = cJSON_CreateObject();
-    cJSON_AddNumberToObject(root, "boot", t->boot);
-    cJSON *metrics = cJSON_AddObjectToObject(root, "metrics");
-    add_position(metrics, &t->position);
-    add_number(metrics, "battery.v", t->volts);
-    add_number(metrics, "battery.pct", t->level);
-    add_number(metrics, "drive.left.speed", t->speed[0]);
-    add_number(metrics, "drive.right.speed", t->speed[1]);
-    add_number(metrics, "drive.left.rpm", t->rpm[0]);
-    add_number(metrics, "drive.right.rpm", t->rpm[1]);
-    cJSON_AddBoolToObject(metrics, "blade.on", t->blade);
-    add_number(metrics, "blade.rpm", t->rpm[2]);
-    add_signal(metrics, "signal.rssi", t->signal_dbm);
     return finish(root, time);
 }
 

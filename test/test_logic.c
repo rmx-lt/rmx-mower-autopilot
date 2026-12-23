@@ -1,7 +1,11 @@
 #include <math.h>
 #include <string.h>
+#include "axle_position.h"
 #include "battery_level.h"
 #include "bridge_frame.h"
+#include "cJSON.h"
+#include "caster_message.h"
+#include "caster_state.h"
 #include "certificate_check.h"
 #include "certificate_request.h"
 #include "check.h"
@@ -13,6 +17,7 @@
 #include "mbedtls/x509_csr.h"
 #include "gnss_message.h"
 #include "gnss_seal.h"
+#include "metric_table.h"
 #include "motor_guard.h"
 #include "mower_mode.h"
 #include "name_answer.h"
@@ -157,21 +162,23 @@ static void mode_tests(void)
     CHECK(mower_mode_allows(&m, SERVER, IDLE, false) == MOWER_MODE_NOT_IN_CONTROL); /* before the wrong mode */
     CHECK(mower_mode_allows(&m, SERVER, IDLE | MANUAL, true) == MOWER_MODE_DONE);
     CHECK(mower_mode_allows(&m, SERVER, FAULT, true) == MOWER_MODE_WRONG_MODE);
-    CHECK(!mower_mode_steer(&m, SERVER, 1, 1, 0, s) && !mower_mode_lose(&m, SERVER) && !mower_mode_lend(&m));
+    CHECK(!mower_mode_steer(&m, SERVER, 1, 1, 0, s) && !mower_mode_lose(&m, SERVER, true) && !mower_mode_lend(&m));
 
     /* Setpoints: in order, and the count starts again after a timeout. */
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_BLADE_ON) == MOWER_MODE_NO_SETPOINTS);
     CHECK(mower_mode_steer(&m, LINK, 7, 0.5f, 0, s) && !mower_mode_steer(&m, LINK, 7, 1, 0, s) && !mower_mode_steer(&m, LINK, 6, 1, 0, s));
     CHECK(m.forward == 0.5f);
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_BLADE_ON) == MOWER_MODE_DONE && m.blade);
-    CHECK(!mower_mode_expire(&m, s + 499999));
-    CHECK(mower_mode_expire(&m, s + 500000) && !mower_mode_expire(&m, s + 600000));
+    CHECK(!mower_mode_expire(&m, s + 399999));
+    CHECK(mower_mode_expire(&m, s + 400000) && !mower_mode_expire(&m, s + 600000));
     CHECK(m.mode == MOWER_MODE_MANUAL && m.control == LINK && !m.blade && !m.moving);
     CHECK(mower_mode_steer(&m, LINK, 1, 0.2f, 0, 2 * s) && !m.blade);
 
     CHECK(mower_mode_obey(&m, SERVER, MOWER_MODE_STOP) == MOWER_MODE_DONE && m.mode == MOWER_MODE_IDLE && !m.control && !m.moving);
     mower_mode_obey(&m, SERVER, MOWER_MODE_MANUAL_START);
-    CHECK(mower_mode_lose(&m, SERVER) && m.mode == MOWER_MODE_IDLE);
+    CHECK(mower_mode_steer(&m, SERVER, 1, 1, 0, s) && mower_mode_obey(&m, SERVER, MOWER_MODE_BLADE_ON) == MOWER_MODE_DONE);
+    CHECK(mower_mode_lose(&m, SERVER, true) && m.mode == MOWER_MODE_MANUAL && m.control == SERVER && !m.moving && !m.blade);
+    CHECK(mower_mode_lose(&m, SERVER, false) && m.mode == MOWER_MODE_IDLE && !m.control);
 
     /* A fault stays until it is cleared. */
     mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START);
@@ -192,12 +199,14 @@ static void command_tests(void)
 {
     test_command_t c = test_command_parse("  duty 100 -50.5 0 3 ");
     CHECK(c.kind == TEST_COMMAND_DUTY && c.value[0] == 100 && c.value[1] == -50.5f && c.value[3] == 3);
-    c = test_command_parse("set wheel_diameter 0.27");
-    CHECK(c.kind == TEST_COMMAND_SET && strcmp(c.name, "wheel_diameter") == 0 && c.value[0] == 0.27f);
+    c = test_command_parse("set wheel_ratio 0.27");
+    CHECK(c.kind == TEST_COMMAND_SET && strcmp(c.name, "wheel_ratio") == 0 && c.value[0] == 0.27f);
     c = test_command_parse("run steps");
     CHECK(c.kind == TEST_COMMAND_RUN && strcmp(c.name, "steps") == 0);
     c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
     CHECK(c.kind == TEST_COMMAND_WIFI && strlen(c.name) == 63);
+    c = test_command_parse("outputs on");
+    CHECK(c.kind == TEST_COMMAND_OUTPUTS && strcmp(c.name, "on") == 0);
     CHECK(test_command_parse("position").kind == TEST_COMMAND_POSITION);
     const char *const bad[] = {"", "cert now", "run", "run steps now", "duty 1 2 3", "duty 1 2 3 x", "duty 1 2 3 nan", "duty 1 2 3 4 5",
                                "set kp", "stopp", "wifi", "wifi two words",
@@ -371,6 +380,33 @@ static void gnss_tests(void)
     static const char answer[] = "$command,BESTNAVA 0.1,response: OK*00\r\n$GNGGA,,,,,,0,,,,,,,,*78\r\n";
     CHECK(read_messages(&reader, answer, sizeof answer - 1, &m) == 0 && read_messages(&reader, "\r\n\r\n", 4, &m) == 0);
     CHECK(read_sealed("VERSIONA,97,GPS,FINE,2190,364622000,0,0,18,9;\"UM980\"", &m) == 0 && read_sealed("BESTNAVA,97", &m) == 0);
+
+    /* Sentences: a GGA with a position, and the start of the module */
+    static const struct { const char *text; gnss_message_sentence_t is; } places[] = {
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n", GNSS_MESSAGE_GGA},
+        {"$GNGGA,101010.00,5441.1234,N,02516.5678,E,4,12,0.6,120.3,M,28.1,M,1.0,0000*5B\r\n", GNSS_MESSAGE_GGA},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48\r\n", GNSS_MESSAGE_NOTHING},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,\r\n", GNSS_MESSAGE_NOTHING},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08\r\n", GNSS_MESSAGE_NOTHING},
+        {"$GNGGA,,,,,,0,,,,,,,,*78\r\n", GNSS_MESSAGE_NOTHING},
+        {"$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n", GNSS_MESSAGE_NOTHING},
+        {"$*00\r\n", GNSS_MESSAGE_NOTHING}, {"$\r\n", GNSS_MESSAGE_NOTHING},
+        {"$devicename,COM2*64\r\n", GNSS_MESSAGE_START}, /* from the real module */
+        {"$devicename,COM2*65\r\n", GNSS_MESSAGE_NOTHING},
+        {"$devicename,COM2\r\n", GNSS_MESSAGE_NOTHING},
+        {"$devicename,COM2*40\r\n", GNSS_MESSAGE_NOTHING},
+        {"$command,UNLOG,response: OK*01\r\n", GNSS_MESSAGE_NOTHING},
+    };
+    for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
+        gnss_message_sentence_t found = GNSS_MESSAGE_NOTHING;
+        for (const char *c = places[i].text; *c; c++) {
+            const gnss_message_sentence_t now = gnss_message_read_sentence(&reader, *c);
+            if (now == GNSS_MESSAGE_NOTHING) continue;
+            CHECK(found == GNSS_MESSAGE_NOTHING && strlen(reader.line) == strlen(places[i].text) - 3 && strncmp(reader.line, places[i].text + 1, strlen(reader.line)) == 0);
+            found = now;
+        }
+        CHECK(found == places[i].is);
+    }
 
     static const struct { const char *text; gnss_message_kind_t kind; } kinds[] = {
         {BESTNAV("SOL_COMPUTED,SINGLE,1,2", "0.0", MOVES), GNSS_MESSAGE_SINGLE},
@@ -734,6 +770,194 @@ static void server_state_tests(void)
     CHECK(server_state_is_due(&s, 0));
 }
 
+static int caster_wait_after(caster_state_t *s, bool refused, int64_t now_s)
+{
+    caster_state_end(s, refused, now_s * 1000000);
+    CHECK(!caster_state_is_due(s, s->next_us - 1) && caster_state_is_due(s, s->next_us));
+    return s->next_us / 1000000 - now_s;
+}
+
+static void caster_state_tests(void)
+{
+    static const int waits[] = {10, 20, 40, 80, 160, 300, 300}, refused[] = {600, 1200, 2400, 3600, 3600};
+    caster_state_t s = {0};
+    CHECK(caster_state_is_due(&s, 0));
+    for (int i = 0; i < 7; i++) CHECK(caster_wait_after(&s, false, 1000 * i) == waits[i]);
+    for (int i = 0; i < 5; i++) CHECK(caster_wait_after(&s, true, 10000 + i) == refused[i]);
+    CHECK(caster_wait_after(&s, false, 20000) == 300);
+    caster_state_hear(&s, 30000 * 1000000LL);
+    caster_state_hear(&s, 30100 * 1000000LL);
+    CHECK(caster_wait_after(&s, false, 30119) == 300); /* a short connection */
+    caster_state_hear(&s, 40000 * 1000000LL);
+    CHECK(caster_wait_after(&s, false, 40120) == 10 && caster_wait_after(&s, false, 40200) == 20);
+}
+
+static caster_message_answer_t answer(const char *text, size_t *end) { return caster_message_read_answer(text, strlen(text), end); }
+
+static void caster_message_tests(void)
+{
+    char out[640];
+    static const char wanted[] = "GET /MNT1 HTTP/1.0\r\nHost: caster.example:2101\r\nUser-Agent: NTRIP rmx-mower/1.0\r\nAuthorization: Basic dXNlcjpwYXNz\r\n\r\n$GNGGA\r\n";
+    CHECK(caster_message_write_request(out, sizeof out, "caster.example", 2101, "MNT1", "user", "pass", "$GNGGA\r\n") == sizeof wanted - 1 && strcmp(out, wanted) == 0);
+    CHECK(caster_message_write_request(out, sizeof wanted, "caster.example", 2101, "MNT1", "user", "pass", "$GNGGA\r\n") == sizeof wanted - 1);
+    CHECK(caster_message_write_request(out, sizeof wanted - 1, "caster.example", 2101, "MNT1", "user", "pass", "$GNGGA\r\n") == 0);
+    static const struct { const char *user, *password, *text; } logins[] = {
+        {"ab", "c", "Basic YWI6Yw==\r\n"}, {"u", "p1", "Basic dTpwMQ==\r\n"}, {"u", "", "Basic dTo=\r\n"}, {"user", "\xC4\x8D:", "Basic dXNlcjrEjTo=\r\n"}};
+    for (size_t i = 0; i < sizeof logins / sizeof *logins; i++) {
+        CHECK(caster_message_write_request(out, sizeof out, "h", 1, "m", logins[i].user, logins[i].password, "") && strstr(out, logins[i].text));
+    }
+    CHECK(caster_message_write_request(out, sizeof out, "h", 1, "m", "", "p", "") && !strstr(out, "Authorization"));
+    char longest[65] = {0}, gga[128] = {0};
+    memset(longest, 'x', 64);
+    memset(gga, 'y', 127);
+    CHECK(caster_message_write_request(out, sizeof out, longest, 65535, longest, longest, longest, gga));
+
+    size_t end = 0;
+    static const char *const streams[] = {"ICY 200 OK\r\nXY", "HTTP/1.1 200 OK\r\nContent-Type: gnss/data\r\n\r\nXY"};
+    for (int i = 0; i < 2; i++) {
+        const size_t size = strlen(streams[i]) - 2;
+        for (size_t cut = 0; cut < size; cut++) CHECK(caster_message_read_answer(streams[i], cut, &end) == CASTER_MESSAGE_PART);
+        CHECK(answer(streams[i], &end) == CASTER_MESSAGE_STREAM && end == size);
+    }
+    static const struct { const char *text; caster_message_answer_t is; } answers[] = {
+        {"HTTP/1.0 401 Unauthorized\r\n", CASTER_MESSAGE_LOGIN}, {"HTTP/1.1 403 Forbidden\r\n", CASTER_MESSAGE_LOGIN}, {"ICY 401 Unauthorized\r\n", CASTER_MESSAGE_LOGIN},
+        {"ERROR - Bad Password\r\n", CASTER_MESSAGE_LOGIN}, {"HTTP/1.1 404 Not Found\r\n", CASTER_MESSAGE_MOUNTPOINT}, {"SOURCETABLE 200 OK\r\n", CASTER_MESSAGE_MOUNTPOINT},
+        {"HTTP/1.1 200 OK\r\nContent-Type: gnss/sourcetable\r\n\r\nSTR;", CASTER_MESSAGE_MOUNTPOINT}, {"HTTP/1.1 500 Oops\r\n", CASTER_MESSAGE_OTHER},
+        {"HTTP/1.1\r\n", CASTER_MESSAGE_OTHER}, {"some text\r\n", CASTER_MESSAGE_OTHER}, {"\r\n", CASTER_MESSAGE_OTHER}};
+    for (size_t i = 0; i < sizeof answers / sizeof *answers; i++) CHECK(answer(answers[i].text, &end) == answers[i].is);
+    static char big[1100];
+    memset(big, 'a', sizeof big);
+    CHECK(caster_message_read_answer(big, sizeof big, &end) == CASTER_MESSAGE_OTHER);
+    memcpy(big, "HTTP/1.1 200 OK\r\n", 17);
+    CHECK(caster_message_read_answer(big, 1024, &end) == CASTER_MESSAGE_PART && caster_message_read_answer(big, sizeof big, &end) == CASTER_MESSAGE_OTHER);
+
+    /* The example of the RTCM standard, message 1005 */
+    static const uint8_t example[] = {0xD3, 0x00, 0x13, 0x3E, 0xD7, 0xD3, 0x02, 0x02, 0x98, 0x0E, 0xDE, 0xEF, 0x34,
+                                      0xB4, 0xBD, 0x62, 0xAC, 0x09, 0x41, 0x98, 0x6F, 0x33, 0x36, 0x0B, 0x98};
+    uint8_t data[50 * sizeof example];
+    size_t skip;
+    for (size_t cut = 0; cut < sizeof example; cut++) CHECK(caster_message_find_correction(example, cut, &skip) == 0 && skip == 0);
+    CHECK(caster_message_find_correction(example, sizeof example, &skip) == sizeof example && skip == 0);
+    for (size_t i = 0; i < 8 * sizeof example; i++) { /* a damaged one, also with a wrong length, hides none of the good ones after it */
+        for (int k = 0; k < 50; k++) memcpy(data + k * sizeof example, example, sizeof example);
+        data[i / 8] ^= 1 << i % 8;
+        CHECK(caster_message_find_correction(data, sizeof data, &skip) == sizeof example && skip == sizeof example);
+    }
+    memcpy(data, "\r\n\xD3\xD3", 4);
+    memcpy(data + 4, example, sizeof example);
+    CHECK(caster_message_find_correction(data, 4 + sizeof example, &skip) == sizeof example && skip == 4);
+    CHECK(caster_message_find_correction((const uint8_t *)"UNLOG\r\n", 7, &skip) == 0 && skip == 7);
+}
+
+/* The server reads the catalogue again only with a new revision. After a change of the table, raise REVISION in metric_table.c, and put the new
+ * numbers here. */
+#define CATALOGUE_REVISION 3
+#define CATALOGUE_CHECKSUM 2929863361u
+
+static void metric_tests(void)
+{
+    static const char *const required[] = {"name", "label", "description", "unit", "kind", "type", "period", "rates", "chart"};
+    uint32_t checksum = 2166136261u;
+    int metrics = 0, parts = 0;
+    for (; metric_table_part(parts); parts++) {
+        char *text = metric_table_write_part(parts);
+        CHECK(text && strlen(text) <= 4096);
+        for (const char *c = text; *c; c++) checksum = (checksum ^ (uint8_t)*c) * 16777619u;
+        cJSON *part = cJSON_Parse(text);
+        CHECK(cJSON_GetObjectItem(part, "revision")->valueint == CATALOGUE_REVISION);
+        const cJSON *list = cJSON_GetObjectItem(part, "metrics"), *m;
+        CHECK(parts == 0 ? !list : cJSON_GetArraySize(list) > 0 && cJSON_IsString(cJSON_GetObjectItem(part, "label")));
+        cJSON_ArrayForEach(m, list) {
+            for (size_t i = 0; i < sizeof required / sizeof *required; i++) CHECK(cJSON_GetObjectItem(m, required[i]));
+            metrics++;
+        }
+        cJSON_Delete(part);
+        free(text);
+    }
+    CHECK(metrics == METRIC_TABLE_METRICS + 2 && !metric_table_part(parts + 1)); /* and the two families of the topics */
+    if (checksum != CATALOGUE_CHECKSUM) fprintf(stderr, "the catalogue has the checksum %uu\n", checksum);
+    CHECK(checksum == CATALOGUE_CHECKSUM);
+    char *index = metric_table_write_part(0);
+    cJSON *root = cJSON_Parse(index);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(root, "parts")) == parts - 1);
+    cJSON_Delete(root);
+    free(index);
+
+    double value[METRIC_TABLE_METRICS];
+    for (int i = 0; i < METRIC_TABLE_METRICS; i++) value[i] = NAN;
+    value[METRIC_TABLE_LONGITUDE] = -25.123456789;
+    value[METRIC_TABLE_FIX] = 4;
+    value[METRIC_TABLE_BLADE_ON] = 1;
+    char *text = metric_table_write_telemetry(7, 1794650000.25, 1u << METRIC_TABLE_LATITUDE | 1u << METRIC_TABLE_LONGITUDE | 1u << METRIC_TABLE_FIX | 1u << METRIC_TABLE_BLADE_ON,
+                                              value, &(metric_table_topic_t){"cmd/ack", "up", 4000000000u}, 1);
+    CHECK(strcmp(text, "{\"time\":1794650000.250,\"boot\":7,\"metrics\":{\"position.lat\":null,\"position.lon\":-25.12345679,\"gnss.fix\":4,\"blade.on\":true,"
+                       "\"usage.mqtt.up.cmd/ack\":4000000000}}") == 0);
+    free(text);
+    text = metric_table_write_telemetry(7, 0, 0, value, NULL, 0);
+    CHECK(strcmp(text, "{\"time\":null,\"boot\":7,\"metrics\":{}}") == 0);
+    free(text);
+
+    /* The longest message: each metric, and 24 topics in both directions */
+    metric_table_topic_t topics[48];
+    for (int i = 0; i < 48; i++) topics[i] = (metric_table_topic_t){"mower/status/server", "down", 4000000000u};
+    for (int i = 0; i < METRIC_TABLE_METRICS; i++) value[i] = 4294967295.0;
+    text = metric_table_write_telemetry(4294967295u, 1794650000.25, UINT32_MAX >> (32 - METRIC_TABLE_METRICS), value, topics, 48);
+    CHECK(text && strlen(text) <= 4096);
+    free(text);
+}
+
+static void axle_tests(void)
+{
+    static const axle_position_size_t size = {.track_width = 0.375f, .ahead = 0.18f};
+    axle_position_t a = {.heading = NAN};
+    double latitude = 60, longitude = 20;
+    axle_position_move(&a, &size, &latitude, &longitude);
+    CHECK(latitude == 60 && longitude == 20);
+
+    /* A turn on the spot gives no first heading, and a drive gives it after 0.4 s. */
+    for (int i = 0; i < 10; i++) {
+        axle_position_roll(&a, &size, -0.2f, 0.2f, 0.1f);
+        axle_position_look(&a, &size, 10);
+    }
+    CHECK(isnan(a.heading));
+    for (int i = 0; i < 4; i++) {
+        CHECK(isnan(a.heading));
+        axle_position_roll(&a, &size, 0.2f, 0.2f, 0.1f);
+        axle_position_look(&a, &size, 90);
+    }
+    CHECK_NEAR(a.heading, 90, 0.01);
+
+    /* The antenna is 0.18 m east of the axle. At 60 degrees north, a degree of longitude is half as long. */
+    axle_position_move(&a, &size, &latitude, &longitude);
+    CHECK_NEAR(latitude, 60, 1e-9);
+    CHECK_NEAR((20 - longitude) * 111195 / 2, 0.18, 1e-4);
+
+    /* The wheels turn it to the left by a quarter turn. While it stands, nothing changes, whatever the antenna says. */
+    const float quarter = 3.14159265f / 2 * 0.375f / 2;
+    axle_position_roll(&a, &size, -quarter, quarter, 1);
+    CHECK_NEAR(remainderf(a.heading, 360), 0, 0.01);
+    for (int i = 0; i < 50; i++) {
+        axle_position_roll(&a, &size, 0, 0, 0.1f);
+        axle_position_look(&a, &size, 200);
+    }
+    CHECK_NEAR(remainderf(a.heading, 360), 0, 0.01);
+
+    /* Backward the antenna moves south, and the front still points north. The first look belongs to the way before. */
+    axle_position_look(&a, &size, NAN);
+    for (int i = 0; i < 50; i++) {
+        axle_position_roll(&a, &size, -0.2f, -0.2f, 0.1f);
+        axle_position_look(&a, &size, 180);
+    }
+    CHECK_NEAR(remainderf(a.heading, 360), 0, 0.01);
+
+    /* Somebody turned the lifted mower by 60 degrees: a drive of some seconds finds it. */
+    for (int i = 0; i < 60; i++) {
+        axle_position_roll(&a, &size, 0.2f, 0.2f, 0.1f);
+        axle_position_look(&a, &size, 300);
+    }
+    CHECK_NEAR(a.heading, 300, 0.5);
+}
+
 int main(void)
 {
     CHECK(psa_crypto_init() == PSA_SUCCESS);
@@ -750,6 +974,10 @@ int main(void)
     message_tests();
     code_state_tests();
     server_state_tests();
+    caster_state_tests();
+    caster_message_tests();
+    metric_tests();
+    axle_tests();
     page_tests();
     name_tests();
     gnss_tests();

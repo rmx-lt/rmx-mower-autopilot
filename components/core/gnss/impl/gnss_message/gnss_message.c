@@ -80,21 +80,50 @@ static bool parse(char *line, size_t size, gnss_message_t *out)
     return true;
 }
 
-bool gnss_message_read(gnss_message_reader_t *r, char byte, gnss_message_t *out)
+/* True: this byte ended a line, which is in r->line without its end. */
+static bool collect(gnss_message_reader_t *r, char start, char byte)
 {
-    if (byte == '#') { /* also after a message that was cut */
+    if (byte == start) { /* also after a message that was cut */
         r->line[0] = 0;
         r->size = 1;
         return false;
     }
     if (!r->size) return false;
     if (byte == '\r' || byte == '\n' || !byte || r->size == sizeof r->line) {
-        const size_t size = r->size - 1;
-        const bool ended = byte == '\r' || byte == '\n';
-        r->line[size] = 0;
+        r->line[r->size - 1] = 0;
         r->size = 0;
-        return ended && parse(r->line, size, out);
+        return byte == '\r' || byte == '\n';
     }
     r->line[r->size++ - 1] = byte;
     return false;
+}
+
+bool gnss_message_read(gnss_message_reader_t *r, char byte, gnss_message_t *out) { return collect(r, '#', byte) && parse(r->line, strlen(r->line), out); }
+
+static bool is_whole(const char *line, uint8_t sum)
+{
+    const char *const star = strchr(line, '*');
+    if (!star || strspn(star + 1, "0123456789abcdefABCDEF") != 2 || star[3]) return false;
+    for (const char *c = line; c < star; c++) sum ^= (uint8_t)*c;
+    return strtoul(star + 1, NULL, 16) == sum;
+}
+
+/* The fields of GGA after its name: time, latitude, N or S, longitude, E or W, quality */
+static bool has_place(const char *line)
+{
+    if (strlen(line) < 6 || strncmp(line + 2, "GGA,", 4) != 0) return false;
+    const char *field = line + 5;
+    for (int i = 0; i < 6; i++) {
+        field = strchr(field, ',');
+        if (!field || *++field == ',') return false;
+    }
+    return *field >= '1' && *field <= '9';
+}
+
+gnss_message_sentence_t gnss_message_read_sentence(gnss_message_reader_t *r, char byte)
+{
+    if (!collect(r, '$', byte)) return GNSS_MESSAGE_NOTHING;
+    /* In its own sentences, the module also counts the $. */
+    if (strncmp(r->line, "devicename,", 11) == 0) return is_whole(r->line, '$') ? GNSS_MESSAGE_START : GNSS_MESSAGE_NOTHING;
+    return has_place(r->line) && is_whole(r->line, 0) ? GNSS_MESSAGE_GGA : GNSS_MESSAGE_NOTHING;
 }

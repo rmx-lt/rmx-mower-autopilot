@@ -20,6 +20,7 @@
 #define TRIES 3
 #define TRY_US 1000000
 #define REPORT_US 1000000
+#define QUIET_US 10000000
 
 _Static_assert(GATEWAY_LINK_VERSION_SIZE == BRIDGE_FRAME_VERSION + 1, "the text and its end");
 
@@ -40,7 +41,8 @@ static char s_version[GATEWAY_LINK_VERSION_SIZE];
 static bridge_frame_reader_t s_reader;
 static bool s_asking;
 static int s_tries;
-static int64_t s_ask_at, s_report_at;
+static int64_t s_ask_at, s_report_at, s_heard_us, s_check_at;
+static bool s_told; /* that nobody answers */
 static unsigned s_damaged, s_lost;
 
 /* False: paused. A message to the gateway board is never paused, and waits for one frame of the modem at most. */
@@ -65,11 +67,15 @@ static void set_version(const uint8_t *text, size_t size)
 
 static void start_asking(void)
 {
-    set_version((const uint8_t *)"", 0);
-    s_power = GATEWAY_LINK_POWER_UNKNOWN;
     s_asking = true;
     s_tries = 0;
     s_ask_at = esp_timer_get_time();
+}
+
+static void forget(void)
+{
+    set_version((const uint8_t *)"", 0);
+    s_power = GATEWAY_LINK_POWER_UNKNOWN;
 }
 
 static void ask(int64_t now)
@@ -77,13 +83,28 @@ static void ask(int64_t now)
     if (!s_asking || now < s_ask_at) return;
     if (s_tries == TRIES) {
         s_asking = false;
-        ESP_LOGW(TAG, "%s", s_power == GATEWAY_LINK_POWER_UNKNOWN ? "no answer" : "firmware unknown: it does not answer the question");
+        if (!s_told) ESP_LOGW(TAG, "%s", s_power == GATEWAY_LINK_POWER_UNKNOWN ? "no answer" : "firmware unknown: it does not answer the question");
+        s_told = true;
         return;
     }
     s_tries++;
     s_ask_at = now + TRY_US;
     if (s_power == GATEWAY_LINK_POWER_UNKNOWN) send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){STATUS_GET}, 1);
     if (!s_version[0]) send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){VERSION_GET}, 1);
+}
+
+/* A gateway board without power sends nothing. After some quiet seconds, one question shows if it is still there. */
+static void check(int64_t now)
+{
+    if (s_asking || now < s_heard_us + QUIET_US || now < s_check_at) return;
+    s_check_at = now + TRY_US;
+    if (now < s_heard_us + QUIET_US + TRIES * TRY_US) {
+        send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){STATUS_GET}, 1);
+        return;
+    }
+    s_heard_us = now;
+    forget();
+    start_asking();
 }
 
 static void obey(const uint8_t *message, size_t size)
@@ -96,10 +117,14 @@ static void obey(const uint8_t *message, size_t size)
         ESP_LOGI(TAG, "the gateway board started");
         s_paused = false;
         s_radio = true;
+        s_told = false;
+        forget();
         start_asking();
         break;
     case STATUS:
-        if (size == 1) s_power = body[0] & 1 ? GATEWAY_LINK_POWER_ON : GATEWAY_LINK_POWER_OFF;
+        if (size != 1) return;
+        if (s_power == GATEWAY_LINK_POWER_UNKNOWN && !s_asking) start_asking(); /* it is back, maybe with new firmware */
+        s_power = body[0] & 1 ? GATEWAY_LINK_POWER_ON : GATEWAY_LINK_POWER_OFF;
         break;
     case PAUSE:
         if (size == 0) s_paused = true;
@@ -113,11 +138,12 @@ static void obey(const uint8_t *message, size_t size)
         ESP_LOGI(TAG, "firmware %s", s_version);
         break;
     }
-    if (s_version[0] && s_power != GATEWAY_LINK_POWER_UNKNOWN) s_asking = false;
+    if (s_version[0] && s_power != GATEWAY_LINK_POWER_UNKNOWN) s_asking = s_told = false;
 }
 
 static void take(const bridge_frame_t *frame)
 {
+    s_heard_us = esp_timer_get_time();
     if (frame->channel == BRIDGE_FRAME_CONTROL) obey(frame->payload, frame->size);
     else if (s_wanted) s_lost += frame->size - xStreamBufferSend(s_modem, frame->payload, frame->size, 0);
 }
@@ -138,6 +164,7 @@ static void run(void *arg)
     for (;;) {
         const int64_t now = esp_timer_get_time();
         ask(now);
+        check(now);
         report(now);
         const size_t size = bridge_uart_driver_read(data, sizeof data, 100);
         for (size_t i = 0; i < size; i++) {

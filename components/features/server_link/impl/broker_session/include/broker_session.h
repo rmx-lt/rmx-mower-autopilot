@@ -29,6 +29,16 @@ bool broker_session_open(const char *name, const char *certificate, const char *
 /* Sends text to the topic mower/<name>/<end>. keep: the broker keeps it for who comes later. It can wait for the line. */
 bool broker_session_publish(const char *end, const char *text, bool keep);
 
+/* The same for a value that is old after a moment: when the line fails, it is lost. */
+bool broker_session_tell(const char *end, const char *text);
+
+/* False while a message waits for its confirmation. */
+bool broker_session_is_idle(void);
+
+/* The bytes of the MQTT packets with this topic since the start, over all sessions. The topic is without mower/<name>/, and it stays valid.
+ * False: there are less topics. Any task can call it. */
+bool broker_session_count(unsigned n, const char **topic, uint32_t *up, uint32_t *down);
+
 /* Says goodbye if it can. It can wait 20 s for a login that runs. */
 void broker_session_close(void);
 

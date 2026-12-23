@@ -6,6 +6,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "geometry.h"
 #include "motion.h"
 #include "motion_duty.h"
 #include "motion_start.h"
@@ -177,8 +178,8 @@ static command_t take_command(int64_t now)
 static void cycle(int64_t now, float dt)
 {
     const wheel_control_size_t size = {
-        .wheel_diameter = storage_settings_get(SETTING_WHEEL_DIAMETER),
-        .track_width = storage_settings_get(SETTING_TRACK_WIDTH),
+        .wheel_diameter = geometry_get()->wheel_diameter,
+        .track_width = geometry_get()->track_width,
         .wheel_ratio = storage_settings_get(SETTING_WHEEL_RATIO),
     };
     float per_m, unused;
@@ -242,6 +243,7 @@ esp_err_t motion_start_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
     esp_err_t err = storage_settings_init();
+    if (err == ESP_OK) err = geometry_init();
     if (err != ESP_OK) return err;
     return xTaskCreatePinnedToCore(run, "motion", stack_size, NULL, priority, &s_task, CORE) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }

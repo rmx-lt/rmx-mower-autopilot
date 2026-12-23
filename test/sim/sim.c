@@ -15,6 +15,8 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_ota_ops.h"
+#include "driver/temperature_sensor.h"
+#include "esp_heap_caps.h"
 #include "esp_partition.h"
 #include "esp_hosted.h"
 #include "esp_http_server.h"
@@ -29,6 +31,7 @@
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "sim_caster.h"
 #include "lwip/udp.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -74,7 +77,7 @@ static void physics(double dt)
 struct sim_timer { esp_timer_create_args_t args; int64_t at; } s_timer[4];
 static int s_timers;
 
-static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[16];
+static struct { const char *name; void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[16];
 static int s_gateway_reader = -1; /* the task that waits for a byte of the gateway board */
 static int s_tasks, s_turn = -1; /* -1: the test itself */
 static __thread int s_me = -1;
@@ -107,6 +110,7 @@ static void *thread_main(void *arg)
 int xTaskCreatePinnedToCore(void (*run)(void *), const char *name, uint32_t stack, void *arg, unsigned priority, TaskHandle_t *out, int core)
 {
     const int i = s_tasks++;
+    s_task[i].name = name;
     s_task[i].run = run;
     s_task[i].arg = arg;
     s_task[i].priority = priority;
@@ -114,6 +118,25 @@ int xTaskCreatePinnedToCore(void (*run)(void *), const char *name, uint32_t stac
     pthread_create(&s_task[i].thread, NULL, thread_main, (void *)(intptr_t)i);
     *out = &s_task[i];
     return pdPASS;
+}
+
+/* Forty tasks: the ones of ESP-IDF fill up the list. The first two are the idle tasks, busy for 12 % and 30 %. */
+int sim_measurements;
+unsigned uxTaskGetNumberOfTasks(void) { return 40; }
+TaskHandle_t xTaskGetIdleTaskHandleForCore(int core) { return (void *)(intptr_t)(core + 1); }
+unsigned uxTaskGetSystemState(TaskStatus_t *out, unsigned room, uint32_t *us)
+{
+    if (room < 40) return 0;
+    sim_measurements++;
+    *us = s_us;
+    for (int i = 0; i < 40; i++) {
+        static const char *const idle[] = {"IDLE0", "IDLE1"};
+        const char *name = i < 2 ? idle[i] : i - 2 < s_tasks ? s_task[i - 2].name : "sixteen letters"; /* 15 is the most */
+        out[i] = (TaskStatus_t){.xHandle = (void *)(intptr_t)(i + 1), .pcTaskName = name, .xTaskNumber = i + 1, .uxBasePriority = i ? 10 : 0,
+                                .ulRunTimeCounter = i == 0 ? s_us * 0.88 : i == 1 ? s_us * 0.7 : s_us / 1000, .usStackHighWaterMark = 100000 - i,
+                                .xCoreID = i < 2 ? i : 0x7FFFFFFF};
+    }
+    return 40;
 }
 
 TickType_t xTaskGetTickCount(void) { return s_us / 1000; }
@@ -391,6 +414,11 @@ esp_err_t nvs_open_from_partition(const char *partition, const char *space, int 
     return ESP_OK;
 }
 esp_err_t nvs_commit(nvs_handle_t nvs) { sim_saving(); return ESP_OK; }
+esp_err_t nvs_get_stats(const char *partition, nvs_stats_t *out)
+{
+    *out = strcmp(partition, "identity") == 0 ? (nvs_stats_t){360, 2016} : (nvs_stats_t){150, 756};
+    return ESP_OK;
+}
 static int slot(const char *key)
 {
     int i = 0;
@@ -428,10 +456,10 @@ esp_err_t nvs_set_str(nvs_handle_t nvs, const char *key, const char *value)
     return ESP_OK;
 }
 bool sim_flash_full;
-static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[4];
+static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[8];
 static int find_blob(nvs_handle_t nvs, const char *key)
 {
-    for (int i = 0; i < 4; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
+    for (int i = 0; i < 8; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
     return -1;
 }
 esp_err_t nvs_get_blob(nvs_handle_t nvs, const char *key, void *out, size_t *size)
@@ -516,7 +544,45 @@ esp_err_t esp_netif_dhcps_option(esp_netif_t *network, int mode, int option, voi
     return ESP_OK;
 }
 esp_err_t esp_event_loop_create_default(void) { return ESP_OK; }
-esp_err_t esp_event_handler_register(esp_event_base_t base, int32_t id, void (*run)(void *, esp_event_base_t, int32_t, void *), void *arg) { return ESP_OK; }
+static void (*s_wifi_event)(void *, esp_event_base_t, int32_t, void *);
+esp_err_t esp_event_handler_register(esp_event_base_t base, int32_t id, void (*run)(void *, esp_event_base_t, int32_t, void *), void *arg)
+{
+    if (strcmp(base, WIFI_EVENT) == 0) s_wifi_event = run;
+    return ESP_OK;
+}
+static int s_wifi_devices;
+void sim_wifi_client(bool joins)
+{
+    s_wifi_devices += joins ? 1 : -1;
+    s_wifi_event(NULL, WIFI_EVENT, joins ? WIFI_EVENT_AP_STACONNECTED : WIFI_EVENT_AP_STADISCONNECTED, NULL);
+}
+/* Device n has the signal -40 - n. esp_hosted 2.13.1 reads the answer without a look at it. */
+bool sim_wifi_silent;
+void *__wrap_rpc_slaveif_wifi_ap_get_sta_list(void *request);
+void *__real_rpc_slaveif_wifi_ap_get_sta_list(void *request) { return sim_wifi_silent ? NULL : calloc(1, 400); }
+esp_err_t esp_wifi_ap_get_sta_list(wifi_sta_list_t *out)
+{
+    char *answer = __wrap_rpc_slaveif_wifi_ap_get_sta_list(NULL);
+    if (answer[399]) abort();
+    free(answer);
+    out->num = sim_wifi_silent ? 0 : s_wifi_devices;
+    for (int i = 0; i < out->num; i++) out->sta[i] = (wifi_sta_info_t){{i}, -40 - i};
+    return sim_wifi_silent ? ESP_FAIL : ESP_OK;
+}
+/* Device n has the address 192.168.4.(2 + n). */
+esp_err_t esp_netif_dhcps_get_clients_by_mac(esp_netif_t *network, int count, esp_netif_pair_mac_ip_t *pair)
+{
+    for (int i = 0; i < count; i++) pair[i].ip.addr = __builtin_bswap32(0xC0A80402 + pair[i].mac[0]);
+    return ESP_OK;
+}
+/* The phone is always the second device. */
+int sim_getpeername(int fd, struct sockaddr *out, socklen_t *size)
+{
+    const uint32_t mapped[4] = {0, 0, __builtin_bswap32(0xFFFF), __builtin_bswap32(0xC0A80403)};
+    ((struct sockaddr_in6 *)out)->sin6_family = AF_INET6;
+    memcpy(&((struct sockaddr_in6 *)out)->sin6_addr, mapped, sizeof mapped);
+    return 0;
+}
 int esp_hosted_get_coprocessor_fwversion(esp_hosted_coprocessor_fwver_t *out)
 {
     *out = (esp_hosted_coprocessor_fwver_t){2, 13, 1};
@@ -596,6 +662,29 @@ int xSemaphoreGive(SemaphoreHandle_t m) { sim_mutex_errors += !m->taken; m->take
 
 /* ---- memory, DNS and encryption */
 
+int sim_reset_reason = ESP_RST_POWERON;
+esp_reset_reason_t esp_reset_reason(void) { return sim_reset_reason; }
+
+esp_err_t temperature_sensor_install(const temperature_sensor_config_t *config, temperature_sensor_handle_t *out)
+{
+    *out = (void *)config;
+    return ESP_OK;
+}
+esp_err_t temperature_sensor_uninstall(temperature_sensor_handle_t sensor) { return ESP_OK; }
+esp_err_t temperature_sensor_enable(temperature_sensor_handle_t sensor) { return ESP_OK; }
+esp_err_t temperature_sensor_get_celsius(temperature_sensor_handle_t sensor, float *out)
+{
+    *out = 48.54f;
+    return ESP_OK;
+}
+
+/* As on the board: the firmware does not use the external memory. */
+size_t heap_caps_get_total_size(uint32_t kind) { return kind & MALLOC_CAP_INTERNAL ? 440000 : 0; }
+void heap_caps_get_info(multi_heap_info_t *out, uint32_t kind)
+{
+    *out = kind & MALLOC_CAP_INTERNAL ? (multi_heap_info_t){sim_free_memory, 114688, 60000} : (multi_heap_info_t){0};
+}
+
 uint32_t sim_free_memory = 200000;
 uint32_t esp_get_free_heap_size(void) { return sim_free_memory; }
 
@@ -659,6 +748,7 @@ ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *data, size_t size) { retu
 ssize_t esp_tls_get_bytes_avail(esp_tls_t *tls) { return 0; }
 int sim_select(int count, sim_fd_set *read, sim_fd_set *write, sim_fd_set *except, struct timeval *wait)
 {
+    if (write && *write == SIM_CASTER_SOCKET) return sim_caster_select(wait->tv_sec);
     stand_still(0.01);
     return 1;
 }

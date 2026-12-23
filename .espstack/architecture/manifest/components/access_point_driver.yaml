@@ -4,7 +4,7 @@ id: access_point_driver
 subsystem: wifi
 feature: direct_link
 layer: drivers
-description: The Wi-Fi network of the mower, with its address service.
+description: The Wi-Fi network of the mower, with its address service. Tells the signal of its devices.
 hardware: [wifi_sdio]
 idf_requires: [freertos, esp_wifi, esp_netif, esp_event, log, espressif/esp_hosted]
 interfaces: [{header: access_point_driver.h}]

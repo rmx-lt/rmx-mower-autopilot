@@ -5,6 +5,7 @@
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_system.h"
+#include "freertos/FreeRTOS.h"
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/ssl.h"
 #include "mqtt_client.h"
@@ -14,6 +15,7 @@
 #define KEEP_ALIVE_S 15
 #define WAIT_MS 20000
 #define TOPIC_SIZE 112
+#define COUNTED_TOPICS 24 /* the contract has 20 for one mower */
 #define MAX_RECEIVED (4096 + 256) /* the longest message of the contract with its topic */
 /* The connection takes about 68 KB while it opens. The rest is for a new connection of the direct link, which needs 80 KB. */
 #define MEMORY_NEEDED 148000
@@ -28,12 +30,16 @@ typedef struct {
 } session_t;
 
 static const char *TAG = "server";
-static const char *const s_topics[] = {"cmd", "fw/chunk", "fw/res"}; /* that the mower reads, after mower/<name>/ */
+/* That the mower reads, after mower/<name>/. A lost command comes again, and a lost setpoint must not. */
+static const struct { const char *end; int qos; } s_topics[] = {{"cmd", 1}, {"drive", 0}, {"fw/chunk", 1}, {"fw/res", 1}};
 #define TOPICS (int)(sizeof s_topics / sizeof *s_topics)
 static session_t *s_session;
 static int (*s_verify)(void *, mbedtls_x509_crt *, int, uint32_t *); /* the check of ESP-IDF against the stored root certificates */
 static uint32_t s_wrong; /* of the certificates of the broker */
 static bool s_accepted;
+static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next two */
+static struct { char topic[24]; uint32_t up, down; } s_used[COUNTED_TOPICS];
+static unsigned s_topics_used;
 
 /* Comes for each certificate of the chain, and for the one of the broker last. */
 static int check(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags)
@@ -55,11 +61,30 @@ static esp_err_t attach_roots(void *config)
     return ESP_OK;
 }
 
-static bool publish(const char *end, const char *text, bool keep)
+/* Whole packets: one byte, the size in 7 bits per byte, the topic with its size, the number of a message with QoS 1, and the text. */
+static void count(const char *end, bool up, size_t topic, int qos, size_t text)
+{
+    size_t bytes = 2 + topic + (qos ? 2 : 0) + text;
+    for (size_t rest = bytes >> 7; rest; rest >>= 7) bytes++;
+    bytes += 2;
+    portENTER_CRITICAL(&s_lock);
+    unsigned i = 0;
+    while (i < s_topics_used && strcmp(s_used[i].topic, end) != 0) i++;
+    if (i == s_topics_used && i < COUNTED_TOPICS) {
+        strlcpy(s_used[i].topic, end, sizeof s_used[i].topic);
+        s_topics_used++;
+    }
+    if (i < COUNTED_TOPICS) *(up ? &s_used[i].up : &s_used[i].down) += bytes;
+    portEXIT_CRITICAL(&s_lock);
+}
+
+static bool publish(const char *end, const char *text, int qos, bool keep)
 {
     char topic[TOPIC_SIZE];
     snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, end);
-    return esp_mqtt_client_publish(s_session->client, topic, text, 0, 1, keep) >= 0;
+    if (esp_mqtt_client_publish(s_session->client, topic, text, 0, qos, keep) < 0) return false;
+    count(end, true, strlen(topic), qos, strlen(text));
+    return true;
 }
 
 static void subscribe(void)
@@ -67,8 +92,8 @@ static void subscribe(void)
     char topic[TOPICS][TOPIC_SIZE];
     esp_mqtt_topic_t list[TOPICS];
     for (int i = 0; i < TOPICS; i++) {
-        snprintf(topic[i], sizeof topic[i], "mower/%s/%s", s_session->name, s_topics[i]);
-        list[i] = (esp_mqtt_topic_t){.filter = topic[i], .qos = 1};
+        snprintf(topic[i], sizeof topic[i], "mower/%s/%s", s_session->name, s_topics[i].end);
+        list[i] = (esp_mqtt_topic_t){.filter = topic[i], .qos = s_topics[i].qos};
     }
     s_session->subscription = esp_mqtt_client_subscribe_multiple(s_session->client, list, TOPICS);
 }
@@ -79,7 +104,7 @@ static void take_subscription(const esp_mqtt_event_t *event)
     if (event->msg_id != s_session->subscription || event->data_len != TOPICS) return;
     for (int i = 0; i < TOPICS; i++) {
         if ((uint8_t)event->data[i] < 0x80) continue;
-        ESP_LOGE(TAG, "the broker refuses the topic %s", s_topics[i]);
+        ESP_LOGE(TAG, "the broker refuses the topic %s", s_topics[i].end);
         return;
     }
     s_session->note(BROKER_SESSION_SUBSCRIBED);
@@ -90,16 +115,18 @@ static void take_message(const esp_mqtt_event_t *event)
 {
     char topic[TOPIC_SIZE];
     for (int i = 0; !event->retain && i < TOPICS; i++) {
-        const int length = snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i]);
+        const int length = snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i].end);
         if (event->topic_len != length || memcmp(event->topic, topic, length) != 0) continue;
+        count(s_topics[i].end, false, length, event->qos, event->total_data_len);
         const bool whole = event->data && event->data_len == event->total_data_len;
-        s_session->receive(s_topics[i], whole ? event->data : "", whole ? event->data_len : 0);
+        s_session->receive(s_topics[i].end, whole ? event->data : "", whole ? event->data_len : 0);
     }
 }
 
 static void hear(const esp_mqtt_event_t *event)
 {
     if (event->topic_len != (int)strlen(SERVER_STATUS) || memcmp(event->topic, SERVER_STATUS, event->topic_len) != 0) return;
+    count(SERVER_STATUS, false, event->topic_len, event->qos, event->total_data_len);
     const bool online = event->total_data_len == 6 && event->data_len == 6 && memcmp(event->data, "online", 6) == 0;
     s_session->note(online ? BROKER_SESSION_SERVER_ONLINE : BROKER_SESSION_SERVER_OFFLINE);
 }
@@ -115,7 +142,7 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     case MQTT_EVENT_CONNECTED:
         s_session->connected = true;
         subscribe(); /* first: the server can send as soon as it sees the mower */
-        publish("status", "online", true);
+        publish("status", "online", 1, true);
         esp_mqtt_client_subscribe_single(event->client, SERVER_STATUS, 1);
         s_session->note(BROKER_SESSION_CONNECTED);
         break;
@@ -174,12 +201,29 @@ bool broker_session_open(const char *name, const char *certificate, const char *
     return false;
 }
 
-bool broker_session_publish(const char *end, const char *text, bool keep) { return s_session && s_session->connected && publish(end, text, keep); }
+bool broker_session_publish(const char *end, const char *text, bool keep) { return s_session && s_session->connected && publish(end, text, 1, keep); }
+
+bool broker_session_tell(const char *end, const char *text) { return s_session && s_session->connected && publish(end, text, 0, false); }
+
+bool broker_session_is_idle(void) { return s_session && esp_mqtt_client_get_outbox_size(s_session->client) == 0; }
+
+bool broker_session_count(unsigned n, const char **topic, uint32_t *up, uint32_t *down)
+{
+    portENTER_CRITICAL(&s_lock);
+    const bool used = n < s_topics_used;
+    if (used) {
+        *topic = s_used[n].topic;
+        *up = s_used[n].up;
+        *down = s_used[n].down;
+    }
+    portEXIT_CRITICAL(&s_lock);
+    return used;
+}
 
 void broker_session_close(void)
 {
     if (!s_session) return;
-    if (s_session->connected) publish("status", "offline", true); /* the broker keeps the last will to itself after a goodbye */
+    if (s_session->connected) publish("status", "offline", 1, true); /* the broker keeps the last will to itself after a goodbye */
     esp_mqtt_client_stop(s_session->client);
     esp_mqtt_client_destroy(s_session->client);
     free(s_session);

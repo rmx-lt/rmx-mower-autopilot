@@ -1,8 +1,11 @@
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "broker_session.h"
 #include "certificate_login.h"
 #include "control.h"
+#include "control_catalogue.h"
+#include "control_connection.h"
 #include "control_receive.h"
 #include "enrollment_login.h"
 #include "esp_log.h"
@@ -30,11 +33,12 @@ static TaskHandle_t s_task;
 static unsigned s_mqtt_priority;
 static uint32_t s_mqtt_stack;
 static QueueHandle_t s_messages; /* of message_t. When an answer is lost, the server sends the command again. A lost request is repeated */
-static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next four */
+static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next five */
 static server_state_t s_state;
 static const char *s_missing = "it starts"; /* what the login needs. NULL: nothing */
 static char *s_report; /* the newest state of the mower, not sent yet */
 static bool s_report_missed;
+static char *s_telemetry; /* the newest, not sent yet */
 
 static server_state_t read_state(void)
 {
@@ -74,18 +78,32 @@ static bool pass_on(const char *end, const char *json)
 
 static bool take_request(const char *json) { return pass_on("fw/req", json); }
 
-/* shortcut: events and telemetry do not go to the server, until issues 91 and 92 */
+static void take_newest(char **place, const char *json, bool *missed)
+{
+    char *text = strdup(json);
+    portENTER_CRITICAL(&s_lock);
+    char *old = *place;
+    *place = text;
+    if (missed) *missed = !text;
+    portEXIT_CRITICAL(&s_lock);
+    free(old);
+}
+
+/* shortcut: events do not go to the server, until issue 92 */
 static void take_message(const char *type, const char *json)
 {
     if (strcmp(type, "cmd/ack") == 0) pass_on("cmd/ack", json);
-    if (strcmp(type, "state") != 0) return;
-    char *report = strdup(json);
+    if (strcmp(type, "state") == 0) take_newest(&s_report, json, &s_report_missed);
+    if (strcmp(type, "telemetry") == 0) take_newest(&s_telemetry, json, NULL);
+}
+
+static char *take_out(char **place)
+{
     portENTER_CRITICAL(&s_lock);
-    char *old = s_report;
-    s_report = report;
-    s_report_missed = !report;
+    char *text = *place;
+    *place = NULL;
     portEXIT_CRITICAL(&s_lock);
-    free(old);
+    return text;
 }
 
 /* A stop does not wait for this task, which can hang on a dead line. */
@@ -168,10 +186,21 @@ static void join_update(bool ready)
     else update_link_close();
 }
 
+/* One part at a time, so that the parts do not fill the memory and an answer waits for one part at most. */
+static void send_catalogue(unsigned *part)
+{
+    const char *name = control_catalogue_part(*part);
+    if (!name || !broker_session_is_idle()) return;
+    char topic[40], *text = control_catalogue_write(*part);
+    snprintf(topic, sizeof topic, "metrics/%s", name);
+    if (text && broker_session_publish(topic, text, true)) ++*part;
+    free(text);
+}
+
 /* Control sends the state at each start of the link, and then each change. */
 static void follow_link(void)
 {
-    static unsigned links;
+    static unsigned links, part;
     static bool open;
     const server_state_t state = read_state();
     portENTER_CRITICAL(&s_lock);
@@ -180,6 +209,7 @@ static void follow_link(void)
     portEXIT_CRITICAL(&s_lock);
     if (state.links != links || (open && missed)) {
         if (state.links != links) ESP_LOGI(TAG, "online");
+        if (state.links != links) part = 0;
         links = state.links;
         open = true;
         control_open(CONTROL_SERVER, take_message, NULL);
@@ -195,16 +225,24 @@ static void follow_link(void)
         broker_session_publish(message.end, message.text, false);
         free(message.text);
     }
-    portENTER_CRITICAL(&s_lock);
-    char *report = s_report;
-    s_report = NULL;
-    portEXIT_CRITICAL(&s_lock);
+    char *report = take_out(&s_report);
     if (report && !broker_session_publish("state", report, true)) {
         portENTER_CRITICAL(&s_lock);
         s_report_missed = true;
         portEXIT_CRITICAL(&s_lock);
     }
     free(report);
+    char *telemetry = take_out(&s_telemetry);
+    if (telemetry) broker_session_tell("telemetry", telemetry);
+    free(telemetry);
+    send_catalogue(&part);
+}
+
+static void tell_condition(control_connection_t *out)
+{
+    server_link_status_t now;
+    server_link_read(&now);
+    *out = (control_connection_t){.up = now.online, .seconds = now.seconds, .error = now.error, .count = broker_session_count};
 }
 
 static void run(void *arg)
@@ -222,6 +260,8 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
     esp_err_t err = certificate_login_init();
     if (err == ESP_OK) err = control_init();
     if (err == ESP_OK) err = control_receive_init();
+    if (err == ESP_OK) err = control_connection_init();
+    if (err == ESP_OK) err = control_catalogue_init();
     if (err == ESP_OK) err = enrollment_login_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
@@ -229,6 +269,7 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
     if (err != ESP_OK) return err;
     if (!s_messages) s_messages = xQueueCreate(WAITING_MESSAGES, sizeof(message_t));
     if (!s_messages) return ESP_ERR_NO_MEM;
+    control_connection_watch(CONTROL_SERVER, tell_condition);
     s_mqtt_priority = mqtt_priority;
     s_mqtt_stack = mqtt_stack_size;
     return xTaskCreate(run, "server", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;

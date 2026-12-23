@@ -4,5 +4,5 @@ id: gnss_message
 subsystem: positioning
 feature: gnss
 layer: algorithms
-description: Finds the whole and undamaged position messages in the bytes of the module.
+description: Finds the whole and undamaged position messages and GGA sentences in the bytes of the module.
 interfaces: [{header: gnss_message.h}]

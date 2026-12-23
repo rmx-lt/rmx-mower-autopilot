@@ -4,6 +4,6 @@ id: broker_session
 subsystem: reporting
 feature: server_link
 layer: product_functions
-description: "One connection to the MQTT broker with esp-mqtt. It gives the messages for the mower to its owner, and tells if the broker refused the login."
-idf_requires: [espressif/mqtt, esp_event, esp_system, log, mbedtls]
+description: "One connection to the MQTT broker with esp-mqtt. It gives the messages for the mower to its owner, tells if the broker refused the login, and counts the bytes of each topic."
+idf_requires: [espressif/mqtt, esp_event, esp_system, freertos, log, mbedtls]
 interfaces: [{header: broker_session.h}]

@@ -6,6 +6,7 @@ subsystems:
   - {id: drive, class: owner, description: Moves the wheels and the blade.}
   - {id: power, class: owner, description: Battery voltage and level.}
   - {id: positioning, class: owner, description: "The position, its quality and the direction of movement."}
+  - {id: rtk, class: owner, description: The corrections for the position.}
   - {id: gnss_link, class: driver, description: The UART to the GNSS module.}
   - {id: console, class: driver, description: Text lines over USB.}
   - {id: button, class: driver, description: The start button.}
@@ -23,4 +24,5 @@ subsystems:
   - {id: modem_link, class: owner, description: The link to the gateway board and its modem.}
   - {id: online, class: owner, description: The internet connection over the modem.}
   - {id: bridge, class: driver, description: The UART to the gateway board.}
+  - {id: processor, class: driver, description: "The load, the memory and the temperature of the processor."}
   - {id: wifi, class: driver, description: The access point on the Wi-Fi chip.}

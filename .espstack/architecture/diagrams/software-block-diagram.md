@@ -29,10 +29,10 @@ flowchart TD
     a_wifi_chip_wifi_sdio["access point"]
   end
   subgraph n_gnss_module["GNSS module"]
-    a_gnss_module_gnss_uart["position messages"]
+    a_gnss_module_gnss_uart["position data<hr/>position messages<br/>corrections"]
   end
   subgraph n_flash_memory["flash"]
-    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record<br/>firmware<br/>open update"]
+    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>test record<br/>firmware<br/>open update"]
   end
   subgraph n_gateway_board["gateway board"]
     a_gateway_board_bridge_uart["bridge frames"]
@@ -72,6 +72,14 @@ flowchart TD
       n_gnss_receiver["gnss receiver"]
       n_gnss_message ~~~ n_gnss_receiver
     end
+    subgraph n_rtk["rtk"]
+      n_caster_message["caster message"]
+      n_caster_session["caster session"]
+      n_caster_state["caster state"]
+      n_corrections_task["corrections task"]
+      n_caster_message ~~~ n_caster_state
+      n_caster_session ~~~ n_corrections_task
+    end
     n_gnss_link["gnss link"]
     n_console["console"]
     n_button["button"]
@@ -81,7 +89,7 @@ flowchart TD
     n_motor_link["motor link"]
     subgraph n_flash_storage["flash storage"]
       n_firmware_place["firmware place<hr/>free firmware place<br/>image check<br/>place that starts"]
-      n_flash_store["flash store<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>open update<br/>test record"]
+      n_flash_store["flash store<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>open update<br/>test record"]
       n_firmware_place ~~~ n_flash_store
     end
     subgraph n_firmware["firmware"]
@@ -93,12 +101,15 @@ flowchart TD
       n_firmware_signature ~~~ p_n_firmware_file
     end
     subgraph n_control["control"]
+      n_axle_position["axle position"]
       n_control_message["control message"]
       n_control_task["control task"]
+      n_geometry_table["geometry table"]
+      n_metric_table["metric table"]
       n_mower_mode["mower mode"]
-      p_n_control_message[" "]
-      n_control_message ~~~ n_mower_mode
-      n_control_task ~~~ p_n_control_message
+      n_axle_position ~~~ n_geometry_table
+      n_control_message ~~~ n_metric_table
+      n_control_task ~~~ n_mower_mode
     end
     subgraph n_link["link"]
       n_link_encryption["link encryption"]
@@ -152,6 +163,7 @@ flowchart TD
       n_modem_session ~~~ p_n_internet_task
     end
     n_bridge["bridge"]
+    n_processor["processor"]
     n_wifi["wifi"]
   end
   a_i2c_hub_motor_i2c --- n_motor_i2c
@@ -178,13 +190,19 @@ flowchart TD
   n_flash_storage --- n_power
   n_bridge --- n_modem_link
   n_certificates --- n_flash_storage
+  n_control --- n_processor
   n_control --- n_drive
   n_control --- n_power
   n_control --- n_positioning
   n_control --- n_flash_storage
   n_certificates --- n_control
+  n_control --- n_rtk
   n_control --- n_online
+  n_control --- n_modem_link
   n_control --- n_firmware
+  n_positioning --- n_rtk
+  n_online --- n_rtk
+  n_flash_storage --- n_rtk
   n_encoder --- n_motor_link
   n_certificates --- n_enrollment
   n_control --- n_enrollment
@@ -209,6 +227,7 @@ flowchart TD
   n_enrollment --- n_reporting
   n_online --- n_reporting
   n_firmware --- n_reporting
+  n_rtk --- n_tests
   n_reporting --- n_tests
   n_drive --- n_tests
   n_power --- n_tests
@@ -221,11 +240,11 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_gnss_uart,n_bridge_uart,n_flash_spi bus
   classDef driver stroke:#3fb950,stroke-width:2px
-  class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_wifi driver
+  class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_processor,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_firmware,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_rtk,n_firmware,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_firmware_file,p_n_control_message,p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_broker_session,p_n_internet_task pad
+  class p_n_firmware_file,p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_broker_session,p_n_internet_task pad
 ```

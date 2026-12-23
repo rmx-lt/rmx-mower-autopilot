@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: caster_session
+subsystem: rtk
+feature: corrections
+layer: product_functions
+description: "One TCP connection to the caster. No call waits without a limit."
+idf_requires: [lwip]
+interfaces: [{header: caster_session.h}]

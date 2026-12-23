@@ -5,10 +5,14 @@ subsystem: control
 feature: control
 layer: product_functions
 description: Takes the messages of each side, moves the mower by the mode, and reports.
-idf_requires: [freertos, esp_timer, esp_app_format, esp_system, app_update]
+idf_requires: [freertos, esp_timer, esp_app_format, esp_system, app_update, log]
 uses:
   - mower_mode.h
   - control_message.h
+  - metric_table.h
+  - axle_position.h
+  - geometry.h
+  - system_meter.h
   - motion.h
   - battery_last.h
   - gnss.h
@@ -16,9 +20,14 @@ uses:
   - storage_edit.h
   - storage_list.h
   - storage_boot.h
+  - storage_fill.h
+  - storage_caster_edit.h
   - certificate.h
   - certificate_edit.h
+  - corrections.h
   - internet.h
   - internet_clock.h
   - internet_motors.h
+  - gateway_link_version.h
+  - gateway_link_power.h
   - update.h

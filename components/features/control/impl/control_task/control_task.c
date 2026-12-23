@@ -1,37 +1,55 @@
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "axle_position.h"
 #include "battery_last.h"
 #include "certificate.h"
 #include "certificate_edit.h"
 #include "control.h"
 #include "control_borrow.h"
+#include "control_catalogue.h"
+#include "control_connection.h"
 #include "control_local.h"
 #include "control_message.h"
 #include "control_receive.h"
 #include "control_start.h"
+#include "corrections.h"
 #include "esp_app_desc.h"
+#include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "gateway_link_power.h"
+#include "gateway_link_version.h"
+#include "geometry.h"
 #include "gnss.h"
 #include "internet.h"
 #include "internet_clock.h"
 #include "internet_motors.h"
+#include "metric_table.h"
 #include "motion.h"
 #include "mower_mode.h"
 #include "storage_boot.h"
+#include "storage_caster_edit.h"
 #include "storage_edit.h"
+#include "storage_fill.h"
 #include "storage_list.h"
 #include "storage_settings.h"
+#include "system_meter.h"
 #include "update.h"
 
 #define TICK_MS 20
 #define TICKS_PER_TELEMETRY 10
+#define TICKS_PER_SECOND (1000 / TICK_MS)
+#define IDLE_PERIOD_S 10
+#define TOPICS 24
 #define RESTART_US 1000000 /* the answer reaches the other side before the connections end */
+#define SETPOINT_AGE_S 1
+#define MEASURE_US 10000000
 #define PI 3.14159265f
 #define STANDS 0.5f /* turns per second of a shaft */
 #define UPDATE_SIGNAL_DBM -105 /* below it, a download breaks off again and again */
@@ -77,6 +95,13 @@ static update_status_t s_update;
 static bool s_update_told; /* its final ack is sent, and the flash does not know it yet */
 static motion_status_t s_motion;
 static battery_status_t s_battery;
+static axle_position_t s_axle = {.heading = NAN};
+static gnss_position_t s_position = {.reading = UINT_MAX}; /* of the middle of the drive axle. The direction is the heading */
+static system_meter_t *s_meter; /* the last measurement, or NULL */
+static storage_fill_t s_fill;
+static unsigned s_second; /* of the telemetry for the server. 0: each metric is due */
+static uint32_t s_told[TOPICS][2]; /* the bytes up and down of each topic in the last telemetry */
+static control_connection_read_t s_connection[CONTROL_SIDES];
 static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
 
 _Static_assert(CONTROL_MESSAGE_IN_IDLE == 1 << MOWER_MODE_IDLE && CONTROL_MESSAGE_IN_MANUAL == 1 << MOWER_MODE_MANUAL &&
@@ -148,40 +173,145 @@ static void send_changes(void)
     send_state(CONTROL_NONE);
 }
 
-static control_message_position_t read_position(bool backward)
+static void read_wheels(float out[2])
 {
-    gnss_position_t p;
-    gnss_read(&p);
-    return (control_message_position_t){
-        .latitude = p.latitude,
-        .longitude = p.longitude,
-        .heading = backward ? fmodf(p.direction + 180, 360) : p.direction,
-        .height = p.height,
-        .speed = p.speed,
-        .accuracy = p.accuracy,
-        .correction_age = p.correction_age,
-        .fix = p.answers ? (int)p.fix : -1,
-        .satellites = p.answers ? (int)p.satellites : -1,
-    };
+    const float around = PI * geometry_get()->wheel_diameter / storage_settings_get(SETTING_WHEEL_RATIO);
+    for (int i = 0; i < 2; i++) out[i] = s_motion.speed[MOTION_LEFT + i] * around;
 }
 
-static void send_telemetry(void)
+static void follow_position(void)
 {
-    const float around = PI * storage_settings_get(SETTING_WHEEL_DIAMETER), ratio = storage_settings_get(SETTING_WHEEL_RATIO);
-    const float left = s_motion.speed[MOTION_LEFT] / ratio, right = s_motion.speed[MOTION_RIGHT] / ratio;
+    static int64_t before;
+    const axle_position_size_t size = {.track_width = geometry_get()->track_width, .ahead = geometry_get()->antenna.x};
+    const int64_t now = esp_timer_get_time();
+    float wheels[2];
+    read_wheels(wheels);
+    axle_position_roll(&s_axle, &size, wheels[0], wheels[1], before ? (now - before) * 1e-6f : 0);
+    before = now;
+    gnss_position_t p;
+    gnss_read(&p);
+    if (p.reading == s_position.reading) return;
+    axle_position_look(&s_axle, &size, p.direction);
+    p.direction = isfinite(p.latitude) ? s_axle.heading : NAN;
+    if (isfinite(p.direction)) axle_position_move(&s_axle, &size, &p.latitude, &p.longitude);
+    else p.accuracy = hypotf(p.accuracy, size.ahead); /* the axle can be on each side of the antenna */
+    s_position = p;
+}
+
+static void measure_position(double out[METRIC_TABLE_METRICS])
+{
+    const gnss_position_t p = s_position;
+    out[METRIC_TABLE_LATITUDE] = p.latitude;
+    out[METRIC_TABLE_LONGITUDE] = p.longitude;
+    out[METRIC_TABLE_HEADING] = p.direction;
+    out[METRIC_TABLE_HEIGHT] = p.height;
+    out[METRIC_TABLE_GROUND_SPEED] = p.speed;
+    out[METRIC_TABLE_FIX] = p.answers ? (double)p.fix : NAN;
+    out[METRIC_TABLE_SATELLITES] = p.answers ? (double)p.satellites : NAN;
+    out[METRIC_TABLE_ACCURACY] = p.accuracy;
+    out[METRIC_TABLE_CORRECTION_AGE] = p.correction_age;
+}
+
+static void measure_drive(double out[METRIC_TABLE_METRICS])
+{
+    const float ratio = storage_settings_get(SETTING_WHEEL_RATIO);
+    float wheels[2];
+    read_wheels(wheels);
+    measure_position(out);
+    out[METRIC_TABLE_LEFT_SPEED] = wheels[0];
+    out[METRIC_TABLE_RIGHT_SPEED] = wheels[1];
+    out[METRIC_TABLE_LEFT_RPM] = s_motion.speed[MOTION_LEFT] / ratio * 60;
+    out[METRIC_TABLE_RIGHT_RPM] = s_motion.speed[MOTION_RIGHT] / ratio * 60;
+    out[METRIC_TABLE_BLADE_ON] = s_mode.test == MOWER_MODE_NO_TEST ? s_mode.blade : s_motion.duty[MOTION_BLADE] != 0;
+    out[METRIC_TABLE_BLADE_RPM] = s_motion.speed[MOTION_BLADE] * 60;
+}
+
+static double signal(int dbm) { return dbm ? dbm : NAN; }
+
+static void measure_network(double out[METRIC_TABLE_METRICS])
+{
     internet_status_t internet;
     internet_read(&internet);
-    const control_message_telemetry_t telemetry = {
-        .boot = storage_boot_count(),
-        .position = read_position(left + right < 0),
-        .volts = s_battery.average,
-        .level = s_battery.level,
-        .speed = {left * around, right * around},
-        .rpm = {left * 60, right * 60, s_motion.speed[MOTION_BLADE] * 60},
-        .blade = s_mode.test == MOWER_MODE_NO_TEST ? s_mode.blade : s_motion.duty[MOTION_BLADE] != 0,
-        .signal_dbm = internet.signal_dbm,
-    };
-    send(CONTROL_NONE, "telemetry", control_message_write_telemetry(&telemetry, clock_now()));
+    out[METRIC_TABLE_SIGNAL] = signal(internet.signal_dbm);
+    out[METRIC_TABLE_SENT] = internet.sent;
+    out[METRIC_TABLE_RECEIVED] = internet.received;
+    corrections_status_t corrections;
+    corrections_read(&corrections);
+    out[METRIC_TABLE_CORRECTIONS_SENT] = corrections.sent;
+    out[METRIC_TABLE_CORRECTIONS_RECEIVED] = corrections.received;
+}
+
+static void measure_system(double out[METRIC_TABLE_METRICS])
+{
+    for (int i = METRIC_TABLE_LOAD; i <= METRIC_TABLE_TEMPERATURE; i++) out[i] = NAN;
+    if (!s_meter) return;
+    const system_meter_memory_t m = s_meter->internal;
+    out[METRIC_TABLE_LOAD] = (s_meter->load[0] + s_meter->load[1]) / 2;
+    out[METRIC_TABLE_LOAD_0] = s_meter->load[0];
+    out[METRIC_TABLE_LOAD_1] = s_meter->load[1];
+    out[METRIC_TABLE_MEMORY_FREE] = m.free;
+    out[METRIC_TABLE_MEMORY_MIN_FREE] = m.min_free;
+    out[METRIC_TABLE_MEMORY_LARGEST] = m.largest;
+    out[METRIC_TABLE_MEMORY_USED] = 100 - 100.0 * m.free / m.total;
+    out[METRIC_TABLE_SETTINGS_USED] = s_fill.settings;
+    out[METRIC_TABLE_TEMPERATURE] = s_meter->temperature;
+}
+
+/* Only the topics that carried something since the last time: most of them carry one message for each connection. */
+static unsigned count_topics(metric_table_topic_t out[2 * TOPICS])
+{
+    control_connection_t server = {0};
+    if (s_connection[CONTROL_SERVER]) s_connection[CONTROL_SERVER](&server);
+    unsigned count = 0;
+    const char *topic;
+    uint32_t now[2];
+    for (unsigned i = 0; server.count && i < TOPICS && server.count(i, &topic, &now[0], &now[1]); i++) {
+        for (int down = 0; down < 2; down++) {
+            if (now[down] == s_told[i][down]) continue;
+            s_told[i][down] = now[down];
+            out[count++] = (metric_table_topic_t){topic, down ? "down" : "up", now[down]};
+        }
+    }
+    return count;
+}
+
+/* The same metrics each time: a person who drives sees them at once. */
+static void tell_link(void)
+{
+    static const uint32_t due = ((1U << METRIC_TABLE_LOAD) - 1) | 1U << METRIC_TABLE_SIGNAL;
+    double value[METRIC_TABLE_METRICS];
+    if (!s_send[CONTROL_LINK]) return;
+    measure_drive(value);
+    value[METRIC_TABLE_VOLTS] = s_battery.average;
+    value[METRIC_TABLE_LEVEL] = s_battery.level;
+    measure_network(value);
+    send(CONTROL_LINK, "telemetry", metric_table_write_telemetry(storage_boot_count(), clock_now(), due, value, NULL, 0));
+}
+
+/* Each metric at its period, and in idle each 10 s or later. */
+static void tell_server(void)
+{
+    double value[METRIC_TABLE_METRICS];
+    metric_table_topic_t topics[2 * TOPICS];
+    if (!s_send[CONTROL_SERVER]) return;
+    const unsigned second = s_second++;
+    uint32_t due = 0;
+    for (unsigned i = 0; i < METRIC_TABLE_METRICS; i++) {
+        unsigned period = metric_table_period(i);
+        if (s_mode.mode == MOWER_MODE_IDLE && period < IDLE_PERIOD_S) period = IDLE_PERIOD_S;
+        if (second % period == 0) due |= 1U << i;
+    }
+    if (!due) return;
+    measure_drive(value);
+    value[METRIC_TABLE_VOLTS] = s_battery.average;
+    value[METRIC_TABLE_LEVEL] = s_battery.level;
+    measure_network(value);
+    measure_system(value);
+    control_connection_t wifi = {0};
+    if (due & 1U << METRIC_TABLE_PHONE_SIGNAL && s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
+    value[METRIC_TABLE_PHONE_SIGNAL] = signal(wifi.signal_dbm);
+    const unsigned count = due & 1U << METRIC_TABLE_SENT ? count_topics(topics) : 0;
+    send(CONTROL_SERVER, "telemetry", metric_table_write_telemetry(storage_boot_count(), clock_now(), due, value, topics, count));
 }
 
 static void expire(int64_t now)
@@ -195,7 +325,7 @@ static void drive(void)
 {
     const float max = limit(0), manual = limit(CONTROL_MESSAGE_LIMITS - 1);
     const float top = fminf(max > 0 ? max : INFINITY, manual > 0 ? manual : INFINITY);
-    const float top_turn = 2 * top / storage_settings_get(SETTING_TRACK_WIDTH); /* on the spot, the wheels then run at top */
+    const float top_turn = 2 * top / geometry_get()->track_width; /* on the spot, the wheels then run at top */
     motion_drive(fminf(fmaxf(s_mode.forward, -top), top), fminf(fmaxf(s_mode.turn, -top_turn), top_turn), s_mode.blade ? s_blade_rpm : 0);
 }
 
@@ -271,13 +401,105 @@ static const char *take_certificate(const control_message_command_t *c, const ch
     return NULL;
 }
 
-static const control_message_lte_t *read_lte(void)
+/* The server sends them only once, until it gets "done". So this waits for the flash, and the flash waits for the motors. */
+static const char *keep_caster(const control_message_caster_t *c, const char **text)
 {
-    static control_message_lte_t lte;
+    motion_read(&s_motion);
+    if (s_mode.test != MOWER_MODE_NO_TEST || !motors_off()) {
+        *text = "A test over USB runs, or the motors are not off yet";
+        return "failed";
+    }
+    const esp_err_t err = c ? storage_caster_edit_set(c->host, c->port, c->mountpoint, c->user, c->password) : storage_caster_edit_clear();
+    if (err == ESP_OK) return NULL;
+    *text = "The flash does not take the settings";
+    return "failed";
+}
+
+static control_message_part_t part(bool answers) { return answers ? CONTROL_MESSAGE_ANSWERS : CONTROL_MESSAGE_SILENT; }
+
+static const char *log_level(void)
+{
+    switch (esp_log_level_get("*")) {
+    case ESP_LOG_NONE:
+    case ESP_LOG_ERROR: return "error";
+    case ESP_LOG_WARN: return "warning";
+    case ESP_LOG_INFO: return "info";
+    default: return "debug";
+    }
+}
+
+static char *write_status(void)
+{
+    char version[GATEWAY_LINK_VERSION_SIZE];
+    const gateway_link_power_t power = gateway_link_power_read();
+    control_connection_t wifi = {0};
+    if (s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
+    gnss_position_t position;
+    gnss_read(&position);
+    const control_message_status_t status = {
+        .uptime = esp_timer_get_time() / 1000000,
+        .reset = system_meter_ioctl_reset(),
+        .clock = clock_now() != 0,
+        .temperature = s_meter->temperature,
+        .load = {s_meter->load[0], s_meter->load[1]},
+        .gateway = gateway_link_version_read(version) ? version : NULL,
+        .log_level = log_level(),
+        .crash_report = false, /* shortcut: this firmware stores no crash report, until issue 95 */
+        .motors = part(s_motion.bus_ready),
+        .gnss = part(position.answers),
+        .gateway_board = part(power != GATEWAY_LINK_POWER_UNKNOWN),
+        .modem = power == GATEWAY_LINK_POWER_UNKNOWN ? CONTROL_MESSAGE_NOT_ASKED : part(power == GATEWAY_LINK_POWER_ON),
+        .wifi = s_connection[CONTROL_LINK] ? part(wifi.up) : CONTROL_MESSAGE_NOT_ASKED,
+    };
+    return control_message_write_status(&status);
+}
+
+static char *write_tasks(void)
+{
+    const unsigned listed = s_meter->count < SYSTEM_METER_TASKS ? s_meter->count : SYSTEM_METER_TASKS;
+    control_message_task_t tasks[SYSTEM_METER_TASKS];
+    for (unsigned i = 0; i < listed; i++) {
+        const system_meter_task_t *t = &s_meter->tasks[i];
+        tasks[i] = (control_message_task_t){t->name, t->core, t->priority, t->cpu, t->stack_free};
+    }
+    return control_message_write_tasks(s_meter->count, tasks, listed);
+}
+
+static control_message_heap_t heap(system_meter_memory_t m) { return (control_message_heap_t){m.total, m.free, m.min_free, m.largest}; }
+
+static char *write_memory(void)
+{
+    const control_message_heap_t internal = heap(s_meter->internal), external = heap(s_meter->external);
+    return control_message_write_memory(&internal, &external, s_fill.settings, s_fill.identity);
+}
+
+static char *write_network(void)
+{
     internet_status_t internet;
     internet_read(&internet);
-    lte = (control_message_lte_t){internet.online, internet.seconds, internet.signal_dbm, internet.error};
-    return &lte;
+    corrections_status_t ntrip;
+    corrections_read(&ntrip);
+    control_connection_t server = {0}, wifi = {0};
+    if (s_connection[CONTROL_SERVER]) s_connection[CONTROL_SERVER](&server);
+    if (s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
+    const control_message_network_t network = {
+        .lte = {true, internet.online, internet.seconds, internet.error},
+        .server = {s_connection[CONTROL_SERVER] != NULL, server.up, server.seconds, server.error},
+        .ntrip = {ntrip.known, ntrip.up, ntrip.seconds, ntrip.error},
+        .wifi = {.known = s_connection[CONTROL_LINK] != NULL, .up = wifi.up},
+        .signal_dbm = internet.signal_dbm,
+        .clients = wifi.clients,
+        .link = s_send[CONTROL_LINK] != NULL,
+    };
+    return control_message_write_network(&network);
+}
+
+static const char *tell(char *(*write)(void), const char **text, control_message_result_t *result)
+{
+    if (s_meter) result->json = write();
+    if (result->json) return NULL;
+    *text = "Not enough memory";
+    return "failed";
 }
 
 /* Also after the motors got no power any more, the blade turns for a while. Without the motor bus, nobody knows it. */
@@ -307,7 +529,17 @@ static const char *start_update(const control_message_command_t *c, const char *
     return NULL;
 }
 
-static bool may_run_during_update(control_message_kind_t kind) { return kind == CONTROL_MESSAGE_STOP || kind == CONTROL_MESSAGE_NETWORK; }
+static bool may_run_during_update(control_message_kind_t kind)
+{
+    switch (kind) {
+    case CONTROL_MESSAGE_STOP:
+    case CONTROL_MESSAGE_STATUS:
+    case CONTROL_MESSAGE_TASKS:
+    case CONTROL_MESSAGE_MEMORY:
+    case CONTROL_MESSAGE_NETWORK: return true;
+    default: return false;
+    }
+}
 
 static bool works_for(control_side_t side, const control_message_command_t *c)
 {
@@ -367,7 +599,13 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
     case CONTROL_MESSAGE_CERT: return take_certificate(c, text, result);
     case CONTROL_MESSAGE_RESTART: return plan_restart(text);
-    case CONTROL_MESSAGE_NETWORK: result->lte = read_lte(); return NULL;
+    case CONTROL_MESSAGE_NTRIP_SET: return keep_caster(c->caster, text);
+    case CONTROL_MESSAGE_NTRIP_CLEAR: return keep_caster(NULL, text);
+    case CONTROL_MESSAGE_STATUS: return tell(write_status, text, result);
+    case CONTROL_MESSAGE_TASKS: return tell(write_tasks, text, result);
+    case CONTROL_MESSAGE_MEMORY: return tell(write_memory, text, result);
+    case CONTROL_MESSAGE_NETWORK: return tell(write_network, text, result);
+    case CONTROL_MESSAGE_GEOMETRY: return tell(control_message_write_geometry, text, result);
     case CONTROL_MESSAGE_BLADE: {
         const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
         if (!error) s_blade_rpm = c->rpm;
@@ -439,20 +677,28 @@ static void receive_command(control_side_t side, const char *json)
     const remembered_t *known = find(side, command.id);
     if (known) {
         if (known->ack && s_send[side]) s_send[side]("cmd/ack", known->ack);
-        free(command.data);
+        control_message_free_command(&command);
         return;
     }
     /* Control does not notice that a closed side is gone. The sender repeats what got no answer. */
     if (!s_send[side] && command.kind != CONTROL_MESSAGE_STOP) {
-        free(command.data);
+        control_message_free_command(&command);
         return;
     }
     const char *text = NULL;
     control_message_result_t result = {0};
     const char *error = refuse(side, &command);
     if (!error) error = obey(side, &command, &text, &result);
-    free(command.data);
-    answer(side, command.id, control_message_write_ack(&command, error, text, result, clock_now()));
+    control_message_free_command(&command);
+    char *ack = control_message_write_ack(&command, error, text, result, clock_now());
+    /* A repeated question gets a new answer. To keep up to 3 KB for each one would fill the memory. */
+    if (result.json) {
+        if (ack && s_send[side]) s_send[side]("cmd/ack", ack);
+        free(ack);
+        free(result.json);
+        return;
+    }
+    answer(side, command.id, ack);
 }
 
 /* A write to the flash stops both cores for a moment, so it waits until the motors are off. */
@@ -474,6 +720,22 @@ static bool restart_is_due(void)
     return s_mode.test == MOWER_MODE_NO_TEST && motors_off();
 }
 
+static void measure(void)
+{
+    static int64_t next;
+    if (esp_timer_get_time() < next) return;
+    next = esp_timer_get_time() + MEASURE_US;
+    system_meter_t *now = system_meter_read();
+    if (!now) return;
+    const storage_fill_t fill = storage_fill_read();
+    lock();
+    s_fill = fill;
+    system_meter_t *old = s_meter;
+    s_meter = now;
+    unlock();
+    free(old);
+}
+
 static void run(void *arg)
 {
     TickType_t wake = xTaskGetTickCount();
@@ -482,6 +744,7 @@ static void run(void *arg)
         motion_read(&s_motion);
         internet_motors_set(!motors_off());
         battery_last_read(&s_battery);
+        follow_position();
         watch();
         expire(esp_timer_get_time());
         if (s_mode.moving) drive();
@@ -489,12 +752,14 @@ static void run(void *arg)
         save_limits();
         follow_update();
         send_changes();
-        if (tick % TICKS_PER_TELEMETRY == 0) send_telemetry();
+        if (tick % TICKS_PER_TELEMETRY == 0) tell_link();
+        if (tick % TICKS_PER_SECOND == 0) tell_server();
         control_wake_t wake_side[CONTROL_SIDES];
         memcpy(wake_side, s_wake, sizeof wake_side);
         unlock();
         if (restart) esp_restart();
         for (int side = 0; side < CONTROL_SIDES; side++) if (wake_side[side]) wake_side[side]();
+        measure();
         if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS))) wake = xTaskGetTickCount();
     }
 }
@@ -506,13 +771,19 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = motion_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = gnss_init();
+    if (err == ESP_OK) err = geometry_init();
     if (err == ESP_OK) err = internet_motors_init();
     if (err == ESP_OK) err = storage_settings_init();
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_boot_init();
+    if (err == ESP_OK) err = storage_fill_init();
+    if (err == ESP_OK) err = storage_caster_edit_init();
+    if (err == ESP_OK) err = gateway_link_power_init();
+    if (err == ESP_OK) err = gateway_link_version_init();
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
+    if (err == ESP_OK) err = corrections_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = update_init();
     if (err != ESP_OK) return err;
@@ -523,6 +794,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     update_read(&s_update);
     if (s_update.id[0]) answer_update((control_message_result_t){.accepted = true}); /* the server can send the command again */
     s_shown = show();
+    measure();
     return xTaskCreate(run, "control", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
@@ -530,11 +802,30 @@ esp_err_t control_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
 esp_err_t control_receive_init(void) { return control_init(); }
 
+esp_err_t control_connection_init(void) { return control_init(); }
+
+esp_err_t control_catalogue_init(void) { return control_init(); }
+
+const char *control_catalogue_part(unsigned n) { return metric_table_part(n); }
+
+char *control_catalogue_write(unsigned n) { return metric_table_write_part(n); }
+
+void control_connection_watch(control_side_t side, control_connection_read_t read)
+{
+    lock();
+    s_connection[side] = read;
+    unlock();
+}
+
 void control_open(control_side_t side, control_send_t send_message, control_wake_t wake)
 {
     lock();
     s_send[side] = send_message;
     s_wake[side] = wake;
+    if (side == CONTROL_SERVER) {
+        s_second = 0;
+        memset(s_told, 0, sizeof s_told); /* the last telemetry can be lost with the connection */
+    }
     send_state(side);
     unlock();
 }
@@ -544,9 +835,26 @@ void control_close(control_side_t side)
     lock();
     s_send[side] = NULL;
     s_wake[side] = NULL;
-    if (mower_mode_lose(&s_mode, side)) motion_stop();
+    if (mower_mode_lose(&s_mode, side, side == CONTROL_SERVER)) motion_stop();
     if (side == CONTROL_LINK) certificate_edit_drop(&s_new_cert);
     unlock();
+}
+
+/* The phone and the mower do not have the same clock, and nothing on the direct link comes late in a burst. */
+static bool is_fresh(control_side_t side, double time)
+{
+    if (side == CONTROL_LINK) return true;
+    const double now = clock_now();
+    return now && time && fabs(now - time) <= SETPOINT_AGE_S;
+}
+
+static void receive_setpoint(control_side_t side, const char *json)
+{
+    control_message_setpoint_t p;
+    const int64_t now = esp_timer_get_time();
+    expire(now);
+    if (!s_send[side] || !control_message_read_setpoint(json, &p) || !is_fresh(side, p.time)) return;
+    if (mower_mode_steer(&s_mode, side, p.seq, p.forward, p.turn, now)) drive();
 }
 
 void control_receive_message(control_side_t side, const char *type, const char *json)
@@ -556,10 +864,7 @@ void control_receive_message(control_side_t side, const char *type, const char *
         receive_command(side, json);
         send_changes();
     } else if (strcmp(type, "drive") == 0) {
-        control_message_setpoint_t p;
-        const int64_t now = esp_timer_get_time();
-        expire(now);
-        if (control_message_read_setpoint(json, &p) && mower_mode_steer(&s_mode, side, p.seq, p.forward, p.turn, now)) drive();
+        receive_setpoint(side, json);
     }
     unlock();
 }

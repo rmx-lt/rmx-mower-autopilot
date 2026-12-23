@@ -14,6 +14,7 @@ uses:
   - gateway_link_power.h
   - gateway_link_power_key.h
   - gateway_link_radio.h
+  - corrections.h
   - internet.h
   - internet_clock.h
   - server_link.h

@@ -9,6 +9,7 @@
 #include "console_driver.h"
 #include "control_borrow.h"
 #include "control_local.h"
+#include "corrections.h"
 #include "drive_test.h"
 #include "esp_app_desc.h"
 #include "esp_system.h"
@@ -92,6 +93,7 @@ static row_t *s_rows; /* only during a run */
 static uint32_t s_max_rows;
 static battery_status_t s_battery;
 static motion_status_t s_motion;
+static bool s_show_outputs;
 
 static const test_sequence_t *s_next; /* what the countdown starts */
 static test_step_t s_typed_step[2];
@@ -309,6 +311,7 @@ static void print_help(void)
            "set <name> <value>\n"
            "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n"
            "modem                                    test the gateway board and the modem, 1 to 4 minutes. Driving still works\n"
+           "outputs <on|off>                         show the motor outputs at each start, stop and change of direction\n"
            "internet <radio_off|radio_on|modem_off>  break the internet connection, to test its repair\n");
 }
 
@@ -361,6 +364,14 @@ static void print_status(void)
     } else {
         printf("\ntime: not known\n");
     }
+    corrections_status_t corrections;
+    corrections_read(&corrections);
+    if (!corrections.known) {
+        printf("corrections: no login of an NTRIP server\n");
+        return;
+    }
+    printf("corrections: %s for %" PRIu32 " s", corrections.up ? "on" : "off", corrections.seconds);
+    printf(corrections.error ? ", %s\n" : "\n", corrections.error);
 }
 
 static void print_settings(void)
@@ -461,6 +472,28 @@ static void break_internet(const char *how)
     printf("done\n");
 }
 
+static int direction(float duty) { return (duty > 0) - (duty < 0); }
+
+/* The outputs that the firmware commands, also when the motors have no power. */
+static void show_outputs(bool always)
+{
+    static motion_status_t shown;
+    motion_status_t now;
+    motion_read(&now);
+    bool changed = always;
+    for (int i = 0; i < MOTION_SHAFTS; i++) changed = changed || direction(now.duty[i]) != direction(shown.duty[i]);
+    if (!changed) return;
+    shown = now;
+    printf("outputs: left %.1f, right %.1f, blade %.1f\n", now.duty[0], now.duty[1], now.duty[2]);
+}
+
+static void switch_outputs(const char *how)
+{
+    s_show_outputs = strcmp(how, "on") == 0;
+    if (s_show_outputs) show_outputs(true);
+    else printf(strcmp(how, "off") == 0 ? "done\n" : "not understood. Type help\n");
+}
+
 static void obey(const char *line)
 {
     const test_command_t c = test_command_parse(line);
@@ -492,6 +525,7 @@ static void obey(const char *line)
         modem_test_start();
         break;
     case TEST_COMMAND_INTERNET: break_internet(c.name); break;
+    case TEST_COMMAND_OUTPUTS: switch_outputs(c.name); break;
     case TEST_COMMAND_RUN:
         if ((sequence = find(c.name, &index))) begin(sequence);
         break;
@@ -537,6 +571,7 @@ static void run(void *arg)
         }
         battery_last_read(&s_battery);
         while (console_driver_read(line, sizeof line)) obey(line);
+        if (s_show_outputs) show_outputs(false);
         const int64_t now = esp_timer_get_time();
         watch_button(now);
         if (s_state == RUNNING) {
@@ -563,6 +598,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_log_init();
     if (err == ESP_OK) err = storage_password_edit_init();
+    if (err == ESP_OK) err = corrections_init();
     if (err == ESP_OK) err = battery_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = control_borrow_init();

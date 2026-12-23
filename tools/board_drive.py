@@ -9,6 +9,7 @@ usage: python tools/board_drive.py --usb COM5 --motors-may-run <test>
   first_drive   one slow second through the live server, then the command stop. Run it before the other tests with power
   server_drive  the common set through the live server, slow, with power
   wifi_drive    a drive over the Wi-Fi for --seconds, while somebody restarts the broker or the corrections run: no gap
+  wifi_commands the commands that the other tests do not send over the Wi-Fi, and the position. No motor runs
   wifi_restart  the command restart over the Wi-Fi, without a drive
   spacing       how far apart the setpoints arrive over LTE, for 2 minutes, and the time of 20 stops. From --seconds 300 on also the data use
   lte_drop      LTE goes away during a drive through the server: the time to the stop, and the event comes once
@@ -36,12 +37,14 @@ import threading
 import time
 
 import board_test as board
-from link_test import OFF, TRACK, Bench, Failed, Link, Server, Usb, check, forward
+from link_test import OFF, TRACK, Bench, Failed, Link, Server, Usb, check, forward, position
 
 HERE = pathlib.Path(__file__).parent
-WIFI = ("wifi_set", "both_set", "wifi_all", "wifi_drive", "wifi_restart", "stream")  # the PC must join the Wi-Fi of the mower
+WIFI = ("wifi_set", "both_set", "wifi_all", "wifi_drive", "wifi_commands", "wifi_restart", "stream")  # the PC must join the Wi-Fi of the mower
 LINK_TEST = {"wifi_set": ["--power-off"], "server_set": ["--power-off", "--through", "server"],
              "both_set": ["--power-off", "--through", "server", "--other", "wifi"], "wifi_all": [], "server_drive": ["--through", "server"]}
+NO_MOTORS = ("wifi_commands",)
+ONLY_SERVER = ("ntrip_set", "ntrip_clear", "ota", "path_start", "record_start", "record_stop")  # wiki Mower-Protocol 5.1
 WINDOWS = os.name == "nt"
 
 
@@ -285,6 +288,31 @@ def wifi_drive(o, usb, v):
     check(v["stops_in_between"] == 0, "the drive stopped")
 
 
+def wifi_commands(o, usb, v):
+    link = wifi(o)
+    link.usb = usb
+    before = link.command("status")["result"]["log_level"]
+    other = "info" if before != "info" else "warning"
+    try:
+        link.command("log_level", level=other, seconds=60)
+        check(link.command("status")["result"]["log_level"] == other, "log_level did not change the level")
+    finally:
+        link.command("log_level", level=before)
+    check(link.command("status")["result"]["log_level"] == before, "the earlier level is not back")
+    v["monitor"] = link.command("monitor_start", session="commands", metrics=["battery.v"], rate=100, hold=10)["result"]
+    time.sleep(3)
+    link.command("monitor_stop", session="commands")
+    parts = [m[2] for m in link.received[:] if m[1] == "monitor"]
+    v["samples"] = sum(len(p["samples"]) for p in parts)
+    check(v["samples"] >= 250, f"only {v['samples']} samples in 3 s")
+    check(all(a["index"] + len(a["samples"]) == b["index"] for a, b in zip(parts, parts[1:])), "a gap in the stream")
+    for cmd in ONLY_SERVER:
+        link.command(cmd, "unknown_cmd")
+    v["unknown_over_wifi"] = ONLY_SERVER
+    link.wait("telemetry", lambda t: True, 3, "no telemetry")
+    v["position"] = position(link)
+
+
 def wifi_restart(o, usb, v):
     link = wifi(o)
     boot, asked = link.last("state")["boot"], time.monotonic()
@@ -329,7 +357,7 @@ def server_stream(o, usb, v):
     stream(o, usb, v, server)
 
 
-OWN = {f.__name__: f for f in (first_drive, wifi_drive, wifi_restart, spacing, lte_drop, drop_crash, stream, server_stream)}
+OWN = {f.__name__: f for f in (first_drive, wifi_drive, wifi_commands, wifi_restart, spacing, lte_drop, drop_crash, stream, server_stream)}
 SECONDS = {"spacing": 120}  # of the test itself, without --seconds. The others: 60
 LIMIT = {"lte_drop": 420, "drop_crash": 420}  # seconds more than --seconds. The others: 180
 
@@ -432,7 +460,7 @@ def main():
     parser.add_argument("--job", action="store_true", help=argparse.SUPPRESS)
     o = parser.parse_args()
     o.seconds = o.seconds or SECONDS.get(o.test, 60)
-    if not o.motors_may_run and not o.dry_run:
+    if not o.motors_may_run and not o.dry_run and o.test not in NO_MOTORS:
         parser.error("this test runs the motors. It needs --motors-may-run")
     o.results = str(board.results_folder(o.results))
     return job(o) if o.job else run(o)

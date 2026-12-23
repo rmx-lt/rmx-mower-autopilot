@@ -69,6 +69,8 @@ def without_place(message):
     metrics = message["data"].get("metrics")
     if not metrics:
         return message
+    if isinstance(metrics, list):  # a stream: names here, values in the samples
+        return {**message, "data": {**message["data"], "samples": "not logged"}} if any(m.startswith("position.") for m in metrics) else message
     kept = {key: value for key, value in metrics.items() if key not in ("position.lat", "position.lon", "position.alt")}
     return {**message, "data": {**message["data"], "metrics": kept}}
 

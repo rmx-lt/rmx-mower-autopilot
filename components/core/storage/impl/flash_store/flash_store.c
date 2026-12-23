@@ -8,6 +8,7 @@
 #include "storage_boot.h"
 #include "storage_certificate.h"
 #include "storage_edit.h"
+#include "storage_identity.h"
 #include "storage_list.h"
 #include "storage_log.h"
 #include "storage_password.h"
@@ -18,7 +19,10 @@
 #define PASSWORD_KEY "wifi_password"
 #define PASSWORD_MIN 12
 #define BOOT_KEY "boot"
-#define CERTIFICATE_KEY "certificate"
+#define OLD_CERTIFICATE_KEY "certificate" /* of the link, from firmware without the partition of the identity */
+#define IDENTITY "identity"
+#define IDENTITY_KEY "key"
+#define CERTIFICATES_KEY "certificates" /* one blob, so that both change together: the login certificate, a zero, the one of the link */
 
 /* Names are NVS keys: at most 15 characters. */
 static const storage_list_item_t s_table[SETTING_COUNT] = {
@@ -53,7 +57,7 @@ static const storage_list_item_t s_table[SETTING_COUNT] = {
 };
 
 static float s_value[SETTING_COUNT];
-static nvs_handle_t s_nvs;
+static nvs_handle_t s_nvs, s_identity;
 static uint32_t s_boot;
 static const esp_partition_t *s_log;
 
@@ -62,15 +66,21 @@ static bool in_range(storage_setting_t id, float v)
     return isfinite(v) && v >= s_table[id].min && v <= s_table[id].max;
 }
 
+static esp_err_t open_partition(const char *partition, const char *space, nvs_handle_t *out)
+{
+    esp_err_t err = nvs_flash_init_partition(partition);
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        err = nvs_flash_erase_partition(partition);
+        if (err == ESP_OK) err = nvs_flash_init_partition(partition);
+    }
+    return err == ESP_OK ? nvs_open_from_partition(partition, space, NVS_READWRITE, out) : err;
+}
+
 esp_err_t storage_settings_init(void)
 {
     if (s_log) return ESP_OK;
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        err = nvs_flash_erase();
-        if (err == ESP_OK) err = nvs_flash_init();
-    }
-    if (err == ESP_OK) err = nvs_open("settings", NVS_READWRITE, &s_nvs);
+    esp_err_t err = open_partition("nvs", "settings", &s_nvs);
+    if (err == ESP_OK) err = open_partition(IDENTITY, IDENTITY, &s_identity);
     if (err != ESP_OK) return err;
     for (int i = 0; i < SETTING_COUNT; i++) {
         float v;
@@ -145,21 +155,62 @@ esp_err_t storage_password_edit_set(const char *password)
 
 esp_err_t storage_certificate_init(void) { return storage_settings_init(); }
 
-char *storage_certificate_get(void)
+static char *get_blob(nvs_handle_t nvs, const char *key)
 {
     size_t size = 0;
-    if (nvs_get_blob(s_nvs, CERTIFICATE_KEY, NULL, &size) != ESP_OK) return NULL;
-    char *text = calloc(1, size + 1);
-    if (text && nvs_get_blob(s_nvs, CERTIFICATE_KEY, text, &size) == ESP_OK) return text;
-    free(text);
+    if (nvs_get_blob(nvs, key, NULL, &size) != ESP_OK) return NULL;
+    char *data = calloc(1, size + 1);
+    if (data && nvs_get_blob(nvs, key, data, &size) == ESP_OK) return data;
+    free(data);
     return NULL;
 }
 
 /* A blob: a string of NVS has at most 4000 bytes. NVS removes the old one only after the new one is whole. */
+static esp_err_t set_blob(const char *key, const void *data, size_t size)
+{
+    const esp_err_t err = nvs_set_blob(s_identity, key, data, size);
+    return err == ESP_OK ? nvs_commit(s_identity) : err;
+}
+
+char *storage_certificate_get(void)
+{
+    char *both = get_blob(s_identity, CERTIFICATES_KEY);
+    if (!both) return get_blob(s_nvs, OLD_CERTIFICATE_KEY);
+    char *link = both + strlen(both) + 1;
+    const size_t size = strlen(link) + 1;
+    memmove(both, link, size);
+    for (volatile char *c = both + size; c < link + size; c++) *c = 0; /* the rest of the key */
+    return both;
+}
+
 esp_err_t storage_certificate_set(const char *text)
 {
-    const esp_err_t err = nvs_set_blob(s_nvs, CERTIFICATE_KEY, text, strlen(text));
-    return err == ESP_OK ? nvs_commit(s_nvs) : err;
+    char *login = storage_identity_get_login();
+    const esp_err_t err = storage_identity_set(login ? login : "", text);
+    free(login);
+    return err;
+}
+
+esp_err_t storage_identity_init(void) { return storage_settings_init(); }
+
+char *storage_identity_get_key(void) { return get_blob(s_identity, IDENTITY_KEY); }
+
+esp_err_t storage_identity_set_key(const char *key) { return set_blob(IDENTITY_KEY, key, strlen(key)); }
+
+char *storage_identity_get_login(void) { return get_blob(s_identity, CERTIFICATES_KEY); }
+
+esp_err_t storage_identity_set(const char *login, const char *link)
+{
+    const size_t login_size = strlen(login) + 1, size = login_size + strlen(link);
+    char *both = malloc(size + 1);
+    if (!both) return ESP_ERR_NO_MEM;
+    strcpy(both, login);
+    strcpy(both + login_size, link);
+    const esp_err_t err = set_blob(CERTIFICATES_KEY, both, size);
+    for (size_t i = 0; i < size; i++) ((volatile char *)both)[i] = 0;
+    free(both);
+    if (err == ESP_OK && nvs_erase_key(s_nvs, OLD_CERTIFICATE_KEY) == ESP_OK) nvs_commit(s_nvs);
+    return err;
 }
 
 esp_err_t storage_boot_init(void) { return storage_settings_init(); }

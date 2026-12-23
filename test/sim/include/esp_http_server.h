@@ -2,6 +2,11 @@
 #include <stdbool.h>
 #include "esp_err.h"
 #define HTTP_GET 1
+#define HTTP_POST 3
+#define HTTPD_500_INTERNAL_SERVER_ERROR 500
+#define ESP_HTTPD_DEF_CTRL_PORT 32768
+#define HTTPD_RESP_USE_STRLEN -1
+#include <sys/types.h>
 #define HTTPD_403_FORBIDDEN 403
 typedef void *httpd_handle_t;
 typedef struct { int fd; } httpd_req_t;
@@ -10,14 +15,14 @@ typedef struct { bool final; httpd_ws_type_t type; uint8_t *payload; size_t len;
 typedef struct {
     struct ifreq *if_name;
     unsigned task_priority; size_t stack_size; bool lru_purge_enable;
-    unsigned server_port, max_open_sockets;
+    unsigned server_port, ctrl_port, max_open_sockets;
     int recv_wait_timeout, send_wait_timeout;
     bool keep_alive_enable;
     int keep_alive_idle, keep_alive_interval, keep_alive_count;
     esp_err_t (*open_fn)(httpd_handle_t server, int fd);
     void (*close_fn)(httpd_handle_t server, int fd);
 } httpd_config_t;
-#define HTTPD_DEFAULT_CONFIG() {0}
+#define HTTPD_DEFAULT_CONFIG() {.ctrl_port = ESP_HTTPD_DEF_CTRL_PORT}
 typedef struct {
     const char *uri; int method;
     esp_err_t (*handler)(httpd_req_t *);
@@ -41,6 +46,8 @@ esp_err_t httpd_sess_set_pending_override(httpd_handle_t server, int fd, httpd_p
 int httpd_req_to_sockfd(httpd_req_t *request);
 size_t httpd_req_get_hdr_value_len(httpd_req_t *request, const char *name);
 esp_err_t httpd_req_get_hdr_value_str(httpd_req_t *request, const char *name, char *out, size_t size);
+esp_err_t httpd_resp_set_hdr(httpd_req_t *request, const char *name, const char *value);
+esp_err_t httpd_resp_send(httpd_req_t *request, const char *text, ssize_t size);
 esp_err_t httpd_resp_send_err(httpd_req_t *request, int error, const char *text);
 esp_err_t httpd_ws_recv_frame(httpd_req_t *request, httpd_ws_frame_t *frame, size_t size);
 esp_err_t httpd_ws_send_frame_async(httpd_handle_t server, int fd, httpd_ws_frame_t *frame);

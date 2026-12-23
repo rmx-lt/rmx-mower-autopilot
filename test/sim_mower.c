@@ -30,12 +30,11 @@ static void *read_lines(void *arg)
 
 int main(void)
 {
+    char *pem = read_certificate("mower");
+    sim_store_old_certificate(pem);
+    free(pem);
     sim_boot();
     sim_type("wifi a-test-password");
-    sim_run(1);
-    char *pem = read_certificate("mower"), *lines = calloc(1, 16384);
-    snprintf(lines, 16384, "cert\r\n%send", pem);
-    sim_type(lines);
     sim_run(1);
     sim_clear();
     if (direct_link_init(1, 1) != ESP_OK) return 1;

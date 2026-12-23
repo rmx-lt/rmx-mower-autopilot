@@ -19,5 +19,8 @@
 /* The bytes of the modem wait at most 350 ms, also while the link is busy. */
 #define TASK_MODEM_PRIORITY 7
 #define TASK_MODEM_STACK 4096
+#define TASK_ENROLLMENT_PRIORITY 4
+/* The encryption and the check of a certificate need most of it. */
+#define TASK_ENROLLMENT_STACK 12288
 #define TASK_INTERNET_PRIORITY 4
 #define TASK_INTERNET_STACK 6144

@@ -39,3 +39,8 @@ CONFIG_LWIP_SNTP_UPDATE_DELAY=600000
 CONFIG_LWIP_SNTP_STARTUP_DELAY=n
 # esp_modem tells with an exception that memory is short. Without them the program restarts
 CONFIG_COMPILER_CXX_EXCEPTIONS=y
+# The mower makes its own certificate request
+CONFIG_MBEDTLS_X509_CREATE_C=y
+CONFIG_MBEDTLS_X509_CSR_WRITE_C=y
+# Two web servers take 11, and the internet connection needs more
+CONFIG_LWIP_MAX_SOCKETS=16

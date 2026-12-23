@@ -5,12 +5,22 @@
 #include "gateway_link_data.h"
 #include "esp_netif_sntp.h"
 #include "modem_session.h"
+#include "sim.h"
 #include "sim_gateway.h"
 
 bool sim_internet = true;
 bool sim_internet_dead;
 int sim_sessions, sim_dials, sim_signal = -71;
 static void (*s_note)(struct timeval *now);
+int64_t sim_clock_shift_s;
+
+int sim_gettimeofday(struct timeval *now)
+{
+#undef gettimeofday
+    const int result = gettimeofday(now, NULL);
+    now->tv_sec += sim_clock_shift_s;
+    return result;
+}
 
 esp_err_t esp_netif_sntp_init(const esp_sntp_config_t *config)
 {

@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include "bootloader_random.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/uart.h"
@@ -71,7 +72,7 @@ static void physics(double dt)
 struct sim_timer { esp_timer_create_args_t args; int64_t at; } s_timer[4];
 static int s_timers;
 
-static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[10];
+static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[12];
 static int s_gateway_reader = -1; /* the task that waits for a byte of the gateway board */
 static int s_tasks, s_turn = -1; /* -1: the test itself */
 static __thread int s_me = -1;
@@ -341,7 +342,21 @@ esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint
 
 struct sim_adc { int unused; } s_adc;
 struct sim_cali { int unused; } s_cali;
-esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t *c, adc_oneshot_unit_handle_t *out) { *out = &s_adc; return ESP_OK; }
+static bool s_adc_used, s_random;
+/* The random numbers of the chip take the ADC: both at once give wrong values. */
+void bootloader_random_enable(void)
+{
+    if (s_adc_used) abort();
+    s_random = true;
+}
+void bootloader_random_disable(void) { s_random = false; }
+esp_err_t adc_oneshot_new_unit(const adc_oneshot_unit_init_cfg_t *c, adc_oneshot_unit_handle_t *out)
+{
+    if (s_random) abort();
+    s_adc_used = true;
+    *out = &s_adc;
+    return ESP_OK;
+}
 esp_err_t adc_oneshot_config_channel(adc_oneshot_unit_handle_t u, int channel, const adc_oneshot_chan_cfg_t *c) { return ESP_OK; }
 esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t u, int channel, int *raw)
 {
@@ -364,9 +379,15 @@ static void saving(void)
     for (int i = 0; i < 3; i++) if (sim_power(i) != 0) sim_saves_while_moving++;
 }
 const char *esp_err_to_name(esp_err_t err) { static char text[16]; snprintf(text, sizeof text, "0x%x", err); return text; }
-esp_err_t nvs_flash_init(void) { return ESP_OK; }
-esp_err_t nvs_flash_erase(void) { return ESP_OK; }
-esp_err_t nvs_open(const char *space, int mode, nvs_handle_t *out) { *out = 1; return ESP_OK; }
+#define NVS 1
+#define NVS_IDENTITY 2
+esp_err_t nvs_flash_init_partition(const char *partition) { return ESP_OK; }
+esp_err_t nvs_flash_erase_partition(const char *partition) { return ESP_OK; }
+esp_err_t nvs_open_from_partition(const char *partition, const char *space, int mode, nvs_handle_t *out)
+{
+    *out = strcmp(partition, "identity") == 0 ? NVS_IDENTITY : NVS;
+    return ESP_OK;
+}
 esp_err_t nvs_commit(nvs_handle_t nvs) { saving(); return ESP_OK; }
 static int slot(const char *key)
 {
@@ -405,21 +426,45 @@ esp_err_t nvs_set_str(nvs_handle_t nvs, const char *key, const char *value)
     return ESP_OK;
 }
 bool sim_flash_full;
-static char s_blob[8192]; /* only one */
-static size_t s_blob_size;
+static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[4];
+static int find_blob(nvs_handle_t nvs, const char *key)
+{
+    for (int i = 0; i < 4; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
+    return -1;
+}
 esp_err_t nvs_get_blob(nvs_handle_t nvs, const char *key, void *out, size_t *size)
 {
-    if (!s_blob_size) return ESP_ERR_NVS_NOT_FOUND;
-    if (out) memcpy(out, s_blob, s_blob_size);
-    *size = s_blob_size;
+    const int i = find_blob(nvs, key);
+    if (i < 0) return ESP_ERR_NVS_NOT_FOUND;
+    if (out) memcpy(out, s_blob[i].data, s_blob[i].size);
+    *size = s_blob[i].size;
+    return ESP_OK;
+}
+esp_err_t nvs_erase_key(nvs_handle_t nvs, const char *key)
+{
+    const int i = find_blob(nvs, key);
+    if (i < 0) return ESP_ERR_NVS_NOT_FOUND;
+    s_blob[i].size = 0;
     return ESP_OK;
 }
 esp_err_t nvs_set_blob(nvs_handle_t nvs, const char *key, const void *value, size_t size)
 {
-    if (sim_flash_full || size > sizeof s_blob) return ESP_FAIL;
-    memcpy(s_blob, value, size);
-    s_blob_size = size;
+    int i = find_blob(nvs, key);
+    if (sim_flash_full || size > sizeof s_blob[0].data || strlen(key) > 15) return ESP_FAIL;
+    for (int k = 0; i < 0; k++) if (!s_blob[k].size) i = k;
+    s_blob[i].nvs = nvs;
+    strcpy(s_blob[i].key, key);
+    memcpy(s_blob[i].data, value, size);
+    s_blob[i].size = size;
     return ESP_OK;
+}
+void sim_store_old_certificate(const char *text) { nvs_set_blob(NVS, "certificate", text, strlen(text)); }
+bool sim_has_old_certificate(void) { return find_blob(NVS, "certificate") >= 0; }
+void sim_flash_file(const char *path, bool save)
+{
+    FILE *file = fopen(path, save ? "wb" : "rb");
+    if (!file || (save ? fwrite(s_blob, sizeof s_blob, 1, file) : fread(s_blob, sizeof s_blob, 1, file)) != 1) abort();
+    fclose(file);
 }
 const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return &s_partition; }
 const esp_partition_t *esp_ota_get_running_partition(void) { return &s_running; }
@@ -664,8 +709,47 @@ static void server_turn(void)
     }
 }
 
-esp_err_t httpd_start(httpd_handle_t *out, const httpd_config_t *config) { s_http = *config; strcpy(sim_link_network, config->if_name->ifr_name); *out = &s_http; return ESP_OK; }
-esp_err_t httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *uri) { s_uri = *uri; return ESP_OK; }
+/* The other server has the page on port 80. */
+static httpd_config_t s_page_http;
+static httpd_uri_t s_page_uri;
+static int s_page_status;
+static char s_page[4096];
+char sim_page_network[6];
+
+esp_err_t httpd_start(httpd_handle_t *out, const httpd_config_t *config)
+{
+    const bool page = config->server_port == 80;
+    if (s_http.server_port && config->ctrl_port == s_http.ctrl_port) return ESP_FAIL;
+    *(page ? &s_page_http : &s_http) = *config;
+    strcpy(page ? sim_page_network : sim_link_network, config->if_name->ifr_name);
+    *out = page ? &s_page_http : &s_http;
+    return ESP_OK;
+}
+esp_err_t httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *uri)
+{
+    httpd_uri_t *to = server == &s_page_http ? &s_page_uri : &s_uri;
+    if (to->uri) abort(); /* each server has one address */
+    *to = *uri;
+    return ESP_OK;
+}
+esp_err_t httpd_resp_set_hdr(httpd_req_t *request, const char *name, const char *value) { return ESP_OK; }
+esp_err_t httpd_resp_send(httpd_req_t *request, const char *text, ssize_t size)
+{
+    s_page_status = 200;
+    snprintf(s_page, sizeof s_page, "%s", text);
+    return ESP_OK;
+}
+int sim_page(int method, const char *path)
+{
+    s_page[0] = 0;
+    if (!s_page_uri.uri || strcmp(path, s_page_uri.uri) != 0) return 404;
+    if (method != s_page_uri.method) return 405;
+    httpd_req_t request = {0};
+    s_page_status = 500;
+    s_page_uri.handler(&request);
+    return s_page_status;
+}
+const char *sim_page_text(void) { return s_page; }
 esp_err_t httpd_queue_work(httpd_handle_t server, void (*work)(void *), void *arg)
 {
     if (s_works == WORKS) return ESP_FAIL;

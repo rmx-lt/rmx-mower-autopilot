@@ -4,6 +4,6 @@ id: certificate_check
 subsystem: certificates
 feature: certificate
 layer: algorithms
-description: "Reads a key with its certificates and tells the name and the end date, or what is wrong."
+description: "Reads a key with its certificates, of the link or for the login, and tells the name and the end date, or what is wrong."
 idf_requires: [mbedtls]
 interfaces: [{header: certificate_check.h}]

@@ -15,6 +15,7 @@
 #include "link_encryption.h"
 #include "lwip/sockets.h"
 #include "name_server.h"
+#include "page_server.h"
 #include "storage_password.h"
 
 #define APP_PAGE "https://app.rmx.lt"
@@ -262,6 +263,7 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     err = httpd_start(&s_server, &config);
     if (err == ESP_OK) err = httpd_register_uri_handler(s_server, &link);
     if (err == ESP_OK) err = name_server_start(network.ifr_name);
+    if (err == ESP_OK) err = page_server_start(&network, priority - 1); /* the page must not hold up the link */
     if (err != ESP_OK) ESP_LOGE(TAG, "the link does not start: %s", esp_err_to_name(err));
     return err;
 }

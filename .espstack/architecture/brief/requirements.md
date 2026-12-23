@@ -36,6 +36,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-024 | Start without USB | The button starts a selected sequence after 5 s. |
 | F-REQ-025 | Modem test | One command over USB tests the gateway board and the modem: the modem answers `AT`, and about 100 KB go to the modem and come back without a wrong or lost byte. A text of the modem is never shown, because it can hold its identity. The internet connection pauses during the test and comes back by itself. |
 | F-REQ-026 | Break the internet connection | Commands over USB switch the radio of the modem off and on, and switch the modem off, so that the repair can be tested without touching the antenna. |
+| F-REQ-027 | Refused login | Commands over USB act as a refused login and as one that works, so that the way to new certificates can be tested without the server. |
 
 ## Storage
 
@@ -51,7 +52,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-041 | Wi-Fi password | Each mower has its own password of 12 to 63 characters. It is set over USB, stays after a restart and is never shown. Without a password there is no network. |
 | F-REQ-042 | Direct link | One phone or laptop at a time controls the mower over an encrypted WebSocket, with the messages of wiki Mower-Protocol §17. Only a page from `https://app.rmx.lt` or a program that is not a browser can use the link. |
 | F-REQ-043 | Name and internet | The mower answers for its own name on its network and refuses all other names. A phone keeps its mobile internet while it is on the network. |
-| F-REQ-044 | Certificate | The mower keeps the certificate of the link and its key. A new one comes over the link or over USB, and is used from the next connection without a restart. It replaces the old one only if the key fits, and over the link only if the name stays the same. The key is never shown. |
+| F-REQ-044 | Certificate | The mower keeps the certificate of the link and its key. A new one comes over the link or with a one-time code, and is used from the next connection without a restart. It replaces the old one only if the key fits, and over the link only if the name stays the same. The key is never shown. |
 | F-REQ-045 | Second connection | While a new connection opens, the setpoints of the open one have no gap of 0.5 s. |
 | F-REQ-046 | Only over the own Wi-Fi | The link and the answer for the own name exist only on the Wi-Fi network of the mower, never on its internet connection. |
 
@@ -104,6 +105,22 @@ The agent wrote these requirements, F-REQ-026 and F-REQ-046 on 2026-12-23 from h
 | F-REQ-075 | Clock | Within one minute after the mower is online, its clock is set from the internet. It stays within 0.1 s while the mower is online. |
 | F-REQ-076 | Report | USB and the link show if the mower is online, since when, why not, and the signal in dBm. The signal is read once a minute and never stops the data. The messages of the link hold the time. |
 | F-REQ-077 | The repair does not stop a drive | While a wheel or the blade runs, the repair does not switch the modem off and does not let it join the network. It waits until all motors stand. It can still connect again without a restart of the modem. |
+
+## Certificates by one-time code
+
+The agent wrote these requirements and F-REQ-027 and changed F-REQ-044 on 2026-12-23 from wiki Mower-Protocol §18 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/77, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-090 | Own key | The mower makes its own random private key at its first start. The key never leaves the board. No key, one-time code or certificate request is in a log or in an answer to a command. |
+| F-REQ-091 | One-time code | A mower gets its login certificate and its link certificate from the server with a one-time code that a person approves. It asks when one of them is missing or ended, or when the server refused the login certificate three times in a row. |
+| F-REQ-092 | Mobile data | The mower asks for a code only while a person has its page open. With a code, it asks for the certificates until the code ends, also when the page is closed. |
+| F-REQ-093 | Real server | The mower talks only to `https://app.rmx.lt`, checks its certificate, and follows no redirect. |
+| F-REQ-094 | Lost answers | After a lost answer or an error of the server, the mower asks again with growing waiting times up to 60 s. It waits as long as the server tells it. |
+| F-REQ-095 | Check before use | New certificates replace the old ones only if the keys and the names fit and none of them ended. Both change together, or none of them. |
+| F-REQ-096 | Not while it drives | The mower stores new certificates only while nobody controls it. |
+| F-REQ-097 | Page | `http://192.168.4.1/` shows the code, the link to the app and the state, and nothing else. It exists only on the Wi-Fi network of the mower, also without a certificate. Every other address answers 404. |
+| F-REQ-098 | Kept | The key and the certificates stay after a restart and after new firmware. |
 
 ## Quality
 

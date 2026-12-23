@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. Later epics add the server link.
+The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. It gets its certificates from the server after a person approved a one-time code. Later epics add the server link.
 
 ## Scenarios
 
@@ -77,9 +77,10 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 
 ### SC-12 The first certificate
 
-1. The person types the certificate and its key over USB, with `tools/mower_test.py`.
-2. The mower checks them, stores them, and opens the encrypted link with them.
-3. If they do not fit, the mower says why and keeps the old ones.
+1. The person joins the Wi-Fi network of a new mower and opens `http://192.168.4.1`. The page shows that the mower waits for the internet, and then a code with a link to the app.
+2. The person opens the link, logs in, chooses the name of the mower and approves the code.
+3. The mower collects its certificates, checks them and stores them. The page shows the name.
+4. The phone opens the encrypted link. No restart is necessary.
 
 ### SC-13 The certificate is renewed
 
@@ -152,14 +153,33 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The answer says if the mower is online, since when, why not, and how strong the signal is. A person can drive over the internet during the question for the signal.
 3. The clock of the mower is set from the internet. From then on, the messages to the phone hold the time, and a command that is too old is refused.
 
+### SC-24 The code is not approved, or an answer is lost
+
+1. The code ends after 15 minutes. While the page is open, a new one comes by itself. While the page is closed, the mower does not ask again.
+2. The internet connection ends while a code is valid. The page keeps the code and says that there is no internet. The mower goes on when the internet is back.
+3. An answer of the server is lost. The mower asks again, and the person does not approve twice.
+
+### SC-25 The certificates are not usable
+
+1. The server gives a certificate with a wrong key or name, or one that ended.
+2. The mower stores nothing, and the page shows what failed. The old certificates stay.
+3. The person opens the page again, and a new try starts.
+
+### SC-26 The mower needs new certificates
+
+1. A certificate ended, or the server refused the login certificate three times in a row.
+2. The person opens the page, gets a code and approves it, as in SC-12.
+3. The mower drives at that moment. It stores the new certificates only after it stands and nobody controls it.
+
 ## Out of scope
 
 - The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.
+- The login to the server, which tells the mower that its certificate is refused: https://github.com/rmx-lt/rmx-mower-autopilot/issues/78.
 - Server link, MQTT and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
-- The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves no page.
+- The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.
 
 ## Glossary
@@ -170,3 +190,5 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 | Encoder turn | One turn of a motor shaft, where the encoder sits. A wheel turns slower, through its gearbox |
 | Sequence | A fixed list of steps. Each step sets the motors for a given time |
 | At rest | All motors are off, and the battery voltage had time to settle |
+| Login certificate | What the mower shows to the server to log in. Its key never leaves the mower |
+| One-time code | Eight letters that a person approves in the app, so that the server gives the mower its certificates |

@@ -15,8 +15,9 @@ static const struct {
     {"button", TEST_COMMAND_BUTTON, true, 0},  {"duty", TEST_COMMAND_DUTY, false, 4},
     {"drive", TEST_COMMAND_DRIVE, false, 4},   {"settings", TEST_COMMAND_SETTINGS, false, 0},
     {"set", TEST_COMMAND_SET, true, 1},        {"log", TEST_COMMAND_LOG, false, 0},
-    {"wifi", TEST_COMMAND_WIFI, true, 0},      {"cert", TEST_COMMAND_CERT, false, 0},
+    {"wifi", TEST_COMMAND_WIFI, true, 0},
     {"modem", TEST_COMMAND_MODEM, false, 0},   {"internet", TEST_COMMAND_INTERNET, true, 0},
+    {"login", TEST_COMMAND_LOGIN, true, 0},
 };
 
 /* Copies the next word and returns the rest of the line. An empty word means that the line ended. */

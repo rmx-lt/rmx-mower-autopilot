@@ -5,6 +5,7 @@
 #include "certificate.h"
 #include "certificate_edit.h"
 #include "control.h"
+#include "control_borrow.h"
 #include "control_local.h"
 #include "control_message.h"
 #include "control_start.h"
@@ -253,7 +254,7 @@ static const char *take_certificate(control_side_t side, const control_message_c
         *text = "A test over USB runs, or the motors are not off yet";
         return "failed";
     }
-    const esp_err_t err = certificate_edit_save(&s_new_cert, true, text);
+    const esp_err_t err = certificate_edit_save(&s_new_cert, text);
     if (err != ESP_OK) return err == ESP_ERR_INVALID_ARG ? "bad_cert" : "failed";
     s_new_certs++;
     *result = (control_message_result_t){.key = "cert_until", .number = certificate_until()};
@@ -368,7 +369,8 @@ static void run(void *arg)
 esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
-    esp_err_t err = motion_init();
+    esp_err_t err = certificate_init(); /* first: it can make a key, and the battery then uses the ADC for good */
+    if (err == ESP_OK) err = motion_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = internet_motors_init();
@@ -376,7 +378,6 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_boot_init();
-    if (err == ESP_OK) err = certificate_init();
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
@@ -426,7 +427,9 @@ void control_receive(control_side_t side, const char *type, const char *json)
 
 esp_err_t control_local_init(void) { return control_init(); }
 
-bool control_local_take(void)
+esp_err_t control_borrow_init(void) { return control_init(); }
+
+bool control_borrow_take(void)
 {
     lock();
     const bool taken = mower_mode_lend(&s_mode);
@@ -434,7 +437,7 @@ bool control_local_take(void)
     return taken;
 }
 
-void control_local_release(void)
+void control_borrow_release(void)
 {
     lock();
     s_mode.test = MOWER_MODE_NO_TEST;

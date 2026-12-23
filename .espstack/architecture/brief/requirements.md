@@ -101,6 +101,7 @@ The agent wrote these requirements, F-REQ-026 and F-REQ-046 on 2026-12-23 from h
 | F-REQ-072 | Nothing waits for the internet | The Wi-Fi network of the mower, driving and the tests work before, during and without the internet connection. |
 | F-REQ-073 | Repair | A lost connection comes back without help: first in the same session of the modem, then with a restart of the modem, then again with growing waiting times up to 5 minutes and without an end. |
 | F-REQ-074 | Dead connection | A connection that looks open and carries no data is found within 2 minutes. |
+| F-REQ-077 | The repair does not stop a drive | While a wheel or the blade runs, the repair does not switch the modem off and does not let it join the network. It waits until all motors stand. It can still connect again without a restart of the modem. |
 
 ## Quality
 

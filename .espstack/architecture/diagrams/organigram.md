@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, motor_bus, bridge_channels, control_task, internet_task.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, motor_bus, bridge_channels, control_task.
 
 ```mermaid
 flowchart TD
@@ -82,6 +82,7 @@ flowchart TD
   n_control_task --> n_gnss_receiver
   n_control_task --> n_flash_store
   n_control_task --> n_certificate_keeper
+  n_control_task --> n_internet_task
   n_encoder_driver --> n_motor_bus
   n_gnss_receiver --> n_gnss_message
   n_gnss_receiver --> n_gnss_uart_driver
@@ -143,7 +144,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_motor_bus,n_bridge_channels,n_control_task,n_internet_task shared
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_motor_bus,n_bridge_channels,n_control_task shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
   class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_modem_link,n_online owner
 ```

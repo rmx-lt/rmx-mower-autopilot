@@ -15,6 +15,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gnss.h"
+#include "internet_motors.h"
 #include "motion.h"
 #include "mower_mode.h"
 #include "storage_boot.h"
@@ -323,6 +324,7 @@ static void run(void *arg)
     for (unsigned tick = 0;; tick++) {
         lock();
         motion_read(&s_motion);
+        internet_motors_set(!motors_off());
         battery_last_read(&s_battery);
         watch();
         expire(esp_timer_get_time());
@@ -344,6 +346,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     esp_err_t err = motion_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = gnss_init();
+    if (err == ESP_OK) err = internet_motors_init();
     if (err == ESP_OK) err = storage_settings_init();
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();

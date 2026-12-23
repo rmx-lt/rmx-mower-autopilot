@@ -277,6 +277,13 @@ The log says why the mower is offline. Then the mower repairs the connection by 
 2. If there is no network for 130 s, or the new connection fails, the modem restarts.
 3. If this also fails, the mower tries again after 10 s, 20 s, 40 s and so on, up to 300 s, without an end. Without a mobile network, it waits for this time with the modem on, so it is online soon after the signal is back.
 
+The radio of the modem disturbs the I2C bus of the motor side when the modem joins the mobile network or leaves it, and such a failure stops the motors for safety ([measurement](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75#issuecomment-7973926404)). So the repair does not do this while a wheel or the blade runs:
+
+- It waits until all motors stand before it switches the modem off. The log says `the repair waits until the motors stand`. To connect again in the same session stays allowed at any time.
+- After a restart, the modem starts with its radio off. The mower switches the radio on when all motors stand. So a drive that starts during the restart does not meet the moment when the modem joins the network.
+
+Two cases stay open. A motor that starts in the few seconds after the mower switched the modem or its radio can still stop. The modem can also join the network again by itself, for example after a place without a signal.
+
 The mower notices a lost connection in three ways. The modem ends the connection, the gateway board says that the modem is off, or `app.rmx.lt` does not answer. The mower opens a TCP connection to that host each minute and sends nothing on it. Two tries without an answer mean that the connection carries no data. The estimated cost is 15 to 20 MB per month.
 
 To test the repair, use these commands. The antenna stays connected.

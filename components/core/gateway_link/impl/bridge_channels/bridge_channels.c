@@ -12,6 +12,7 @@
 #include "gateway_link_power.h"
 #include "gateway_link_power_key.h"
 #include "gateway_link_radio.h"
+#include "gateway_link_radio_state.h"
 #include "gateway_link_start.h"
 #include "gateway_link_version.h"
 
@@ -30,7 +31,7 @@ static const char *TAG = "gateway";
 static TaskHandle_t s_task;
 static SemaphoreHandle_t s_wire; /* one frame at a time */
 static StreamBufferHandle_t s_modem;
-static atomic_bool s_paused, s_wanted;
+static atomic_bool s_paused, s_wanted, s_radio = true;
 static _Atomic gateway_link_power_t s_power;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static char s_version[GATEWAY_LINK_VERSION_SIZE];
@@ -94,6 +95,7 @@ static void obey(const uint8_t *message, size_t size)
         if (size != 0) return;
         ESP_LOGI(TAG, "the gateway board started");
         s_paused = false;
+        s_radio = true;
         start_asking();
         break;
     case STATUS:
@@ -181,7 +183,15 @@ void gateway_link_power_key_press(uint16_t ms)
 
 esp_err_t gateway_link_radio_init(void) { return gateway_link_version_init(); }
 
-void gateway_link_radio_set(bool on) { send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){PIN_SET, PIN_FLIGHT, on}, 3); }
+void gateway_link_radio_set(bool on)
+{
+    s_radio = on;
+    send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){PIN_SET, PIN_FLIGHT, on}, 3);
+}
+
+esp_err_t gateway_link_radio_state_init(void) { return gateway_link_version_init(); }
+
+bool gateway_link_radio_state_read(void) { return s_radio; }
 
 esp_err_t gateway_link_data_init(void) { return gateway_link_version_init(); }
 

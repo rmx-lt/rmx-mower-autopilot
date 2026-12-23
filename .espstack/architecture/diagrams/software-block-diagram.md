@@ -143,6 +143,7 @@ flowchart TD
   n_control --- n_positioning
   n_control --- n_flash_storage
   n_certificates --- n_control
+  n_control --- n_online
   n_encoder --- n_motor_link
   n_gnss_link --- n_positioning
   n_modem_link --- n_online

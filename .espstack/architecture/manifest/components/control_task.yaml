@@ -18,3 +18,4 @@ uses:
   - storage_boot.h
   - certificate.h
   - certificate_edit.h
+  - internet_motors.h

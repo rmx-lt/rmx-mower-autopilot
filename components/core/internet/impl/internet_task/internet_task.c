@@ -6,7 +6,9 @@
 #include "gateway_link_power.h"
 #include "gateway_link_power_key.h"
 #include "gateway_link_radio.h"
+#include "gateway_link_radio_state.h"
 #include "internet.h"
+#include "internet_motors.h"
 #include "internet_pause.h"
 #include "internet_start.h"
 #include "modem_session.h"
@@ -34,13 +36,14 @@
 
 static const char *TAG = "internet";
 static TaskHandle_t s_task;
-static atomic_bool s_online;
+static atomic_bool s_online, s_motors_run;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_pause_wanted, s_paused;
 
 /* Of the task */
 static const char s_no_network[] = "no mobile network";
 static bool s_open; /* a session, that must be closed */
+static bool s_quiet; /* the modem starts with its radio off */
 static int s_failures;
 static gateway_link_power_t s_power;
 
@@ -76,21 +79,51 @@ static bool wait_for(bool (*condition)(void), int seconds)
     return true;
 }
 
-/* Returns what failed, or NULL. A session from before a start of the mower cannot be used again, so the modem always restarts. */
+static void wait_for_motors(bool (*or_condition)(void))
+{
+    if (!s_motors_run || or_condition()) return;
+    ESP_LOGI(TAG, "the repair waits until the motors stand");
+    while (s_motors_run && !or_condition()) vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+}
+
+static bool is_on_and_free(void)
+{
+    wait_for_motors(is_off);
+    return is_on();
+}
+
+/* The radio disturbs the I2C bus of the motors when the modem joins the network or leaves it. So the modem starts with its radio
+ * off, and joins the network when the motors stand. A radio that a test switched off stays off.
+ * Returns what failed, or NULL. A session from before a start of the mower cannot be used again, so the modem always restarts. */
 static const char *restart_modem(void)
 {
     if (!wait_for(is_known, ON_S)) return "the gateway board does not answer";
-    for (int i = 0; i < OFF_TRIES && is_on(); i++) {
+    for (int i = 0; i < OFF_TRIES && is_on_and_free(); i++) {
         gateway_link_power_key_press(OFF_PRESS_MS);
         wait_for(is_off, OFF_S);
     }
     if (!is_off()) return "the modem does not switch off";
     vTaskDelay(pdMS_TO_TICKS(1000));
+    if (!s_quiet && gateway_link_radio_state_read()) {
+        s_quiet = true;
+        gateway_link_radio_set(false);
+    }
     gateway_link_power_key_press(ON_PRESS_MS);
     return wait_for(is_on, ON_S) ? NULL : "the modem does not switch on";
 }
 
-static bool has_network_or_must_stop(void) { return pause_wanted() || is_off() || modem_session_has_network(); }
+static bool must_stop(void) { return pause_wanted() || is_off(); }
+
+/* After an early end, the modem restarts anyway. */
+static void join_network(void)
+{
+    wait_for_motors(must_stop);
+    if (!s_quiet || must_stop()) return;
+    gateway_link_radio_set(true);
+    s_quiet = false;
+}
+
+static bool has_network_or_must_stop(void) { return must_stop() || modem_session_has_network(); }
 
 static bool is_reached(int tries)
 {
@@ -120,6 +153,7 @@ static const char *start(void)
     s_open = true;
     if (!modem_session_open()) return "no session";
     if (!wait_for(modem_session_answers, ANSWER_S)) return "the modem does not answer";
+    join_network();
     return connect();
 }
 
@@ -185,6 +219,7 @@ esp_err_t internet_start_init(unsigned priority, uint32_t stack_size, unsigned m
     esp_err_t err = gateway_link_power_init();
     if (err == ESP_OK) err = gateway_link_power_key_init();
     if (err == ESP_OK) err = gateway_link_radio_init();
+    if (err == ESP_OK) err = gateway_link_radio_state_init();
     if (err == ESP_OK) err = modem_session_init(modem_priority, modem_stack_size);
     if (err != ESP_OK) return err;
     return xTaskCreate(run, "internet", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
@@ -193,6 +228,10 @@ esp_err_t internet_start_init(unsigned priority, uint32_t stack_size, unsigned m
 esp_err_t internet_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
 bool internet_is_online(void) { return s_online; }
+
+esp_err_t internet_motors_init(void) { return internet_init(); }
+
+void internet_motors_set(bool running) { s_motors_run = running; }
 
 esp_err_t internet_pause_init(void) { return internet_init(); }
 

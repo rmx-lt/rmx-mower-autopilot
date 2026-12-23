@@ -24,6 +24,7 @@ The login and the results are as in board_test.py. --dry-run starts and stops ev
 """
 import argparse
 import io
+import json
 import os
 import pathlib
 import re
@@ -35,13 +36,12 @@ import threading
 import time
 
 import board_test as board
-from link_test import OFF, Bench, Failed, Link, Server, Usb, check
+from link_test import OFF, TRACK, Bench, Failed, Link, Server, Usb, check, forward
 
 HERE = pathlib.Path(__file__).parent
 WIFI = ("wifi_set", "both_set", "wifi_all", "wifi_drive", "wifi_restart", "stream")  # the PC must join the Wi-Fi of the mower
 LINK_TEST = {"wifi_set": ["--power-off"], "server_set": ["--power-off", "--through", "server"],
              "both_set": ["--power-off", "--through", "server", "--other", "wifi"], "wifi_all": [], "server_drive": ["--through", "server"]}
-TRACK = 0.375  # metres between the wheels, wiki Mower-Hardware
 WINDOWS = os.name == "nt"
 
 
@@ -153,43 +153,87 @@ def first_drive(o, usb, v):
     b.ignored(link, "the setpoints after stop drive the mower")
 
 
+def spread(ms):
+    """What to know about many times in milliseconds."""
+    ms = sorted(ms)
+    return {"count": len(ms), "median": round(statistics.median(ms)), "95_percent": round(ms[int(len(ms) * 0.95)]), "longest": round(ms[-1])}
+
+
 def times_to_stop(link, b, count):
-    took = []
+    way, mower = [], []
     for _ in range(count):
         b.start(link)
-        last = b.drive(0.5, (link, 0.05, 0))
-        took.append((b.usb.wait_outputs(OFF, 2, "without setpoints") - last) * 1000)
+        b.drive(0.5, (link, 0.05, 0))
+        for times, ms in zip((way, mower), b.time_to_stop(link)):
+            times.append(ms)
         link.command("stop")
         link.wait_mode("idle")
-    return took
+    return way, mower, [a + b for a, b in zip(way, mower)]
+
+
+# Which wheels turn, one setpoint after the other. Each one changes one wheel, and the order says which setpoint it is.
+PATTERN = ((True, True), (False, True), (True, True), (False, True), (True, True), (True, False), (True, True), (True, False))
+
+
+def ways(sent, outputs):
+    """The milliseconds that each setpoint needed. `sent` is (time, wheels), `outputs` is what USB showed: (time, directions).
+    Setpoints that come together change the outputs only once or not at all, so they are missing here. It finds the order that explains
+    the most changes, and of these the one with the shortest ways. So with ways that change by 0.2 s and more, the median is up to 0.06 s too short."""
+    changes, before = [], None
+    for t, now in outputs:
+        if now != OFF and forward(now) != before:
+            changes.append((t, forward(now)))
+        before = None if now == OFF else forward(now)
+    best, first = {-1: (0, 0, None)}, 0  # by the last setpoint that was found: how many, less their ways, (way, those before it)
+    for t, wheels in changes:
+        while first < len(sent) and sent[first][0] < t - 1.2:  # the mower drops a setpoint that is 1 s old
+            first += 1
+        found = dict(best)
+        for k in range(first, len(sent)):
+            way = (t - sent[k][0]) * 1000
+            if way <= 0:
+                break
+            if sent[k][1] == wheels:
+                count, score, those = max((x for last, x in best.items() if last < k), key=lambda x: x[:2])
+                found[k] = max(found.get(k, (0, 0, None)), (count + 1, score - way, (way, those)), key=lambda x: x[:2])
+        old = max((k for k in found if k < first), key=lambda k: found[k][:2])
+        best = {k: x for k, x in found.items() if k >= first or k == old}
+    out, those = [], max(best.values(), key=lambda x: x[:2])[2]
+    while those:
+        out.append(those[0])
+        those = those[1]
+    return out
 
 
 def spacing(o, usb, v):
-    """Each setpoint stops one wheel and turns the other. So each one changes the outputs, and USB says when."""
     link = server(o)
     b = bench(link, usb)
     link.command("manual_start")
+    b.reach((1, 1, 0), "the mower does not drive", (link, 0.05, 0))
     b.drive(0.5, (link, 0.05, 0))
-    usb.wait_outputs((1, 1, 0), 1, "the mower does not drive")
-    start, turn = time.monotonic(), 1
-    while time.monotonic() < start + o.seconds:
+    sent = []
+    while not sent or time.monotonic() < sent[0][0] + o.seconds:
         asked = time.monotonic()
-        link.setpoint(0.05, 0.05 / (TRACK / 2) * turn)
-        turn = -turn
+        wheels = PATTERN[(len(sent) + 1) % len(PATTERN)]  # both wheels turn already
+        link.setpoint(0.05 * sum(wheels), (wheels[1] - wheels[0]) * 0.1 / TRACK)
+        sent.append((asked, wheels))
         time.sleep(max(0, asked + 0.1 - time.monotonic()))
     b.drive(0.3, (link, 0, 0))
-    changes = [(t, now) for t, now in usb.outputs() if t > start + 1]
-    apart = sorted((b[0] - a[0]) * 1000 for a, b in zip(changes, changes[1:]))
-    check(len(apart) > 5 * o.seconds, f"only {len(apart)} changes of the outputs")
-    stops = sum(now == OFF for _, now in changes[:-1])
     link.command("stop")
     link.wait_mode("idle")
-    v.update(setpoints_seen=len(apart), stops_in_between=stops, apart_ms={"middle": statistics.median(apart),
-             "99_percent": apart[int(len(apart) * 0.99)], "longest": apart[-1]})
+    outputs = [(t, now) for t, now in usb.outputs() if sent[0][0] < t < sent[-1][0] + link.late]
+    raw = pathlib.Path(o.results) / f"{time.strftime('%Y%m%d-%H%M%S')}-spacing-times.json"  # to look at it in another way later
+    raw.write_text(json.dumps({"sent": sent, "outputs": outputs}))
+    came, stops = ways(sent, outputs), sum(now == OFF for t, now in outputs if t < sent[-1][0])
+    check(len(came) > o.seconds, f"only {len(came)} setpoints were seen")
+    times = [sent[0][0] - 1, *(t for t, _ in outputs)]
+    v.update(setpoints_sent=len(sent), setpoints_seen=spread(came), later_than_ms={ms: sum(x > ms for x in came) for ms in (100, 200, 300, 400)},
+             longest_without_a_change_ms=round(max(b - a for a, b in zip(times[1:], times[2:])) * 1000),
+             stops_in_between=stops, stops_per_minute=round(stops * 60 / o.seconds, 2))
     if o.seconds >= 300:  # the mower reports the bytes once a minute
         board.data_use(board.App(o.server, o.name), o.seconds, v)
-    took = times_to_stop(link, b, 10)
-    v["stop_after_last_setpoint_ms"] = {"middle": statistics.median(took), "longest": max(took)}
+    way, mower, together = times_to_stop(link, b, 40)
+    v.update(last_setpoint_way_ms=spread(way), mower_until_off_ms=spread(mower), stop_after_last_setpoint_ms=spread(together))
 
 
 def lte_drop(o, usb, v, crash=False):
@@ -206,7 +250,8 @@ def lte_drop(o, usb, v, crash=False):
     try:
         while usb.outputs()[-1][1] != OFF:
             check(time.monotonic() < asked + 10, "the motors still run 10 s after the radio went off")
-            b.drive(0.1, (link, 0.05, 0))
+            link.setpoint(0.05, 0)
+            time.sleep(0.1)
         v["motors_off_after_radio_off_ms"] = (usb.outputs()[-1][0] - asked) * 1000
         usb.type("stop")
         board.wait(60, "the server still shows the mower as online", lambda: app.mower().get("status") == "offline")
@@ -276,22 +321,23 @@ def wifi_restart(o, usb, v):
 def stream(o, usb, v, side=wifi):
     app, link = board.App(o.server, o.name), side(o)
     b = bench(link, usb)
-    b.start(link)
-    following = 0
+    following = since = 0
 
     def drive():
-        nonlocal following
+        nonlocal following, since
+        if not since:  # not before the stream is open: that takes time without setpoints
+            b.start(link)
+            since = time.monotonic()
         if time.monotonic() >= following:
             following = time.monotonic() + 0.1
             link.setpoint(0.05, 0)
-    since = time.monotonic()
     v.update(app.stream(["battery.v", "drive.left.speed", "drive.right.speed", "blade.rpm"], 100, min(o.seconds, 60), drive))
     stops = sum(now == OFF for t, now in usb.outputs() if t > since)
     link.command("stop")
     link.wait_mode("idle")
     v.update(board.condition(app))
-    v["stops_in_between"] = stops
-    check(stops == 0, "the drive stopped during the stream")
+    v.update(stops_in_between=stops, stops_per_minute=round(stops * 60 / min(o.seconds, 60), 2))
+    check(stops == 0 or link.late, "the drive stopped during the stream")  # over LTE a late setpoint does that, and it is a result
     check(v["gaps"] == 0, f"{v['gaps']} gaps in the stream")
 
 
@@ -300,7 +346,7 @@ def server_stream(o, usb, v):
 
 
 OWN = {f.__name__: f for f in (first_drive, wifi_drive, wifi_restart, spacing, lte_drop, drop_crash, stream, server_stream)}
-LIMIT = {"spacing": 90, "lte_drop": 420, "drop_crash": 420}  # seconds more than --seconds. The others: 180
+LIMIT = {"spacing": 420, "lte_drop": 420, "drop_crash": 420}  # seconds more than --seconds. The others: 180
 
 
 def job(o):
@@ -333,7 +379,7 @@ def own_group():
 def supply(o):
     usb = Usb(o.usb)
     try:
-        print(f"battery {board.supply(usb)} V", flush=True)
+        print(f"battery {board.supply(usb, 0 if o.any_voltage else board.LOWEST_V)} V", flush=True)
     finally:
         usb.port.close()
 
@@ -395,6 +441,7 @@ def main():
     parser.add_argument("--ca")
     parser.add_argument("--wifi", default="mower", help="the Wi-Fi profile of the mower on this PC")
     parser.add_argument("--stay", action="store_true", help="do not change the Wi-Fi of this PC")
+    parser.add_argument("--any-voltage", action="store_true", help="a low battery reading does not end the test")
     parser.add_argument("--results", default=str(pathlib.Path.home() / "rmx-mower-results"))
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--job", action="store_true", help=argparse.SUPPRESS)

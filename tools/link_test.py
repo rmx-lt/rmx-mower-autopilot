@@ -18,7 +18,9 @@ Every message goes to logs/<time>-link.jsonl, which git ignores: one JSON object
 The place of the mower is never shown and never in the log.
 """
 import argparse
+import concurrent.futures
 import getpass
+import itertools
 import json
 import math
 import os
@@ -38,6 +40,7 @@ CONNECTIONS = {"wifi": "link", "second": "server", "server": "server"}
 CONDITION = {"status": "uptime reset clock temperature load gateway log_level crash_report parts", "tasks": "count tasks",
              "memory": "internal psram nvs", "network": "lte server ntrip wifi", "geometry": "outline wheels antenna blades cut_width"}
 TIMEOUT = 0.4  # seconds from the last setpoint until the mower stops by itself
+TRACK = 0.375  # metres between the wheels, wiki Mower-Hardware
 OFF = (0, 0, 0)  # the directions of the left wheel, the right wheel and the blade
 PART = 2048  # characters of a certificate in one message
 ADVICE = """The mower does not answer at {address}: {error}
@@ -49,6 +52,11 @@ ADVICE = """The mower does not answer at {address}: {error}
 
 class Failed(Exception):
     pass
+
+
+def forward(directions):
+    """Which wheels turn forward."""
+    return directions[0] > 0, directions[1] > 0
 
 
 def check(condition, text):
@@ -121,6 +129,7 @@ class Usb:
 class Link:
     path = "/link"
     raw = True  # the mower gets each message as it is here
+    late = 0  # seconds that a setpoint can need more than over a cable
     lock = threading.Lock()  # of the log, for all connections
     start = time.monotonic()
     sent = 0  # commands of all connections: the mower runs an id only once
@@ -206,17 +215,29 @@ class Link:
         self.seq += 1
         self.send("drive", {"seq": self.seq, "v": v, "w": w})
 
+    def meanwhile(self, v, w, cmd, error=None, by=None, **parameters):
+        """A command, perhaps by another side, during a drive. The answer can need longer than the mower drives without a setpoint."""
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            answer = pool.submit((by or self).command, cmd, error, **parameters)
+            while not answer.done():
+                self.setpoint(v, w)
+                concurrent.futures.wait([answer], 0.1)
+        return answer.result()
+
     def steer(self, v, w, seconds):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             asked = time.monotonic()
             self.setpoint(v, w)
-            pong = self.ws.ping()
-            check(pong.wait(1), "the link is silent for 1 s")
+            pong, following = self.ws.ping(), asked + 0.1
+            while not pong.wait(max(0, following - time.monotonic())):  # the setpoints do not wait for it
+                check(time.monotonic() < asked + 1, "the link is silent for 1 s")
+                following += 0.1
+                self.setpoint(v, w)
             self.delays.append((time.monotonic() - asked) * 1000)
             self.write("delay_ms", round(self.delays[-1], 1))
             check(self.mode() == "manual", f"the mower left the mode manual: {self.last('state')}")
-            time.sleep(max(0, asked + 0.1 - time.monotonic()))
+            time.sleep(max(0, following - time.monotonic()))
         rows = [m[2]["metrics"] for m in self.received[:] if m[1] == "telemetry" and m[0] > end - 1]
         check(rows, "no telemetry for 1 s")
         return {key: statistics.mean(r[key] for r in rows) for key in rows[0] if all(r[key] is not None for r in rows)}
@@ -235,9 +256,10 @@ class Second(Link):
 class Server(Link):
     """The mower through the server, with the messages of the app: wiki Server-App, Live driving."""
     raw = False  # the server gives the ids, the counter and the times, and refuses some commands itself
+    late = 1  # the mower drops an older one: wiki Mower-Protocol, 9
 
     def __init__(self, options, log, through):
-        self.url, self.device, self.cookie, self.requests = options.server.rstrip("/"), options.name.split(".")[0], None, 0
+        self.url, self.device, self.cookie, self.requests = options.server.rstrip("/"), options.name.split(".")[0], None, itertools.count(1)
         super().__init__(options, log, through)
 
     def connect(self):
@@ -257,10 +279,10 @@ class Server(Link):
         self.ask({"op": "device", "name": self.device})
 
     def ask(self, request):
-        self.requests += 1
+        number = str(next(self.requests))  # a drive asks from two threads
         self.write("sent", request)
-        self.ws.send(json.dumps({"request_id": str(self.requests), "request": request}))
-        return str(self.requests)
+        self.ws.send(json.dumps({"request_id": number, "request": request}))
+        return number
 
     def read(self, message):
         """Only what is about this mower and not about its place or a person."""
@@ -365,11 +387,11 @@ def blade(link):
     link.steer(0, 0, 0.3)
     reached = []
     for rpm in (2000, 1000):  # the second one while it runs
-        link.command("blade", on=True, rpm=rpm)
+        link.meanwhile(0, 0, "blade", on=True, rpm=rpm)
         on = link.steer(0, 0, 5)
         reached.append(f"{on['blade.rpm']:.0f}")
         check(on["blade.on"] == 1 and abs(on["blade.rpm"] - rpm) < 0.05 * rpm, f"the blade is at {reached[-1]} rpm, expected {rpm}")
-    link.command("blade", on=False)
+    link.meanwhile(0, 0, "blade", on=False)
     off = link.steer(0, 0, 4)
     check(off["blade.on"] == 0 and abs(off["blade.rpm"]) < 100, f"the blade is still at {off['blade.rpm']:.0f} rpm")
     return f"{', then '.join(reached)} rpm"
@@ -380,7 +402,7 @@ def full(link):
     link.command("speed_limit", limits={"max": 0, "manual": 0})
     try:
         link.steer(0.1, 0, 0.3)
-        link.command("blade", on=True, rpm=3000)
+        link.meanwhile(0.1, 0, "blade", on=True, rpm=3000)
         m = link.steer(5, 0, 6)
     finally:
         link.command("speed_limit", limits={k: before[k] for k in ("max", "manual")})
@@ -466,7 +488,7 @@ def stop(link):
 def silence(link):
     link.command("manual_start")
     link.steer(0.3, 0, 1)
-    link.command("blade", on=True, rpm=2000)
+    link.meanwhile(0.3, 0, "blade", on=True, rpm=2000)
     link.steer(0.3, 0, 2)
     link.mark()
     last = time.monotonic()
@@ -532,14 +554,51 @@ class Bench:
                 return asked
             time.sleep(max(0, asked + 0.1 - time.monotonic()))
 
+    def time_to_stop(self, link):
+        """The milliseconds that the last setpoint needs to the mower, and from there to the stop. The mower drives forward already.
+        The last setpoint stops the left wheel, so the outputs show when it comes."""
+        time.sleep(0.1)
+        sent = time.monotonic()
+        link.setpoint(0.05, 0.05 / (TRACK / 2))
+        limit = TIMEOUT + max(0.3, link.late)
+        came = off = None
+        while not off:
+            check(time.monotonic() < sent + limit + 0.5, "the motors do not stop without setpoints")
+            time.sleep(0.005)
+            after = [(t, now) for t, now in self.usb.outputs() if t > sent]
+            came = next((t for t, now in after if forward(now) == (False, True)), None)
+            off = came and next((t for t, now in after if t > came and now == OFF), None)
+        check(off - sent <= limit, f"the motors stopped {off - sent:.2f} s after the last setpoint was sent, allowed are {limit} s")
+        check(off - came <= TIMEOUT + 0.05, f"the mower stopped {off - came:.3f} s after the last setpoint came, expected {TIMEOUT} s")
+        return (came - sent) * 1000, (off - came) * 1000
+
+    def reach(self, wanted, text, *setpoints):
+        """Drives until the outputs have these directions. It does not wait without setpoints: then the mower stops."""
+        end = time.monotonic() + 0.4 + max(link.late for link, _, _ in setpoints)
+        while (now := self.usb.outputs()[-1][1]) != wanted:
+            check(time.monotonic() < end, f"{text}: left, right, blade are {now}, expected {wanted}")
+            for link, v, w in setpoints:
+                link.setpoint(v, w)
+            time.sleep(0.1)
+
     def start(self, link, blade=False):
         """Slow and short, so that motors without power do not count as blocked."""
         link.command("manual_start")
         self.drive(0.3, (link, 0.05, 0))
+        self.reach((1, 1, 0), "the mower does not drive", (link, 0.05, 0))
         if blade:
-            link.command("blade", on=True, rpm=60)
+            self.blade_on(link)
             self.drive(0.3, (link, 0.05, 0))
-        self.usb.wait_outputs((1, 1, int(blade)), 0.3, "the mower does not drive")
+
+    def blade_on(self, link):
+        """A setpoint that comes too late switches the blade off again. Where that can happen, there are three tries."""
+        for left in (2, 1, 0) if link.late else (0,):
+            try:
+                link.meanwhile(0.05, 0, "blade", on=True, rpm=60)
+                return self.reach((1, 1, 1), "the blade is on", (link, 0.05, 0))
+            except Failed:
+                if not left:
+                    raise
 
     def ignored(self, link, text):
         self.drive(0.4, (link, 0.05, 0))
@@ -593,15 +652,15 @@ def set_manual(b):
     link.command("blade", "failed", on=True, rpm=60)  # no setpoints
     for v, w, wanted in ((0.05, 0, (1, 1, 0)), (-0.05, 0, (-1, -1, 0)), (0, 0.3, (-1, 1, 0)), (0, -0.3, (1, -1, 0))):
         b.drive(0.6, (link, v, w))
-        b.usb.wait_outputs(wanted, 0.3, f"v {v}, w {w}")
+        b.reach(wanted, f"v {v}, w {w}", (link, v, w))
         b.drive(0.2, (link, 0, 0))
     b.drive(0.3, (link, 0.05, 0))
-    link.command("blade", on=True, rpm=60)
+    b.reach((1, 1, 0), "forward again", (link, 0.05, 0))
+    b.blade_on(link)
     b.drive(0.4, (link, 0.05, 0))
-    b.usb.wait_outputs((1, 1, 1), 0.3, "the blade is on")
-    link.command("blade", on=False)
+    link.meanwhile(0.05, 0, "blade", on=False)
     b.drive(0.3, (link, 0.05, 0))
-    b.usb.wait_outputs((1, 1, 0), 0.3, "the blade is off")
+    b.reach((1, 1, 0), "the blade is off", (link, 0.05, 0))
     link.command("manual_stop")
     b.stopped(link, 0, "after manual_stop")
 
@@ -619,11 +678,17 @@ def set_stop(b):
 
 
 def set_silence(b):
-    took = []
+    took, parts = [], []
     for number in range(5):
         b.start(b.this, blade=number == 0)
         b.this.mark()
         last = b.drive(0.2, (b.this, 0.05, 0))
+        if b.this.late:
+            parts.append(b.time_to_stop(b.this))
+            took.append(sum(parts[-1]) / 1000)
+            b.this.command("stop")
+            b.this.wait_mode("idle")
+            continue
         for _ in range(2 if b.this.raw else 0):  # an old setpoint does not count
             time.sleep(0.1)
             b.this.seq -= 1
@@ -635,7 +700,8 @@ def set_silence(b):
         check(b.this.mode() == "manual", "the mode changed")
         b.this.command("stop")
         b.this.wait_mode("idle")
-    return f"motors off {statistics.median(took) * 1000:.0f} ms after the last setpoint, longest {max(took) * 1000:.0f} ms, {len(took)} times"
+    return f"motors off {statistics.median(took) * 1000:.0f} ms after the last setpoint, longest {max(took) * 1000:.0f} ms, {len(took)} times" + (
+        f". Way of the setpoint and time of the mower in ms: {', '.join(f'{way:.0f}+{mower:.0f}' for way, mower in parts)}" if parts else "")
 
 
 def set_control(b):
@@ -645,11 +711,10 @@ def set_control(b):
         for cmd, error, parameters in (("manual_start", "not_in_control", {}), ("manual_stop", "not_in_control", {}),
                                        ("blade", "not_in_control", {"on": True, "rpm": 60}), ("restart", "not_in_control", {}),
                                        ("clear_fault", "wrong_mode", {}), ("tasks", None, {}), ("network", None, {})):
-            two.command(cmd, error, **parameters)
-            one.setpoint(0.05, 0)
+            one.meanwhile(0.05, 0, cmd, error, two, **parameters)
         b.drive(0.5, (one, 0.05, 0), (two, -0.05, 0))
         check(not any(when > since and -1 in now for when, now in b.usb.outputs()), f"the setpoints of {two.through} drive the mower")
-        b.usb.wait_outputs((1, 1, 0), 0.3, "with setpoints of both sides")
+        b.reach((1, 1, 0), "with setpoints of both sides", (one, 0.05, 0))
         two.command("stop")
         b.stopped(one, 0, f"after stop from {two.through}")
         b.ignored(one, "the setpoints after stop drive the mower")
@@ -685,7 +750,7 @@ def set_same_moment(b):
         check(winner.last("state")["control"] == winner.side, "the state names the wrong side")
         since = time.monotonic()
         b.drive(0.3, (loser, -0.05, 0), (winner, 0.05, 0))
-        b.usb.wait_outputs((1, 1, 0), 0.3, "after both sides started")
+        b.reach((1, 1, 0), "after both sides started", (winner, 0.05, 0))
         check(not any(when > since and -1 in now for when, now in b.usb.outputs()), f"{loser.through} drives without control")
         loser.command("stop")
         b.stopped(winner, 0, "after stop")
@@ -696,7 +761,7 @@ def set_drop(b):
     b.start(b.this, blade=True)
     asked = time.monotonic()
     b.this.ws.close()
-    took = b.usb.wait_outputs(OFF, TIMEOUT + 0.5, "after the connection closed") - asked
+    took = b.usb.wait_outputs(OFF, TIMEOUT + max(0.5, b.this.late), "after the connection closed") - asked
     b.this.open()
     mode = "idle" if b.this.side == "link" else "manual"
     b.this.wait("state", lambda s: s["mode"] == mode, 5, f"the mower is not {mode} after the connection closed")

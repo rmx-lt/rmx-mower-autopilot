@@ -619,6 +619,11 @@ static void gnss_tests(void)
     CHECK_NEAR(p.correction_age, 1.2, 1e-6);
     type("status", 0.1);
     SAID("position: rtk_fixed, 28 satellites, accuracy 0.050 m, speed 0.40 m/s, direction 272 degrees, corrections 1.2 s old");
+    static const double tracks[] = {0, 90, 180, 359.9, 0.1}; /* a turn, also through north */
+    for (size_t i = 0; i < sizeof tracks / sizeof *tracks; i++) {
+        sim_gnss_track = tracks[i];
+        CHECK_NEAR(position(0.5).direction, tracks[i], 1e-4);
+    }
     sim_gnss_speed = 0.03;
     p = position(0.5);
     CHECK(p.fix == GNSS_FIX_RTK_FIXED && isnan(p.direction));

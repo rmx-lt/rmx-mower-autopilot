@@ -118,24 +118,17 @@ def test_slow_answers(address, usb, folder):
 def test_ways():
     """Setpoints with known ways, in bursts too. The mower looks for a new one every 20 ms."""
     rng = random.Random(1)
-    for low, high, error in ((0.1, 0.1, 25), (0.25, 0.3, 25), (0.1, 0.35, 65)):
-        sent = [(0.1 * k, board_drive.PATTERN[(k + 1) % 8]) for k in range(3000)]
-        came, last = [], 0
-        for t, _ in sent:
-            last = max(last, t + rng.uniform(low, high))
-            came.append(last)
-        outputs, k, now = [], 0, (1, 1, 0)
-        for tick in range(int(came[-1] / 0.02) + 2):
-            while k < len(sent) and came[k] <= tick * 0.02:
-                left, right = sent[k][1]
-                k, new = k + 1, (1 if left else -1, 1 if right else -1, 0)
-                if came[k - 1] > (tick - 1) * 0.02 and (k == len(sent) or came[k] > tick * 0.02) and new != now:
-                    outputs.append((tick * 0.02, new))
-                    now = new
-        true, got = sorted((c - t) * 1000 for (t, _), c in zip(sent, came)), sorted(board_drive.ways(sent, outputs))
-        for part in (0.5, 0.95):
-            wrong = got[int(len(got) * part)] - true[int(len(true) * part)]
-            assert abs(wrong) < error, (low, high, part, wrong, len(got))
+    sent = [(0.1 * k, board_drive.PATTERN[k % 20]) for k in range(3000)]
+    came, outputs, now = [], [], (1, 1, 0)
+    for t, (left, right) in sent:
+        came.append(max(came[-1:] + [t + rng.uniform(0.1, 0.45)]))
+        new = (1 if left else -1, 1 if right else -1, 0)
+        if new != now:
+            outputs.append(((came[-1] // 0.02 + 1) * 0.02, new))
+            now = new
+    true = [(c - t) * 1000 for k, ((t, _), c) in enumerate(zip(sent, came)) if k % 10 == 5]
+    got, missing = board_drive.ways(sent, outputs)
+    assert missing == 0 and len(got) == len(true) and all(0 <= g - t <= 21 for g, t in zip(got, true))
 
 
 def test_supply():

@@ -171,38 +171,22 @@ def times_to_stop(link, b, count):
     return way, mower, [a + b for a, b in zip(way, mower)]
 
 
-# Which wheels turn, one setpoint after the other. Each one changes one wheel, and the order says which setpoint it is.
-PATTERN = ((True, True), (False, True), (True, True), (False, True), (True, True), (True, False), (True, True), (True, False))
+# Which wheels turn. Each part lasts 5 setpoints, because a wheel that brakes needs some time before it can start again.
+PATTERN = [wheels for wheels in ((True, True), (False, True), (True, True), (True, False)) for _ in range(5)]
 
 
 def ways(sent, outputs):
-    """The milliseconds that each setpoint needed. `sent` is (time, wheels), `outputs` is what USB showed: (time, directions).
-    Setpoints that come together change the outputs only once or not at all, so they are missing here. It finds the order that explains
-    the most changes, and of these the one with the shortest ways. So with ways that change by 0.2 s and more, the median is up to 0.06 s too short."""
-    changes, before = [], None
-    for t, now in outputs:
-        if now != OFF and forward(now) != before:
-            changes.append((t, forward(now)))
-        before = None if now == OFF else forward(now)
-    best, first = {-1: (0, 0, None)}, 0  # by the last setpoint that was found: how many, less their ways, (way, those before it)
-    for t, wheels in changes:
-        while first < len(sent) and sent[first][0] < t - 1.2:  # the mower drops a setpoint that is 1 s old
-            first += 1
-        found = dict(best)
-        for k in range(first, len(sent)):
-            way = (t - sent[k][0]) * 1000
-            if way <= 0:
-                break
-            if sent[k][1] == wheels:
-                count, score, those = max((x for last, x in best.items() if last < k), key=lambda x: x[:2])
-                found[k] = max(found.get(k, (0, 0, None)), (count + 1, score - way, (way, those)), key=lambda x: x[:2])
-        old = max((k for k in found if k < first), key=lambda k: found[k][:2])
-        best = {k: x for k, x in found.items() if k >= first or k == old}
-    out, those = [], max(best.values(), key=lambda x: x[:2])[2]
-    while those:
-        out.append(those[0])
-        those = those[1]
-    return out
+    """The milliseconds that a setpoint needed, for each one that stops a wheel: the output of the wheel changes at once.
+    `sent` is (time, wheels), `outputs` is what USB showed: (time, directions). The second value is how many were not seen."""
+    out, missing = [], 0
+    for (_, before), (start, wheels) in zip(sent, sent[1:]):
+        if before == (True, True) != wheels:
+            came = next((t for t, now in outputs if start < t < start + 1 and forward(now) == wheels), None)
+            if came:
+                out.append((came - start) * 1000)
+            else:
+                missing += 1
+    return out, missing
 
 
 def spacing(o, usb, v):
@@ -214,7 +198,7 @@ def spacing(o, usb, v):
     sent = []
     while not sent or time.monotonic() < sent[0][0] + o.seconds:
         asked = time.monotonic()
-        wheels = PATTERN[(len(sent) + 1) % len(PATTERN)]  # both wheels turn already
+        wheels = PATTERN[len(sent) % len(PATTERN)]
         link.setpoint(0.05 * sum(wheels), (wheels[1] - wheels[0]) * 0.1 / TRACK)
         sent.append((asked, wheels))
         time.sleep(max(0, asked + 0.1 - time.monotonic()))
@@ -224,11 +208,9 @@ def spacing(o, usb, v):
     outputs = [(t, now) for t, now in usb.outputs() if sent[0][0] < t < sent[-1][0] + link.late]
     raw = pathlib.Path(o.results) / f"{time.strftime('%Y%m%d-%H%M%S')}-spacing-times.json"  # to look at it in another way later
     raw.write_text(json.dumps({"sent": sent, "outputs": outputs}))
-    came, stops = ways(sent, outputs), sum(now == OFF for t, now in outputs if t < sent[-1][0])
-    check(len(came) > o.seconds, f"only {len(came)} setpoints were seen")
-    times = [sent[0][0] - 1, *(t for t, _ in outputs)]
-    v.update(setpoints_sent=len(sent), setpoints_seen=spread(came), later_than_ms={ms: sum(x > ms for x in came) for ms in (100, 200, 300, 400)},
-             longest_without_a_change_ms=round(max(b - a for a, b in zip(times[1:], times[2:])) * 1000),
+    (came, missing), stops = ways(sent, outputs), sum(now == OFF for t, now in outputs if t < sent[-1][0])
+    check(len(came) > o.seconds / 2, f"only {len(came)} setpoints were seen")
+    v.update(setpoints_sent=len(sent), way_ms=spread(came), not_seen=missing, later_than_ms={ms: sum(x > ms for x in came) for ms in (100, 200, 300, 400)},
              stops_in_between=stops, stops_per_minute=round(stops * 60 / o.seconds, 2))
     if o.seconds >= 300:  # the mower reports the bytes once a minute
         board.data_use(board.App(o.server, o.name), o.seconds, v)

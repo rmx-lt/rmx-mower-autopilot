@@ -368,7 +368,7 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
 - The mower reports protocol version 0.7. The server sends commands to each version from 0.5 on. A command that this firmware does not have yet gets `unknown_cmd`, for example `ota`.
 - The server asks once for the sizes of the mower with `geometry`, and again after a new firmware. The sizes are constants in `geometry_table.c`, and the mower drives with the same values.
-- The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)). No events yet.
+- The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)) and the [events](#events).
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
 - With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
@@ -449,6 +449,27 @@ What it costs, measured on a computer with the real server and broker on 2026-12
 Driving did not get slower: the motors stop 424 ms after the last setpoint without a delay on the line, and 501 ms with 80 ms in each direction. Before, it was 428 and 500 ms.
 
 The firmware grew from 1,302,112 to 1,310,080 bytes, and the static internal memory from 107,616 to 108,656 bytes. While the mower writes a message, it needs up to 8 KB for a moment.
+
+### Events
+
+The mower keeps each event ([Mower-Protocol §7.3](Mower-Protocol#73-mowernameevent)) until the broker confirms it. When the connection ends between an event and its confirmation, the mower sends the event again. The server drops an event with a start counter and a number that it knows, so it has each event once.
+
+- The events are `boot`, `fault`, `fault_cleared`, `fix_lost`, `fix_regained` and `drive_timeout`. A change of the RTK fix counts after 1 s. The first good fix after a start is no event.
+- The events wait in 4 KB of the low-power memory, about 30 events. A restart and a crash do not clear this memory, and a loss of power does. A new firmware can clear it too. When it is full, the oldest events go.
+- The mower sends one event at a time, in their order, and only while the server is online. A device on the Wi-Fi of the mower gets only the events of that moment.
+
+### Streams of fast values
+
+`monitor_start` ([Mower-Protocol §15](Mower-Protocol#15-monitor)) works on both connections, in each mode. The task `monitor` takes the samples each 10 ms. It exists only while a stream runs, and it needs 6 KB of memory then. Its priority is below the task that stops the motors.
+
+- All streams together have at most 400 values per second, and at most 16 streams run at a time. More of them get `over_budget`.
+- The position has 10 samples per second, and the battery voltage, the wheels and the blade have up to 100. The data use has up to 10. The other measurements have no stream, because the mower measures them only each second or less often.
+- A fast sample of the battery voltage is the average of 8 readings, not of 64. So it moves more than the value in the telemetry.
+- When a line is slow, the messages that do not fit are lost. The `index` shows the gap.
+
+The tests ran on a computer. Simulated: with 400 values per second on both connections, the wheels kept their speed for 20 s, and they stopped at most 0.33 s after a last setpoint that was 0.1 s old. A dead line to the server and a phone that does not read did not change that. With the real server and 80 ms delay in each direction: 400 values per second for 30 s without a missing sample, while a person drove. The connection ended near the moment of an event six times, and the server had each event once.
+
+The firmware grew from 1,318,208 to 1,326,128 bytes, and the static internal memory from 108,788 to 109,028 bytes. The low-power memory was free memory before, so the free memory is 4 KB less.
 
 ### How a command is handled
 

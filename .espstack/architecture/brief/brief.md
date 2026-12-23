@@ -194,11 +194,18 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 1. A second mower logs in with a certificate for the same name. The server ends the connection of the first one.
 2. Each of them waits longer after each short connection, up to 60 s.
 
+### SC-31 A command from the server
+
+1. The server sends `stop` while a person drives over the Wi-Fi of the mower. The mower stops and answers `done`.
+2. The server sends a command that the mower does not know. The mower answers `unknown_cmd` and changes nothing.
+3. The answer is lost. The server sends the same command again, and the mower sends the same answer without a second run.
+
 ## Out of scope
 
 - The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.
 - NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- Commands, events and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/79, https://github.com/rmx-lt/rmx-mower-autopilot/issues/91 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
+- Driving over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/86.
+- Events and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/91 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.

@@ -197,7 +197,7 @@ flowchart TD
 | `gateway` | bridge_channels | Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version. |
 | `internet` | internet_task | Restarts the modem, opens the internet connection, checks it, and repairs it. |
 | `code` | enrollment_task | Asks the server for a code and for the certificates, and stores them. |
-| `login` | server_link_task | Opens the connection to the server, sends the status and the state, and opens it again. |
-| `mqtt` | broker_session | The task of esp-mqtt, while a connection is open. It reads and writes the MQTT messages. |
+| `login` | server_link_task | Opens the connection to the server, sends the status, the state and the answers, and opens it again. |
+| `mqtt` | broker_session | The task of esp-mqtt, while a connection is open. It reads and writes the MQTT messages, and gives each command to control at once. |
 | `page` | page_server | The web server of ESP-IDF for the page with the code. |
 | `modem` | modem_session | Gives the bytes of the modem to esp_modem, while a session is open. |

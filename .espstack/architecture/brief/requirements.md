@@ -59,7 +59,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 
 | ID | Title | Requirement |
 |---|---|---|
-| F-REQ-050 | Modes and commands | The mower is `idle`, `manual` or in `fault`. It obeys `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault` and `speed_limit` by the rules of wiki Mower-Protocol §5 and §8, the same for each side that sends them. |
+| F-REQ-050 | Modes and commands | The mower is `idle`, `manual` or in `fault`. It obeys `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault` and `speed_limit` by the rules of wiki Mower-Protocol §5 and §8, the same for each side that sends them. When more than one error applies, the answer is the first one in the order of §5.1. A command that comes again with the same id does not run again and gets the same answer. |
 | F-REQ-051 | Live driving | In `manual` the mower follows setpoints of forward speed and turn rate. After 0.5 s without one, the wheels and the blade stop, and the blade stays off until it is switched on again. |
 | F-REQ-052 | State and measurements | The controlling side gets the state on each change, the wheel speeds, blade and battery 5 times per second, and the events. |
 | F-REQ-053 | One side in control | The phone, the server and the tests over USB never drive at the same time. `stop` works from each of them at any time. |
@@ -135,6 +135,8 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-105 | Refused login | A login is refused when the server ends the connection after the mower accepted its certificate. The end comes as a TLS alert, or as a TCP reset that hides the alert. A lost line, no answer and a wrong certificate of the server are no refusals. New certificates are used at once, without a restart. |
 | F-REQ-106 | Nothing waits for the server | Driving, the Wi-Fi network of the mower and the tests never wait for the connection to the server. It opens only when enough memory stays free for the direct link. |
 | F-REQ-107 | Report | USB shows if the server is online, since when, and why not. |
+| F-REQ-108 | Commands of the server | The mower takes commands of up to 4096 bytes from the server and answers each one within 1 s on a good line. A lost command or a lost answer is repaired when the server sends the command again. A command that the broker kept from an earlier time never runs. |
+| F-REQ-109 | Stop of the server | `stop` from the server stops the motors at once, also when the phone drives and also in the moments when the link to the server starts or counts as lost. In those moments, the mower takes no other command from the server. |
 
 ## Quality
 

@@ -4,5 +4,5 @@ id: mower_mode
 subsystem: control
 feature: control
 layer: algorithms
-description: "The state machine: modes, who is in control, and when the setpoints stopped."
+description: "The state machine: modes, who is in control, which commands that allows, and when the setpoints stopped."
 interfaces: [{header: mower_mode.h}]

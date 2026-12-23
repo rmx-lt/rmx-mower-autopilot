@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: gnss_receiver
+subsystem: positioning
+feature: gnss
+layer: product_functions
+description: Tells the module to send, keeps the last position, and forgets it when no good message comes.
+idf_requires: [freertos, esp_timer]
+uses: [gnss_message.h, gnss_uart_driver.h]

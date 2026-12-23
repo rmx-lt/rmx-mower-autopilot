@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: gnss_uart_driver
+subsystem: gnss_link
+feature: gnss
+layer: drivers
+description: The bytes on the UART to the GNSS module.
+hardware: [gnss_uart]
+idf_requires: [esp_driver_uart]
+interfaces: [{header: gnss_uart_driver.h}]

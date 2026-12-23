@@ -4,5 +4,6 @@ version: 1
 tasks:
   - {id: motion, component: motion_control, description: "Reads the encoders, controls the motors and stops them on a fault. The only task that uses the motor bus. It is on the task watchdog."}
   - {id: test, component: test_runner, description: "Reads commands and the button, runs the sequences, updates the battery level, and writes the settings and the record."}
+  - {id: gnss, component: gnss_receiver, description: "Tells the GNSS module to send, and reads its messages."}
   - {id: control, component: control_task, description: "Stops the motors when the setpoints stop, watches for faults, and sends the state and the telemetry."}
   - {id: link, component: link_server, description: "The web server of ESP-IDF. It receives and sends the messages of the direct link."}

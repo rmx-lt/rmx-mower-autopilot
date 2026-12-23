@@ -14,6 +14,7 @@ flowchart LR
   n_start_button["start button"]
   n_usb_bridge["USB-UART bridge"]
   n_wifi_chip["Wi-Fi chip"]
+  n_gnss_module["GNSS module"]
   n_flash_memory["flash"]
   cpu_box ---|"I2C0"| n_i2c_hub
   cpu_box ---|"I2C0"| n_pwm_board
@@ -23,11 +24,12 @@ flowchart LR
   cpu_box ---|"GPIO"| n_start_button
   cpu_box ---|"UART0"| n_usb_bridge
   cpu_box ---|"SDMMC slot 1"| n_wifi_chip
+  cpu_box ---|"UART2"| n_gnss_module
   cpu_box ---|"SPI0/1"| n_flash_memory
   classDef processor stroke-width:3px
   class cpu_box processor
   classDef device fill:none,stroke:#888
-  class n_battery_sensor,n_start_button,n_usb_bridge,n_wifi_chip,n_flash_memory device
+  class n_battery_sensor,n_start_button,n_usb_bridge,n_wifi_chip,n_gnss_module,n_flash_memory device
   classDef shared fill:none,stroke:#d98e04,stroke-width:2px
   class n_i2c_hub,n_pwm_board,n_shaft_encoders shared
 ```

@@ -109,6 +109,17 @@ flowchart LR
     end
     n_certificate_keeper["certificate keeper"]
   end
+  subgraph e_gnss["gnss (core)"]
+    h_gnss_start["gnss_start.h"]
+    h_gnss["gnss.h"]
+    subgraph n_gnss_message["gnss message"]
+      h_gnss_message["gnss_message.h"]
+    end
+    n_gnss_receiver["gnss receiver"]
+    subgraph n_gnss_uart_driver["gnss uart driver"]
+      h_gnss_uart_driver["gnss_uart_driver.h"]
+    end
+  end
   n_main["main"]
   n_battery_monitor --> h_battery_sensor_driver
   n_battery_monitor --> h_battery_level
@@ -126,6 +137,8 @@ flowchart LR
   n_control_task --> h_certificate
   n_control_task --> h_certificate_edit
   n_encoder_driver --> h_motor_bus
+  n_gnss_receiver --> h_gnss_message
+  n_gnss_receiver --> h_gnss_uart_driver
   n_link_encryption --> h_certificate_text
   n_link_server --> h_access_point_driver
   n_link_server --> h_link_encryption
@@ -134,6 +147,7 @@ flowchart LR
   n_link_server --> h_control
   n_main --> h_motion_start
   n_main --> h_control_start
+  n_main --> h_gnss_start
   n_main --> h_drive_test
   n_main --> h_direct_link
   n_motion_control --> h_motor_bus_close
@@ -154,6 +168,7 @@ flowchart LR
   n_test_runner --> h_motion
   n_test_runner --> h_motion_duty
   n_test_runner --> h_battery
+  n_test_runner --> h_gnss
   n_test_runner --> h_control_local
   n_test_runner --> h_console_driver
   n_test_runner --> h_button_driver
@@ -185,11 +200,13 @@ flowchart LR
   n_certificate_keeper ==>|implements| h_certificate_edit
   n_certificate_keeper ==>|implements| h_certificate_name
   n_certificate_keeper ==>|implements| h_certificate_text
+  n_gnss_receiver ==>|implements| h_gnss_start
+  n_gnss_receiver ==>|implements| h_gnss
   h_battery -.-> h_battery_last
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate entry
+  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate,e_gnss entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss api
   classDef main stroke-width:3px
   class n_main main
 ```

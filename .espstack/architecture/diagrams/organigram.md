@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, geometry_table, metric_table, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, bridge_channels, motor_bus, control_task, enrollment_task, server_link_task.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, geometry_table, metric_table, motion_control, battery_monitor, kept_text_ring, log_keeper, gnss_receiver, certificate_keeper, internet_task, network_time, bridge_channels, motor_bus, control_task, enrollment_task, server_link_task.
 
 ```mermaid
 flowchart TD
@@ -67,6 +67,8 @@ flowchart TD
   subgraph n_reporting["reporting"]
     n_broker_session["broker session"]
     n_kept_text_ring["kept text ring"]
+    n_log_filter["log filter"]
+    n_log_keeper["log keeper"]
     n_server_link_task["server link task"]
     n_server_state["server state"]
   end
@@ -109,6 +111,7 @@ flowchart TD
   n_control_task --> n_motion_control
   n_control_task --> n_battery_monitor
   n_control_task --> n_kept_text_ring
+  n_control_task --> n_log_keeper
   n_control_task --> n_gnss_receiver
   n_control_task --> n_flash_store
   n_control_task --> n_certificate_keeper
@@ -135,7 +138,13 @@ flowchart TD
   n_link_server --> n_name_server
   n_link_server --> n_page_server
   n_link_server --> n_flash_store
+  n_link_server --> n_log_keeper
   n_link_server --> n_control_task
+  n_log_keeper --> n_log_filter
+  n_log_keeper --> n_kept_text_ring
+  n_log_keeper --> n_network_time
+  n_log_keeper --> n_flash_store
+  n_main --> n_log_keeper
   n_main --> n_motion_control
   n_main --> n_control_task
   n_main --> n_gnss_receiver
@@ -170,6 +179,7 @@ flowchart TD
   n_server_link_task --> n_enrollment_task
   n_server_link_task --> n_internet_task
   n_server_link_task --> n_network_time
+  n_server_link_task --> n_log_keeper
   n_stream_table --> n_metric_table
   n_test_runner --> n_test_command
   n_test_runner --> n_test_sequence
@@ -178,6 +188,7 @@ flowchart TD
   n_test_runner --> n_internet_task
   n_test_runner --> n_network_time
   n_test_runner --> n_server_link_task
+  n_test_runner --> n_log_keeper
   n_test_runner --> n_motion_control
   n_test_runner --> n_battery_monitor
   n_test_runner --> n_gnss_receiver
@@ -201,7 +212,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task,n_server_link_task shared
+  class n_flash_store,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task,n_server_link_task shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
   class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
 ```

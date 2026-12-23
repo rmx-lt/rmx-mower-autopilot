@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: log_filter
+subsystem: reporting
+feature: logbook
+layer: algorithms
+description: "Removes from a log line the secrets that it knows, and everything that has the form of a key, a password, a one-time code, a number of the modem or an address."
+interfaces: [{header: log_filter.h}]

@@ -28,7 +28,13 @@ extern int sim_reset_reason; /* of ESP-IDF */
 extern int sim_measurements; /* how often the firmware stopped the cores to read the tasks */
 
 extern int sim_mutex_errors;
-extern uint32_t sim_free_memory;
+extern uint32_t sim_free_memory; /* without connections */
+/* With sim_memory_counts, each connection takes its part: 35 KB for a phone, 68 KB for a login at the broker, 45 KB after it, and 20 KB until its end. */
+extern bool sim_memory_counts;
+extern uint32_t sim_lowest_memory;
+void sim_use_memory(int bytes);
+typedef enum { SIM_MEMORY_GOOD, SIM_NO_TLS, SIM_NO_TLS_SESSION, SIM_NO_HANDSHAKE, SIM_NO_CLIENT, SIM_NO_CLIENT_TASK, SIM_NO_LOGIN } sim_no_memory_t;
+extern sim_no_memory_t sim_no_memory; /* what gets no memory */
 extern bool sim_flash_full;
 extern void (*sim_crash)(const char *details);
 /* The report of a crash in the flash. reason NULL: only the cause. Its last byte is the checksum of the simulator: change one byte, and it is damaged. */

@@ -5,5 +5,6 @@ subsystem: enrollment
 feature: enrollment
 layer: product_functions
 description: "Sends one request to the server over HTTPS and waits for the answer."
-idf_requires: [esp_http_client, esp_system, mbedtls]
+idf_requires: [esp_http_client, mbedtls]
 interfaces: [{header: server_request.h}]
+uses: [connection_memory.h]

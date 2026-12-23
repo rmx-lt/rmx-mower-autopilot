@@ -168,11 +168,11 @@ flowchart TD
     end
     subgraph n_online["online"]
       n_internet_task["internet task"]
+      n_memory_share["memory share"]
       n_modem_session["modem session"]
       n_network_time["network time"]
-      p_n_internet_task[" "]
-      n_internet_task ~~~ n_network_time
-      n_modem_session ~~~ p_n_internet_task
+      n_internet_task ~~~ n_modem_session
+      n_memory_share ~~~ n_network_time
     end
     n_bridge["bridge"]
     n_processor["processor"]
@@ -201,6 +201,7 @@ flowchart TD
   n_battery_voltage --- n_power
   n_flash_storage --- n_power
   n_bridge --- n_modem_link
+  n_online --- n_reporting
   n_certificates --- n_flash_storage
   n_control --- n_processor
   n_control --- n_drive
@@ -225,11 +226,11 @@ flowchart TD
   n_gnss_link --- n_positioning
   n_modem_link --- n_online
   n_certificates --- n_link
+  n_link --- n_online
   n_link --- n_wifi
   n_flash_storage --- n_link
   n_link --- n_reporting
   n_control --- n_link
-  n_online --- n_reporting
   n_modem_link --- n_tests
   n_online --- n_tests
   n_drive --- n_motor_link
@@ -261,5 +262,5 @@ flowchart TD
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_crash_store,p_n_firmware_file,p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_internet_task pad
+  class p_n_crash_store,p_n_firmware_file,p_n_link_encryption,p_n_certificate_check,p_n_code_message pad
 ```

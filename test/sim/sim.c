@@ -817,7 +817,17 @@ void heap_caps_get_info(multi_heap_info_t *out, uint32_t kind)
 }
 
 uint32_t sim_free_memory = 200000;
-uint32_t esp_get_free_heap_size(void) { return sim_free_memory; }
+uint32_t sim_lowest_memory = 200000;
+bool sim_memory_counts;
+sim_no_memory_t sim_no_memory;
+static int s_used_memory;
+uint32_t esp_get_free_heap_size(void) { return sim_free_memory - (sim_memory_counts ? s_used_memory : 0); }
+void sim_use_memory(int bytes)
+{
+    s_used_memory += bytes;
+    const uint32_t now = esp_get_free_heap_size();
+    if (now < sim_lowest_memory) sim_lowest_memory = now;
+}
 
 static struct udp_pcb s_udp;
 static udp_recv_fn s_udp_receive;
@@ -861,9 +871,15 @@ static void stand_still(double seconds)
 double sim_handshake_s;
 static char s_certificate[8193];
 const char *sim_link_certificate(void) { return s_certificate; }
-esp_tls_t *esp_tls_init(void) { return calloc(1, sizeof(esp_tls_t)); }
+esp_tls_t *esp_tls_init(void)
+{
+    if (sim_no_memory == SIM_NO_TLS) return NULL;
+    sim_use_memory(35000);
+    return calloc(1, sizeof(esp_tls_t));
+}
 esp_err_t esp_tls_server_session_init(esp_tls_cfg_server_t *config, int fd, esp_tls_t *tls)
 {
+    if (sim_no_memory == SIM_NO_TLS_SESSION) return ESP_ERR_NO_MEM;
     if (config->servercert_bytes != strlen((const char *)config->servercert_buf) + 1) return ESP_FAIL;
     snprintf(s_certificate, sizeof s_certificate, "%s", (const char *)config->servercert_buf);
     tls->start_us = s_us;
@@ -871,9 +887,14 @@ esp_err_t esp_tls_server_session_init(esp_tls_cfg_server_t *config, int fd, esp_
 }
 int esp_tls_server_session_continue_async(esp_tls_t *tls)
 {
+    if (sim_no_memory == SIM_NO_HANDSHAKE && s_us - tls->start_us >= 50000) return -1;
     return s_us - tls->start_us >= sim_handshake_s * 1e6 ? 0 : ESP_TLS_ERR_SSL_WANT_READ;
 }
-void esp_tls_server_session_delete(esp_tls_t *tls) { free(tls); }
+void esp_tls_server_session_delete(esp_tls_t *tls)
+{
+    sim_use_memory(-35000);
+    free(tls);
+}
 ssize_t esp_tls_conn_read(esp_tls_t *tls, void *data, size_t size) { return -1; }
 ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *data, size_t size) { return -1; }
 ssize_t esp_tls_get_bytes_avail(esp_tls_t *tls) { return 0; }

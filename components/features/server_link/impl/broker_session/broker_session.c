@@ -2,9 +2,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "connection_memory.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
-#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "mbedtls/net_sockets.h"
@@ -20,8 +20,6 @@
 #define DELIVERY_US 40000000 /* esp-mqtt gives up after 30 s, and it tells nobody */
 #define COUNTED_TOPICS 32 /* the contract has 28 for one mower, with 10 parts of the catalogue */
 #define MAX_RECEIVED (4096 + 256) /* the longest message of the contract with its topic */
-/* The connection takes about 68 KB while it opens. The rest is for a new connection of the direct link, which needs 80 KB. */
-#define MEMORY_NEEDED 148000
 
 typedef struct {
     esp_mqtt_client_handle_t client;
@@ -157,6 +155,7 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     const esp_mqtt_event_t *event = data;
     switch (id) {
     case MQTT_EVENT_CONNECTED:
+        connection_memory_release(CONNECTION_MEMORY_LOGIN);
         s_session->connected = true;
         subscribe(); /* first: the server can send as soon as it sees the mower */
         publish("status", "online", 1, true);
@@ -174,6 +173,7 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                              is_refusal(event->error_handle->esp_tls_stack_err);
         break;
     case MQTT_EVENT_DISCONNECTED:
+        connection_memory_release(CONNECTION_MEMORY_LOGIN); /* it is gone before the login too */
         s_session->connected = false;
         s_session->note(s_session->refused ? BROKER_SESSION_REFUSED : BROKER_SESSION_ENDED);
         break;
@@ -181,9 +181,8 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
-bool broker_session_open(const char *name, const char *certificate, const char *key, unsigned priority, uint32_t stack_size, broker_session_note_t note, broker_session_receive_t receive)
+static bool start(const char *name, const char *certificate, const char *key, unsigned priority, uint32_t stack_size, broker_session_note_t note, broker_session_receive_t receive)
 {
-    if (s_session || esp_get_free_heap_size() < MEMORY_NEEDED) return false;
     session_t *session = calloc(1, sizeof *session + strlen(name) + 1);
     if (!session) return false;
     session->note = note;
@@ -220,6 +219,14 @@ bool broker_session_open(const char *name, const char *certificate, const char *
     if (session->client) esp_mqtt_client_destroy(session->client);
     s_session = NULL;
     free(session);
+    return false;
+}
+
+bool broker_session_open(const char *name, const char *certificate, const char *key, unsigned priority, uint32_t stack_size, broker_session_note_t note, broker_session_receive_t receive)
+{
+    if (s_session || connection_memory_init() != ESP_OK || !connection_memory_take(CONNECTION_MEMORY_LOGIN)) return false;
+    if (start(name, certificate, key, priority, stack_size, note, receive)) return true;
+    connection_memory_release(CONNECTION_MEMORY_LOGIN);
     return false;
 }
 
@@ -268,4 +275,5 @@ void broker_session_close(void)
     esp_mqtt_client_destroy(s_session->client);
     free(s_session);
     s_session = NULL;
+    connection_memory_release(CONNECTION_MEMORY_LOGIN);
 }

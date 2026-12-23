@@ -2097,6 +2097,135 @@ static double number(const cJSON *object, const char *name)
     return field->valuedouble;
 }
 
+#define RESERVE 45000 /* for the rest of the mower */
+
+/* The connection to the server ends, and the phone drives on until the next login. */
+static void lose_server(double seconds)
+{
+    sim_broker_kick = true;
+    for (double t = 0; t < 5 && sim_broker_has_mower(); t += 0.1) steer(0.3, 0, 0.1);
+    CHECK(!sim_broker_has_mower());
+    for (double t = 0; t < seconds && !sim_broker_has_mower(); t += 0.1) {
+        steer(0.3, 0, 0.1);
+        CHECK(sim_power(0) != 0);
+    }
+}
+
+static void start_drive(void)
+{
+    command("manual_start\"");
+    steer(0.3, 0, 1);
+    CHECK(sim_power(0) != 0);
+}
+
+/* The setpoints end. */
+static void motors_stop_in_time(void)
+{
+    const int64_t start = esp_timer_get_time();
+    while (!all_off()) {
+        sim_run(0.01);
+        CHECK(esp_timer_get_time() - start < 600000);
+    }
+    command("stop\"");
+    sim_run(1);
+}
+
+/* A login needs its memory with 0, 1 and 2 phones on the direct link, and nothing ever takes the reserve. */
+static void connection_memory_tests(void)
+{
+    static uint8_t image[0x20000];
+    sim_free_memory = sim_lowest_memory = 193000;
+    sim_memory_counts = true;
+    wait_online(30);
+    log_in();
+
+    /* No phone. One that comes while the login runs waits for its end. */
+    sim_broker_kick = true;
+    sim_broker_answers = false;
+    for (int i = 0; i < 100 && !sim_broker_logs_in(); i++) sim_run(0.1);
+    CHECK(sim_broker_logs_in() && !sim_link_open(NULL));
+    sim_broker_answers = true;
+    wait_login(65);
+    sim_run(0.2);
+    CHECK(sim_link_open(NULL));
+
+    /* One phone, which drives. */
+    start_drive();
+    lose_server(65);
+    CHECK(sim_broker_has_mower());
+    motors_stop_in_time();
+
+    /* An allocation fails in the middle: of a second phone, and of the login. The drive goes on, and the next try gets the memory. */
+    for (sim_no_memory_t what = SIM_NO_TLS; what <= SIM_NO_LOGIN; what++) {
+        start_drive();
+        sim_no_memory = what;
+        sim_handshake_s = 0.1;
+        const bool login = what >= SIM_NO_CLIENT;
+        if (login) lose_server(8);
+        else CHECK(!sim_link_open(NULL));
+        CHECK(sim_broker_has_mower() != login && sim_link_is_open());
+        steer(0.3, 0, 0.5);
+        CHECK(sim_power(0) != 0);
+        motors_stop_in_time();
+        sim_no_memory = SIM_MEMORY_GOOD;
+        sim_handshake_s = 0;
+        wait_login(65);
+        sim_run(0.2);
+    }
+
+    /* Two phones: the first one is lost, and its connection did not end yet. A third one gets no place. */
+    sim_client_alive = false;
+    CHECK(sim_link_open(NULL));
+    sim_client_alive = true;
+    CHECK(!sim_link_open(NULL));
+    start_drive();
+    lose_server(1);
+    CHECK(!sim_broker_has_mower() && !sim_link_open(NULL));
+    for (int i = 0; i < 650 && !sim_broker_has_mower(); i++) steer(0.3, 0, 0.1);
+    CHECK(sim_broker_has_mower() && sim_power(0) != 0);
+    motors_stop_in_time();
+    CHECK(sim_lowest_memory == 193000 - 2 * 35000 - 68000);
+
+    /* An update with two phones. The connection ends in the middle, and the next login fails too. The download goes on. */
+    sim_free_memory = 185000;
+    sim_broker_file_size = read_firmware("1.1.0", image, sizeof image);
+    sim_broker_file = image;
+    sim_broker_last_part = 0;
+    order("ota\",\"version\":\"1.1.0\"");
+    ANSWERED("accepted");
+    while (sim_broker_last_part < 2) sim_run(0.02);
+    const int before = sim_broker_requests;
+    sim_no_memory = SIM_NO_LOGIN;
+    sim_broker_kick = true;
+    sim_run(5);
+    CHECK(!sim_broker_has_mower() && all_off());
+    sim_no_memory = SIM_MEMORY_GOOD;
+    wait_login(65);
+    for (int i = 0; i < 1000 && sim_broker_last_part < 5; i++) sim_run(0.02);
+    CHECK(sim_broker_last_part >= 5 && sim_broker_requests < before + 6);
+    order("stop\"");
+    ANSWERED("\"cmd\":\"stop\",\"ok\":true");
+    CHECK(all_off());
+    sim_run(1);
+
+    /* A phone and a login at the same moment, with memory for one of them. */
+    sim_link_leave();
+    sim_run(1);
+    sim_free_memory = 184000; /* one connection is still there */
+    sim_broker_kick = true;
+    sim_handshake_s = 2.5; /* the login wants to start meanwhile */
+    while (sim_broker_has_mower()) sim_run(0.02);
+    CHECK(sim_link_open(NULL));
+    CHECK(!sim_broker_has_mower() && !sim_broker_logs_in());
+    sim_handshake_s = 0;
+    wait_login(65);
+    CHECK(sim_link_is_open());
+
+    printf("lowest free memory: %u\n", (unsigned)sim_lowest_memory);
+    CHECK(sim_lowest_memory >= RESERVE);
+    CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
+}
+
 static void condition_tests(void)
 {
     wait_online(30);
@@ -3271,16 +3400,20 @@ static void server_tests(void)
     sim_run(0.2);
     wait_login(4);
 
-    /* Not enough memory for both connections: the direct link goes first. */
-    sim_free_memory = 100000;
+    /* Not enough memory for both connections: the login goes first. */
+    sim_free_memory = 112000;
     sim_broker_kick = true;
     sim_run(10);
-    CHECK(!sim_broker_has_mower() && sim_link_open(NULL));
-    sim_link_leave();
+    CHECK(!sim_broker_has_mower() && !sim_link_open(NULL));
     type("status", 0.1);
     SAID("not enough memory");
-    sim_free_memory = 200000;
+    sim_free_memory = 113000;
+    CHECK(!sim_link_open(NULL));
     wait_login(65);
+    sim_run(0.2);
+    CHECK(sim_link_open(NULL));
+    sim_link_leave();
+    sim_free_memory = 200000;
 
     CHECK(!said("mower-01"));
     check_log();
@@ -3475,6 +3608,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "corrections_pauses") == 0) corrections_pause_tests();
         else if (strcmp(only, "same_commands") == 0) same_command_tests();
         else if (strcmp(only, "server_drive") == 0) server_drive_tests();
+        else if (strcmp(only, "connection_memory") == 0) connection_memory_tests();
         else if (strcmp(only, "condition") == 0) condition_tests();
         else if (strcmp(only, "measurements") == 0) measurement_tests();
         else if (strcmp(only, "place") == 0) place_tests();

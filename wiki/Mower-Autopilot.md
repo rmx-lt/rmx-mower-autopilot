@@ -354,7 +354,7 @@ Every connection gives its commands to `control`, and only carries the messages.
 The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB. The firmware has no key yet, so it refuses every update. Only the simulated mower ran it, not the real board.
 
 1. The mower stops the motors and waits until the three shafts stand. From now until the end of the update, no motor can start: all commands except `stop` and `network` get `busy`, also from the phone and over USB.
-2. It downloads the file in parts of 4096 bytes into the firmware place that does not run. After a loss of the connection, it goes on at the same part. After 5 minutes without a connection, the update ends.
+2. It downloads the file in parts of 4096 bytes into the firmware place that does not run. After a loss of the connection, it goes on at the same part. After 5 minutes without a connection, the update ends. After the error `internal` of the server, it asks for the part again, because a server that shuts down sends this error.
 3. It checks the project, the version, the size, the SHA-256 of the file and the signature.
 4. It restarts into the new version. The new version is on trial until it is logged in, the server is online, and the broker accepted all its topics.
 5. If the new version does not reach the server within 5 minutes, or restarts before that, the old version starts again. It then sends `rolled_back`.

@@ -83,17 +83,16 @@ class Server(board_test.App):
     """An hour of stored values and log lines, as the live server gives them."""
     ahead = 0
 
-    def __init__(self, leak=0, lines=6000):
+    def __init__(self, lines=6000):
         now = time.time()
-        self.leak, self.text = leak, [{"boot": 1, "line": n, "part": "gnss", "text": f"line {n}", "time": stamp(now - 3500 + n / 2)} for n in range(lines)]
+        self.text = [{"boot": 1, "line": n, "part": "gnss", "text": f"line {n}", "time": stamp(now - 3500 + n / 2)} for n in range(lines)]
 
     def get(self, path="", body=None, device=True, **query):
         if path == "/logs":
             fits = [x for x in self.text if query["from"] <= x["time"] <= query.get("to", "9")]
             return {"lines": fits[-query["limit"]:]}
-        value = {"usage.total.up": lambda n: n * 5000, "usage.total.down": lambda n: n * 2000, "system.memory.free": lambda n: 200000 - self.leak * n,
-                 "gnss.correction_age": lambda n: 1.5}[query["metric"]]
-        return {"points": [{"time": stamp(time.time() - 3580 + n * 60), "value": value(n)} for n in range(60) if n != 30]}
+        step = {"usage.total.up": 5000, "usage.total.down": 2000}[query["metric"]]
+        return {"points": [{"time": stamp(time.time() - 3580 + n * 60), "value": step * n} for n in range(60) if n != 30]}
 
 
 def stamp(seconds):
@@ -102,15 +101,8 @@ def stamp(seconds):
 
 def test_stored():
     v = {}
-    board_test.hour(Server(), None, None, v)
-    assert v["usage.total.up_mb_per_hour"] == 0.3 and v["minutes"] == 59 and v["correction_age_longest_s"] == 1.5, v
-    for bad, text in ((lambda: board_test.hour(Server(leak=1000), None, None, {}), "went down"),):
-        try:
-            bad()
-        except board_test.Failed as e:
-            assert text in str(e)
-        else:
-            raise AssertionError(text)
+    board_test.data_use(Server(), 3600, v)
+    assert v["usage.total.up_mb_per_hour"] == 0.3 and v["minutes"] == 59, v
 
     class Port:
         lines = []

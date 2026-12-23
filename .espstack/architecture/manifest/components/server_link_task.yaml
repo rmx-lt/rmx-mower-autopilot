@@ -6,4 +6,4 @@ feature: server_link
 layer: product_functions
 description: "Opens a connection when internet, clock and certificate are there, and carries commands, answers and the state between the server and control."
 idf_requires: [freertos, esp_timer, log]
-uses: [server_state.h, broker_session.h, certificate_login.h, control.h, control_receive.h, enrollment_login.h, internet.h, internet_clock.h]
+uses: [server_state.h, broker_session.h, certificate_login.h, control.h, control_receive.h, control_connection.h, enrollment_login.h, internet.h, internet_clock.h]

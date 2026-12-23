@@ -8,6 +8,7 @@
 #include "storage_boot.h"
 #include "storage_certificate.h"
 #include "storage_edit.h"
+#include "storage_fill.h"
 #include "storage_identity.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -216,3 +217,14 @@ esp_err_t storage_identity_set(const char *login, const char *link)
 esp_err_t storage_boot_init(void) { return storage_settings_init(); }
 
 uint32_t storage_boot_count(void) { return s_boot; }
+
+esp_err_t storage_fill_init(void) { return storage_settings_init(); }
+
+static float read_fill(const char *partition)
+{
+    nvs_stats_t stats;
+    if (nvs_get_stats(partition, &stats) != ESP_OK || !stats.total_entries) return NAN;
+    return 100.0f * stats.used_entries / stats.total_entries;
+}
+
+storage_fill_t storage_fill_read(void) { return (storage_fill_t){read_fill(NVS_DEFAULT_PART_NAME), read_fill(IDENTITY)}; }

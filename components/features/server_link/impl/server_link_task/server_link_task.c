@@ -3,6 +3,7 @@
 #include "broker_session.h"
 #include "certificate_login.h"
 #include "control.h"
+#include "control_connection.h"
 #include "control_receive.h"
 #include "enrollment_login.h"
 #include "esp_log.h"
@@ -179,6 +180,13 @@ static void follow_link(void)
     free(report);
 }
 
+static void tell_condition(control_connection_t *out)
+{
+    server_link_status_t now;
+    server_link_read(&now);
+    *out = (control_connection_t){.up = now.online, .seconds = now.seconds, .error = now.error};
+}
+
 static void run(void *arg)
 {
     for (;;) {
@@ -194,12 +202,14 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
     esp_err_t err = certificate_login_init();
     if (err == ESP_OK) err = control_init();
     if (err == ESP_OK) err = control_receive_init();
+    if (err == ESP_OK) err = control_connection_init();
     if (err == ESP_OK) err = enrollment_login_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;
     if (!s_answers) s_answers = xQueueCreate(WAITING_ANSWERS, sizeof(char *));
     if (!s_answers) return ESP_ERR_NO_MEM;
+    control_connection_watch(CONTROL_SERVER, tell_condition);
     s_mqtt_priority = mqtt_priority;
     s_mqtt_stack = mqtt_stack_size;
     return xTaskCreate(run, "server", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;

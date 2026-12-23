@@ -53,3 +53,7 @@ CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="certs/rmx-ca-bundle.pem"
 CONFIG_MQTT_TRANSPORT_WEBSOCKET=n
 # The JSON reader calls itself for each level, and the stacks are small
 CONFIG_CJSON_NESTING_LIMIT=16
+# The commands tasks and status tell the load of each task and each core
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y

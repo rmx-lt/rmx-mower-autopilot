@@ -23,6 +23,7 @@
 #include "enrollment_page.h"
 #include "enrollment_start.h"
 #include "esp_http_server.h"
+#include "esp_system.h"
 #include "gnss.h"
 #include "gnss_start.h"
 #include "gateway_link_data.h"
@@ -55,6 +56,7 @@
 #include "storage_password.h"
 #include "storage_password_edit.h"
 #include "storage_settings.h"
+#include "system_meter.h"
 #include "test_sequence.h"
 
 static bool said(const char *text) { return strstr(sim_output(), text) != NULL; }
@@ -380,7 +382,8 @@ static void link_tests(void)
 
     command("network\"");
     HEARD("\"result\":{\"lte\":{\"up\":true,\"seconds\":");
-    HEARD(",\"rssi\":-71,\"error\":null},\"server\":null,\"ntrip\":null,\"wifi\":null}");
+    HEARD(",\"rssi\":-71,\"error\":null},\"server\":{\"up\":false,\"seconds\":");
+    HEARD("\"error\":\"no login certificate\"},\"ntrip\":null,\"wifi\":{\"up\":true,\"clients\":0,\"link\":true}}");
     type("internet radio_off", 1);
     command("network\"");
     HEARD("\"lte\":{\"up\":false,\"seconds\":");
@@ -1342,7 +1345,10 @@ static char *read_answer(const char *text)
     CHECK(ack);
     cJSON_DeleteItemFromObject(ack, "id");
     cJSON_DeleteItemFromObject(ack, "time");
-    cJSON_DeleteItemFromObject(cJSON_GetObjectItem(cJSON_GetObjectItem(ack, "result"), "lte"), "seconds");
+    cJSON *result = cJSON_GetObjectItem(ack, "result");
+    cJSON_DeleteItemFromObject(cJSON_GetObjectItem(result, "lte"), "seconds");
+    cJSON_DeleteItemFromObject(cJSON_GetObjectItem(result, "server"), "seconds");
+    cJSON_DeleteItemFromObject(result, "uptime");
     char *plain = cJSON_PrintUnformatted(ack);
     cJSON_Delete(ack);
     return plain;
@@ -1537,6 +1543,9 @@ static void same_command_tests(void)
         {"blade\",\"on\":false", "wrong_mode"},
         {"clear_fault\"", "wrong_mode"},
         {"network\"", "\"lte\":{\"up\":true"},
+        {"memory\"", "\"internal\":{\"total\":440000,"},
+        {"status\"", "\"reset\":\"power_on\""},
+        {"tasks\"", "\"count\":40"},
         {"dance\"", "unknown_cmd"},
         {"ota\",\"version\":\"1.2.3\"", "unknown_cmd"},
         {"path_start\"", "unknown_cmd"},
@@ -1607,6 +1616,147 @@ static void same_command_tests(void)
     order("restart\"");
     ANSWERED("not_in_control");
     command("stop\"");
+    CHECK(sim_mutex_errors == 0);
+}
+
+/* The fields of an object in this order, and no others */
+static void has_fields(const cJSON *object, const char *names)
+{
+    char found[200] = "";
+    const cJSON *field;
+    cJSON_ArrayForEach(field, object) {
+        strcat(found, field->string);
+        strcat(found, " ");
+    }
+    if (strcmp(found, names) != 0) fprintf(stderr, "fields: %s\n", found);
+    CHECK(strcmp(found, names) == 0);
+}
+
+/* The result of a command of the server, to delete. */
+static cJSON *ask(const char *cmd)
+{
+    order(cmd);
+    const char *text = sim_broker_answers_text();
+    ANSWERED("\"state\":\"done\"");
+    CHECK(strlen(text) <= 4096);
+    cJSON *ack = cJSON_Parse(strstr(text, "{\"id\":")), *result = cJSON_DetachItemFromObject(ack, "result");
+    CHECK(result);
+    cJSON_Delete(ack);
+    return result;
+}
+
+static double number(const cJSON *object, const char *name)
+{
+    const cJSON *field = cJSON_GetObjectItem(object, name);
+    CHECK(cJSON_IsNumber(field));
+    return field->valuedouble;
+}
+
+static void condition_tests(void)
+{
+    wait_online(30);
+    log_in();
+    sim_run(12); /* a second measurement */
+
+    cJSON *status = ask("status\"");
+    has_fields(status, "uptime reset clock temperature load gateway log_level crash_report parts ");
+    has_fields(cJSON_GetObjectItem(status, "parts"), "motors gnss gateway modem wifi ");
+    CHECK(number(status, "uptime") >= 12 && cJSON_IsTrue(cJSON_GetObjectItem(status, "clock")));
+    CHECK_NEAR(number(status, "temperature"), 48.5, 0.01);
+    CHECK_NEAR(cJSON_GetArrayItem(cJSON_GetObjectItem(status, "load"), 0)->valuedouble, 12, 0.11);
+    CHECK_NEAR(cJSON_GetArrayItem(cJSON_GetObjectItem(status, "load"), 1)->valuedouble, 30, 0.11);
+    const cJSON *part;
+    cJSON_ArrayForEach(part, cJSON_GetObjectItem(status, "parts")) CHECK(cJSON_IsTrue(part));
+    cJSON_Delete(status);
+
+    /* Forty tasks: the 32 with the least free stack, and the idle tasks. */
+    cJSON *tasks = ask("tasks\""), *list = cJSON_GetObjectItem(tasks, "tasks");
+    has_fields(tasks, "count tasks ");
+    CHECK(number(tasks, "count") == 40 && cJSON_GetArraySize(list) == 32);
+    double before = 0;
+    const cJSON *task;
+    cJSON_ArrayForEach(task, list) {
+        has_fields(task, "name core priority cpu stack_free ");
+        CHECK(strlen(cJSON_GetObjectItem(task, "name")->valuestring) <= 15 && number(task, "stack_free") > before);
+        CHECK(number(task, "cpu") >= 0 && number(task, "cpu") <= 100);
+        before = number(task, "stack_free");
+    }
+    CHECK(cJSON_IsNull(cJSON_GetObjectItem(cJSON_GetArrayItem(list, 0), "core")));
+    cJSON_Delete(tasks);
+
+    cJSON *memory = ask("memory\"");
+    has_fields(memory, "internal psram nvs ");
+    has_fields(cJSON_GetObjectItem(memory, "internal"), "total free min_free largest ");
+    has_fields(cJSON_GetObjectItem(memory, "psram"), "total free min_free largest ");
+    CHECK(number(cJSON_GetObjectItem(memory, "internal"), "min_free") == 60000);
+    CHECK_NEAR(number(cJSON_GetObjectItem(memory, "nvs"), "nvs"), 19.8, 0.01);
+    CHECK_NEAR(number(cJSON_GetObjectItem(memory, "nvs"), "identity"), 17.9, 0.01);
+    cJSON_Delete(memory);
+
+    sim_wifi_client(true);
+    sim_wifi_client(true);
+    sim_wifi_client(false);
+    cJSON *network = ask("network\"");
+    has_fields(network, "lte server ntrip wifi ");
+    has_fields(cJSON_GetObjectItem(network, "lte"), "up seconds rssi error ");
+    has_fields(cJSON_GetObjectItem(network, "server"), "up seconds error ");
+    has_fields(cJSON_GetObjectItem(network, "wifi"), "up clients link ");
+    CHECK(cJSON_IsTrue(cJSON_GetObjectItem(cJSON_GetObjectItem(network, "server"), "up")));
+    CHECK(number(cJSON_GetObjectItem(network, "wifi"), "clients") == 1);
+    CHECK(cJSON_IsFalse(cJSON_GetObjectItem(cJSON_GetObjectItem(network, "wifi"), "link")));
+    cJSON_Delete(network);
+
+    /* The phone drives, and the server asks all the time: no gap, no extra measurement, no answer kept in memory. */
+    CHECK(sim_link_open(NULL));
+    sim_run(0.3);
+    command("manual_start\"");
+    steer_both(0.2, 0, 1);
+    sim_clear();
+    sim_broker_clear();
+    const int measured = sim_measurements;
+    for (int i = 0; i < 100; i++) {
+        static const char *const name[] = {"status", "tasks", "memory", "network"};
+        char text[64];
+        snprintf(text, sizeof text, "{\"id\":\"ask-%d\",\"cmd\":\"%s\"}", i, name[i % 4]);
+        sim_broker_send(text, false);
+        steer_both(0.2, 0, 0.1);
+    }
+    CHECK(sim_measurements - measured <= 2);
+    CHECK(sim_shaft[0].speed > 1 && !heard("drive_timeout"));
+    int answers = 0;
+    for (const char *c = sim_broker_answers_text(); (c = strstr(c, "\"state\":\"done\"")); c++) answers++;
+    CHECK(answers == 100);
+    command("stop\"");
+
+    /* Parts that do not answer */
+    sim_gnss_connected = false;
+    sim_gateway_connected = false;
+    sim_bus_broken = true;
+    sim_run(20);
+    SAID("no answer");
+    command("status\"");
+    HEARD("\"gateway\":null");
+    HEARD("\"parts\":{\"motors\":false,\"gnss\":false,");
+    HEARD("\"gateway\":false,\"modem\":null,\"wifi\":true}");
+
+    /* The gateway board comes back without a word, and the mower finds it. */
+    sim_clear();
+    sim_run(60);
+    CHECK(!said("no answer")); /* once is enough */
+    sim_gateway_connected = true;
+    sim_run(16);
+    command("status\"");
+    HEARD("\"gateway\":\"rmx-mower-gateway,1.0.0,14d02ee\"");
+    HEARD("\"gateway\":true,\"modem\":true,");
+    sim_bus_broken = false;
+
+    static const struct { int reason; const char *text; } reset[] = {
+        {ESP_RST_SW, "restart"}, {ESP_RST_PANIC, "crash"}, {ESP_RST_TASK_WDT, "watchdog"}, {ESP_RST_BROWNOUT, "brownout"}, {ESP_RST_USB, "usb"},
+        {ESP_RST_UNKNOWN, "other"}};
+    for (size_t i = 0; i < sizeof reset / sizeof *reset; i++) {
+        sim_reset_reason = reset[i].reason;
+        CHECK(strcmp(system_meter_ioctl_reset(), reset[i].text) == 0);
+    }
     CHECK(sim_mutex_errors == 0);
 }
 
@@ -1840,7 +1990,7 @@ static void gateway_tests(void)
     sim_gateway_restart();
     type("modem", 240);
     SAID("RESULT modem: FAIL");
-    CHECK(said("AT: no answer") && all_off());
+    CHECK(said("the state of the modem: no answer") && all_off());
     sim_gateway_connected = true;
     sim_gateway_restart();
     wait_online(200);
@@ -1912,6 +2062,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "server_commands") == 0) server_command_tests();
         else if (strcmp(only, "same_commands") == 0) same_command_tests();
         else if (strcmp(only, "server_drive") == 0) server_drive_tests();
+        else if (strcmp(only, "condition") == 0) condition_tests();
         else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);
         else restart_tests();
         printf("%s: all passed\n", only);

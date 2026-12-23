@@ -6,17 +6,21 @@
 #include "certificate_edit.h"
 #include "control.h"
 #include "control_borrow.h"
+#include "control_connection.h"
 #include "control_local.h"
 #include "control_message.h"
 #include "control_receive.h"
 #include "control_start.h"
 #include "esp_app_desc.h"
+#include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "gateway_link_power.h"
+#include "gateway_link_version.h"
 #include "gnss.h"
 #include "internet.h"
 #include "internet_clock.h"
@@ -25,13 +29,16 @@
 #include "mower_mode.h"
 #include "storage_boot.h"
 #include "storage_edit.h"
+#include "storage_fill.h"
 #include "storage_list.h"
 #include "storage_settings.h"
+#include "system_meter.h"
 
 #define TICK_MS 20
 #define TICKS_PER_TELEMETRY 10
 #define RESTART_US 1000000 /* the answer reaches the other side before the connections end */
 #define SETPOINT_AGE_S 1
+#define MEASURE_US 10000000
 #define PI 3.14159265f
 #define REMEMBERED 64 /* shortcut: more commands than this in 2 minutes drop the oldest id. Raise it if a side sends that many */
 
@@ -72,6 +79,8 @@ static int64_t s_restart_us; /* 0: no restart */
 static shown_t s_shown;
 static motion_status_t s_motion;
 static battery_status_t s_battery;
+static system_meter_t *s_meter; /* the last measurement, or NULL */
+static control_connection_read_t s_connection[CONTROL_SIDES];
 static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
 
 _Static_assert(CONTROL_MESSAGE_IN_IDLE == 1 << MOWER_MODE_IDLE && CONTROL_MESSAGE_IN_MANUAL == 1 << MOWER_MODE_MANUAL &&
@@ -262,13 +271,89 @@ static const char *take_certificate(const control_message_command_t *c, const ch
     return NULL;
 }
 
-static const control_message_lte_t *read_lte(void)
+static control_message_part_t part(bool answers) { return answers ? CONTROL_MESSAGE_ANSWERS : CONTROL_MESSAGE_SILENT; }
+
+static const char *log_level(void)
 {
-    static control_message_lte_t lte;
+    switch (esp_log_level_get("*")) {
+    case ESP_LOG_NONE:
+    case ESP_LOG_ERROR: return "error";
+    case ESP_LOG_WARN: return "warning";
+    case ESP_LOG_INFO: return "info";
+    default: return "debug";
+    }
+}
+
+static char *write_status(void)
+{
+    char version[GATEWAY_LINK_VERSION_SIZE];
+    const gateway_link_power_t power = gateway_link_power_read();
+    control_connection_t wifi = {0};
+    if (s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
+    gnss_position_t position;
+    gnss_read(&position);
+    const control_message_status_t status = {
+        .uptime = esp_timer_get_time() / 1000000,
+        .reset = system_meter_ioctl_reset(),
+        .clock = clock_now() != 0,
+        .temperature = s_meter->temperature,
+        .load = {s_meter->load[0], s_meter->load[1]},
+        .gateway = gateway_link_version_read(version) ? version : NULL,
+        .log_level = log_level(),
+        .crash_report = false, /* shortcut: this firmware stores no crash report, until issue 95 */
+        .motors = part(s_motion.bus_ready),
+        .gnss = part(position.answers),
+        .gateway_board = part(power != GATEWAY_LINK_POWER_UNKNOWN),
+        .modem = power == GATEWAY_LINK_POWER_UNKNOWN ? CONTROL_MESSAGE_NOT_ASKED : part(power == GATEWAY_LINK_POWER_ON),
+        .wifi = s_connection[CONTROL_LINK] ? part(wifi.up) : CONTROL_MESSAGE_NOT_ASKED,
+    };
+    return control_message_write_status(&status);
+}
+
+static char *write_tasks(void)
+{
+    const unsigned listed = s_meter->count < SYSTEM_METER_TASKS ? s_meter->count : SYSTEM_METER_TASKS;
+    control_message_task_t tasks[SYSTEM_METER_TASKS];
+    for (unsigned i = 0; i < listed; i++) {
+        const system_meter_task_t *t = &s_meter->tasks[i];
+        tasks[i] = (control_message_task_t){t->name, t->core, t->priority, t->cpu, t->stack_free};
+    }
+    return control_message_write_tasks(s_meter->count, tasks, listed);
+}
+
+static control_message_heap_t heap(system_meter_memory_t m) { return (control_message_heap_t){m.total, m.free, m.min_free, m.largest}; }
+
+static char *write_memory(void)
+{
+    const control_message_heap_t internal = heap(s_meter->internal), external = heap(s_meter->external);
+    const storage_fill_t fill = storage_fill_read();
+    return control_message_write_memory(&internal, &external, fill.settings, fill.identity);
+}
+
+static char *write_network(void)
+{
     internet_status_t internet;
     internet_read(&internet);
-    lte = (control_message_lte_t){internet.online, internet.seconds, internet.signal_dbm, internet.error};
-    return &lte;
+    control_connection_t server = {0}, wifi = {0};
+    if (s_connection[CONTROL_SERVER]) s_connection[CONTROL_SERVER](&server);
+    if (s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
+    const control_message_network_t network = {
+        .lte = {true, internet.online, internet.seconds, internet.error},
+        .server = {s_connection[CONTROL_SERVER] != NULL, server.up, server.seconds, server.error},
+        .wifi = {.known = s_connection[CONTROL_LINK] != NULL, .up = wifi.up},
+        .signal_dbm = internet.signal_dbm,
+        .clients = wifi.clients,
+        .link = s_send[CONTROL_LINK] != NULL,
+    };
+    return control_message_write_network(&network);
+}
+
+static const char *tell(char *(*write)(void), const char **text, control_message_result_t *result)
+{
+    if (s_meter) result->json = write();
+    if (result->json) return NULL;
+    *text = "Not enough memory";
+    return "failed";
 }
 
 static bool works_for(control_side_t side, const control_message_command_t *c)
@@ -326,7 +411,10 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
     case CONTROL_MESSAGE_CERT: return take_certificate(c, text, result);
     case CONTROL_MESSAGE_RESTART: return plan_restart(text);
-    case CONTROL_MESSAGE_NETWORK: result->lte = read_lte(); return NULL;
+    case CONTROL_MESSAGE_STATUS: return tell(write_status, text, result);
+    case CONTROL_MESSAGE_TASKS: return tell(write_tasks, text, result);
+    case CONTROL_MESSAGE_MEMORY: return tell(write_memory, text, result);
+    case CONTROL_MESSAGE_NETWORK: return tell(write_network, text, result);
     case CONTROL_MESSAGE_BLADE: {
         const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
         if (!error) s_blade_rpm = c->rpm;
@@ -366,8 +454,11 @@ static void receive_command(control_side_t side, const char *json)
     if (!error) error = obey(side, &command, &text, &result);
     free(command.data);
     char *ack = control_message_write_ack(&command, error, text, result, clock_now());
+    const bool only_read = result.json;
+    free(result.json);
     if (ack && s_send[side]) s_send[side]("cmd/ack", ack);
-    if (!command.id[0]) {
+    /* A repeated question gets a new answer. To keep up to 3 KB for each one would fill the memory. */
+    if (!command.id[0] || only_read) {
         free(ack);
         return;
     }
@@ -397,6 +488,20 @@ static bool restart_is_due(void)
     return s_mode.test == MOWER_MODE_NO_TEST && motors_off();
 }
 
+static void measure(void)
+{
+    static int64_t next;
+    if (esp_timer_get_time() < next) return;
+    next = esp_timer_get_time() + MEASURE_US;
+    system_meter_t *now = system_meter_read();
+    if (!now) return;
+    lock();
+    system_meter_t *old = s_meter;
+    s_meter = now;
+    unlock();
+    free(old);
+}
+
 static void run(void *arg)
 {
     TickType_t wake = xTaskGetTickCount();
@@ -417,6 +522,7 @@ static void run(void *arg)
         unlock();
         if (restart) esp_restart();
         for (int side = 0; side < CONTROL_SIDES; side++) if (wake_side[side]) wake_side[side]();
+        measure();
         if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS))) wake = xTaskGetTickCount();
     }
 }
@@ -433,6 +539,9 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_boot_init();
+    if (err == ESP_OK) err = storage_fill_init();
+    if (err == ESP_OK) err = gateway_link_power_init();
+    if (err == ESP_OK) err = gateway_link_version_init();
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
@@ -442,12 +551,22 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (!s_mutex || !s_remembered) return ESP_ERR_NO_MEM;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) s_new_limit[i] = -1;
     s_shown = show();
+    measure();
     return xTaskCreate(run, "control", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 esp_err_t control_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
 esp_err_t control_receive_init(void) { return control_init(); }
+
+esp_err_t control_connection_init(void) { return control_init(); }
+
+void control_connection_watch(control_side_t side, control_connection_read_t read)
+{
+    lock();
+    s_connection[side] = read;
+    unlock();
+}
 
 void control_open(control_side_t side, control_send_t send_message, control_wake_t wake)
 {

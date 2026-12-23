@@ -19,6 +19,9 @@ typedef enum {
     CONTROL_MESSAGE_CLEAR_FAULT,
     CONTROL_MESSAGE_SPEED_LIMIT,
     CONTROL_MESSAGE_CERT,
+    CONTROL_MESSAGE_STATUS,
+    CONTROL_MESSAGE_TASKS,
+    CONTROL_MESSAGE_MEMORY,
     CONTROL_MESSAGE_NETWORK,
     CONTROL_MESSAGE_RESTART
 } control_message_kind_t;
@@ -46,20 +49,52 @@ typedef struct {
     char *data; /* of cert, or NULL. The caller frees it. It can hold a private key: never print it */
 } control_message_command_t;
 
-typedef struct {
-    bool up;
-    uint32_t seconds;
-    int signal_dbm;    /* 0: not known */
-    const char *error; /* NULL: none */
-} control_message_lte_t;
-
-/* limits, or a key with its number, or the internet connection, or nothing */
+/* limits, or a key with its number, or JSON, or nothing */
 typedef struct {
     const float *limits;
     const char *key;
     uint32_t number;
-    const control_message_lte_t *lte;
+    char *json; /* the condition of the mower, from one of the functions below. The caller frees it */
 } control_message_result_t;
+
+typedef enum { CONTROL_MESSAGE_NOT_ASKED, CONTROL_MESSAGE_SILENT, CONTROL_MESSAGE_ANSWERS } control_message_part_t;
+
+typedef struct {
+    uint32_t uptime; /* s */
+    const char *reset;
+    bool clock;
+    float temperature, load[2]; /* NAN: unknown */
+    const char *gateway;        /* its version, or NULL */
+    const char *log_level;
+    bool crash_report;
+    control_message_part_t motors, gnss, gateway_board, modem, wifi;
+} control_message_status_t;
+
+typedef struct {
+    const char *name; /* at most 15 characters, and none that JSON must escape */
+    int core;         /* negative: both */
+    unsigned priority;
+    float cpu;
+    uint32_t stack_free;
+} control_message_task_t;
+
+typedef struct {
+    uint32_t total, free, min_free, largest;
+} control_message_heap_t;
+
+typedef struct {
+    bool known;
+    bool up;
+    uint32_t seconds;
+    const char *error; /* NULL: none */
+} control_message_connection_t;
+
+typedef struct {
+    control_message_connection_t lte, server, wifi; /* no seconds and no error of wifi */
+    int signal_dbm;                                 /* 0: not known */
+    int clients;
+    bool link;
+} control_message_network_t;
 
 typedef struct {
     double seq;
@@ -98,6 +133,15 @@ typedef struct {
 void control_message_read_command(const char *json, control_message_command_t *out);
 
 bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out);
+
+/* The results of the four commands that read the condition. The caller frees the texts. NULL without memory. */
+char *control_message_write_status(const control_message_status_t *status);
+
+char *control_message_write_tasks(unsigned count, const control_message_task_t *tasks, unsigned listed);
+
+char *control_message_write_memory(const control_message_heap_t *internal, const control_message_heap_t *external, float settings, float identity);
+
+char *control_message_write_network(const control_message_network_t *network);
 
 /* The caller frees the texts. NULL without memory. time is Unix time, or 0 while the clock is not set. */
 char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result, double time);

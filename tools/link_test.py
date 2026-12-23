@@ -35,6 +35,8 @@ import urllib.request
 
 # The name of the side in the state. `second` goes to the broker without the server, and only the simulated mower has it.
 CONNECTIONS = {"wifi": "link", "second": "server", "server": "server"}
+CONDITION = {"status": "uptime reset clock temperature load gateway log_level crash_report parts", "tasks": "count tasks",
+             "memory": "internal psram nvs", "network": "lte server ntrip wifi"}
 TIMEOUT = 0.4  # seconds from the last setpoint until the mower stops by itself
 OFF = (0, 0, 0)  # the directions of the left wheel, the right wheel and the blade
 PART = 2048  # characters of a certificate in one message
@@ -564,7 +566,10 @@ def set_idle(b):
             ("speed_limit", "bad_request", {"limits": {"manual": -1}}), ("speed_limit", "bad_request", {"limits": {"other": 1}}),
             ("dance", "unknown_cmd", {})):
         link.command(cmd, error, **parameters)
-    check("lte" in link.command("network")["result"], "the answer to network has no lte")
+    for cmd, fields in CONDITION.items():
+        result = link.command(cmd)["result"]
+        check(list(result) == fields.split(), f"the answer to {cmd} has the fields {' '.join(result)}")
+    check(len(link.command("tasks")["result"]["tasks"]) >= 10, "the answer to tasks has only a few tasks")
     before = link.last("state")["speed_limit"]["manual"]
     for value in (0.4, before):
         link.command("speed_limit", limits={"manual": value})
@@ -639,7 +644,7 @@ def set_control(b):
         since = time.monotonic()
         for cmd, error, parameters in (("manual_start", "not_in_control", {}), ("manual_stop", "not_in_control", {}),
                                        ("blade", "not_in_control", {"on": True, "rpm": 60}), ("restart", "not_in_control", {}),
-                                       ("clear_fault", "wrong_mode", {}), ("network", None, {})):
+                                       ("clear_fault", "wrong_mode", {}), ("tasks", None, {}), ("network", None, {})):
             two.command(cmd, error, **parameters)
             one.setpoint(0.05, 0)
         b.drive(0.5, (one, 0.05, 0), (two, -0.05, 0))

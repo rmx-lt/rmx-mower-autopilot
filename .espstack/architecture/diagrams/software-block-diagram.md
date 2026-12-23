@@ -140,6 +140,7 @@ flowchart TD
       n_modem_session ~~~ p_n_internet_task
     end
     n_bridge["bridge"]
+    n_processor["processor"]
     n_wifi["wifi"]
   end
   a_i2c_hub_motor_i2c --- n_motor_i2c
@@ -166,12 +167,14 @@ flowchart TD
   n_flash_storage --- n_power
   n_bridge --- n_modem_link
   n_certificates --- n_flash_storage
+  n_control --- n_processor
   n_control --- n_drive
   n_control --- n_power
   n_control --- n_positioning
   n_control --- n_flash_storage
   n_certificates --- n_control
   n_control --- n_online
+  n_control --- n_modem_link
   n_encoder --- n_motor_link
   n_certificates --- n_enrollment
   n_control --- n_enrollment
@@ -206,7 +209,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_gnss_uart,n_bridge_uart,n_flash_spi bus
   classDef driver stroke:#3fb950,stroke-width:2px
-  class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_wifi driver
+  class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_processor,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
   class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
   classDef device fill:none,stroke:#888

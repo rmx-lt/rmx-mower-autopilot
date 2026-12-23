@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, motor_bus, control_task, bridge_channels, enrollment_task, server_link_task.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, bridge_channels, motor_bus, control_task, enrollment_task, server_link_task.
 
 ```mermaid
 flowchart TD
@@ -74,6 +74,7 @@ flowchart TD
     n_network_time["network time"]
   end
   n_bridge_uart_driver["bridge uart driver"]
+  n_system_meter["system meter"]
   n_access_point_driver["access point driver"]
   n_wifi_sdio["SDMMC slot 1"]
   n_battery_adc["ADC1"]
@@ -93,6 +94,7 @@ flowchart TD
   n_certificate_keeper --> n_flash_store
   n_control_task --> n_mower_mode
   n_control_task --> n_control_message
+  n_control_task --> n_system_meter
   n_control_task --> n_motion_control
   n_control_task --> n_battery_monitor
   n_control_task --> n_gnss_receiver
@@ -100,6 +102,7 @@ flowchart TD
   n_control_task --> n_certificate_keeper
   n_control_task --> n_internet_task
   n_control_task --> n_network_time
+  n_control_task --> n_bridge_channels
   n_encoder_driver --> n_motor_bus
   n_enrollment_task --> n_code_state
   n_enrollment_task --> n_code_message
@@ -178,11 +181,11 @@ flowchart TD
   classDef main stroke-width:3px
   class n_main main
   classDef driver stroke:#3fb950,stroke-width:2px
-  class n_gnss_uart_driver,n_console_driver,n_button_driver,n_motor_output_driver,n_encoder_driver,n_battery_sensor_driver,n_motor_bus,n_flash_store,n_bridge_uart_driver,n_access_point_driver driver
+  class n_gnss_uart_driver,n_console_driver,n_button_driver,n_motor_output_driver,n_encoder_driver,n_battery_sensor_driver,n_motor_bus,n_flash_store,n_bridge_uart_driver,n_system_meter,n_access_point_driver driver
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_motor_bus,n_control_task,n_bridge_channels,n_enrollment_task,n_server_link_task shared
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task,n_server_link_task shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
   class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
 ```

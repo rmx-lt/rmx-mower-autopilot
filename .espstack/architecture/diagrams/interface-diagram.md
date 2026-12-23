@@ -69,12 +69,16 @@ flowchart LR
     h_control_receive["control_receive.h"]
     h_control_local["control_local.h"]
     h_control_borrow["control_borrow.h"]
+    h_control_connection["control_connection.h"]
     subgraph n_control_message["control message"]
       h_control_message["control_message.h"]
     end
     n_control_task["control task"]
     subgraph n_mower_mode["mower mode"]
       h_mower_mode["mower_mode.h"]
+    end
+    subgraph n_system_meter["system meter"]
+      h_system_meter["system_meter.h"]
     end
   end
   subgraph e_enrollment["enrollment (feature)"]
@@ -133,6 +137,7 @@ flowchart LR
     h_storage_password["storage_password.h"]
     h_storage_password_edit["storage_password_edit.h"]
     h_storage_boot["storage_boot.h"]
+    h_storage_fill["storage_fill.h"]
     h_storage_certificate["storage_certificate.h"]
     h_storage_identity["storage_identity.h"]
     n_flash_store["flash store"]
@@ -205,6 +210,7 @@ flowchart LR
   n_certificate_keeper --> h_storage_identity
   n_control_task --> h_mower_mode
   n_control_task --> h_control_message
+  n_control_task --> h_system_meter
   n_control_task --> h_motion
   n_control_task --> h_battery_last
   n_control_task --> h_gnss
@@ -212,11 +218,14 @@ flowchart LR
   n_control_task --> h_storage_edit
   n_control_task --> h_storage_list
   n_control_task --> h_storage_boot
+  n_control_task --> h_storage_fill
   n_control_task --> h_certificate
   n_control_task --> h_certificate_edit
   n_control_task --> h_internet
   n_control_task --> h_internet_clock
   n_control_task --> h_internet_motors
+  n_control_task --> h_gateway_link_version
+  n_control_task --> h_gateway_link_power
   n_encoder_driver --> h_motor_bus
   n_enrollment_task --> h_code_state
   n_enrollment_task --> h_code_message
@@ -243,6 +252,7 @@ flowchart LR
   n_link_server --> h_storage_password
   n_link_server --> h_control
   n_link_server --> h_control_receive
+  n_link_server --> h_control_connection
   n_main --> h_motion_start
   n_main --> h_control_start
   n_main --> h_gnss_start
@@ -276,6 +286,7 @@ flowchart LR
   n_server_link_task --> h_certificate_login
   n_server_link_task --> h_control
   n_server_link_task --> h_control_receive
+  n_server_link_task --> h_control_connection
   n_server_link_task --> h_enrollment_login
   n_server_link_task --> h_internet
   n_server_link_task --> h_internet_clock
@@ -313,6 +324,7 @@ flowchart LR
   n_control_task ==>|implements| h_control_receive
   n_control_task ==>|implements| h_control_local
   n_control_task ==>|implements| h_control_borrow
+  n_control_task ==>|implements| h_control_connection
   n_enrollment_task ==>|implements| h_enrollment_start
   n_enrollment_task ==>|implements| h_enrollment_page
   n_enrollment_task ==>|implements| h_enrollment_login
@@ -326,6 +338,7 @@ flowchart LR
   n_flash_store ==>|implements| h_storage_password
   n_flash_store ==>|implements| h_storage_password_edit
   n_flash_store ==>|implements| h_storage_boot
+  n_flash_store ==>|implements| h_storage_fill
   n_flash_store ==>|implements| h_storage_certificate
   n_flash_store ==>|implements| h_storage_identity
   n_certificate_keeper ==>|implements| h_certificate
@@ -353,7 +366,7 @@ flowchart LR
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
   class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_storage_identity,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors api
   classDef main stroke-width:3px
   class n_main main
 ```

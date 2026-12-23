@@ -22,7 +22,7 @@ bool sim_broker_answers = true, sim_broker_refuses, sim_broker_false, sim_broker
 int sim_broker_lost_answers;
 int sim_broker_restarts, sim_broker_logins, sim_broker_refusals, sim_broker_states;
 
-static char s_name[80], s_status[16], s_state[4097], s_answers[16384];
+static char s_name[80], s_status[16], s_state[4097], s_answers[262144];
 static struct { const char *end; char *text; bool kept; } s_messages[16];
 static int s_waiting;
 static TaskHandle_t s_task;

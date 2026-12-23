@@ -128,7 +128,7 @@ The rules are in [Mower-Protocol §18](Mower-Protocol#18-certificates-by-one-tim
 - The key and the certificates are in the partition `identity`. They stay after new firmware and after `idf.py flash`. An erase of the whole flash removes them, and then the mower needs a new code.
 - Both certificates are one entry in the flash, so a loss of power never leaves a new one next to an old one.
 - The mower stores certificates only when nobody controls it, because a write to the flash stops both processor cores for a moment. While somebody drives, the page still shows the code.
-- With less than 80 KB of free memory, the mower waits and does not ask the server.
+- With less than 95 KB of free memory, the mower waits and does not ask the server ([Memory for new connections](#memory-for-new-connections)).
 - Firmware before this change stored the link certificate in `nvs`, from a command over USB that does not exist any more. This firmware still reads it there. The first new certificate goes into `identity`, and the old one is removed. After that, the older firmware finds no certificate.
 
 When the server refuses the login certificate three times in a row, the mower also asks for new certificates ([Connection to the server](#connection-to-the-server)).
@@ -181,7 +181,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 - The speed limit also limits the turn rate: in a turn on the spot, no wheel is faster than the limit.
 - A new speed limit applies at once. It goes to the flash when the mower is idle and the motors have no power, because a write to the flash stops both processor cores for a moment.
 - The battery never blocks the mower: there is no battery fault, and no command or test is refused because of it. The voltage and the level are information.
-- At most three connections are open at a time, because each one takes about 35 KB of memory. With less than 80 KB free, the mower refuses a new one.
+- At most three connections are open at a time, because each one takes about 35 KB of memory. With less than 80 KB free, the mower refuses a new one, and the phone can try again. While the mower wants to log in at the server, this limit is 148 KB ([Memory for new connections](#memory-for-new-connections)).
 - A connection without a sign of life for 5 s ends. The mower then drops the messages that the lost client did not confirm. Without that, TCP keeps 25 KB for each lost client and repeats them for many minutes, and after about ten losses the mower refuses every connection.
 - A new client closes the older one with the WebSocket code 4001 and the reason `replaced`. A client that gets it must not connect again by itself.
 - While a client drives, another one has 0.2 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.4 s without a setpoint, and the setpoints wait while a connection opens.
@@ -313,6 +313,23 @@ Run `python tools/mower_test.py COM5 modem`. It takes about 30 s. During a start
 
 Result on the real boards on 2026-12-22: `AT` got `OK`. Three runs sent 99200 bytes each and got all of them back with 0 wrong. The longest motor control cycle stayed at 3.0 ms during the test, with the motors off.
 
+### Memory for new connections
+
+A connection needs much memory while it opens. Before each one, the mower looks at the free memory and subtracts the need of the connections that open at that moment. So two starts never count the same memory. At least 45 KB must stay free after it.
+
+| New connection | Needs | Limit |
+|---|---|---|
+| Login at the server | 68 KB | 113 KB |
+| Phone on the link over Wi-Fi | 35 KB | 80 KB |
+| Phone, while the mower wants to log in at the server | 35 KB | 148 KB |
+| Request for a code or a certificate | 50 KB | 95 KB |
+
+- The 45 KB are for the messages that a phone did not confirm yet (25 KB), for received data that waits (17 KB) and for short texts. The motor control takes no memory while it runs.
+- Without a connection to the server, the login goes before a new phone. A phone that is connected stays connected.
+- A connection that finds too little memory is refused, and it can try again. The motor control goes on.
+
+The numbers are estimates. https://github.com/rmx-lt/rmx-mower-autopilot/issues/115 measures them on the board. If the memory is too small, https://github.com/rmx-lt/rmx-mower-autopilot/issues/140 describes the external memory of the chip.
+
 ### Memory at the start
 
 The Wi-Fi driver `esp_hosted` takes its memory before `app_main`, from the first 131 KB of the internal memory. Then less than 1 KB of that part is free, and 436 KB in the other parts. With the internet connection open, 292 KB are free. ESP-IDF keeps the data for light sleep only in the first part, and the chip restarts without end when it does not fit. The mower never sleeps, so `CONFIG_PM_SLEEP_CLK_ICG_ENABLE` is off. Keep it off.
@@ -392,7 +409,7 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - The password of the NTRIP server is in no log, answer or state. It is in the flash without encryption, as the Wi-Fi password is. So a saved copy of the flash holds it.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
-- With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
+- With less than 113 KB of free memory, the mower does not log in and tries again later ([Memory for new connections](#memory-for-new-connections)).
 
 The tests ran on a computer, with the real server and a real Mosquitto with the access rules of the server: login, refused login, restart of the server and of the broker, lost line, and a second mower with the same name. After a lost line, the server showed the mower as offline after 22 s.
 

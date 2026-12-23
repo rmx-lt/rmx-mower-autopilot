@@ -4,6 +4,6 @@ id: certificate_keeper
 subsystem: certificates
 feature: certificate
 layer: product_functions
-description: Joins the parts of a new certificate, checks it, and replaces the stored one.
-idf_requires: [freertos, log]
-uses: [certificate_check.h, storage_certificate.h]
+description: Makes the key of the mower at the first start, checks new certificates, and replaces the stored ones.
+idf_requires: [bootloader_support, freertos, log]
+uses: [certificate_check.h, certificate_request.h, storage_certificate.h, storage_identity.h]

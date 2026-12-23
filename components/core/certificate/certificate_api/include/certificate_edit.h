@@ -22,9 +22,9 @@ bool certificate_edit_add(certificate_edit_t *edit, int part, int parts, const c
 
 void certificate_edit_drop(certificate_edit_t *edit);
 
-/* Replaces the stored certificate and drops the parts. ESP_ERR_INVALID_ARG if it is not usable, and why says what is wrong.
+/* Replaces the certificate of the link and drops the parts. The name must stay. ESP_ERR_INVALID_ARG if it is not usable, and why says what is wrong.
  * Writes the flash, which stops both cores for a moment: call it only while the motors are off. */
-esp_err_t certificate_edit_save(certificate_edit_t *edit, bool keep_name, const char **why);
+esp_err_t certificate_edit_save(certificate_edit_t *edit, const char **why);
 
 #ifdef __cplusplus
 }

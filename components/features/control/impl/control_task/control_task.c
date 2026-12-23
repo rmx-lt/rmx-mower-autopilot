@@ -5,11 +5,14 @@
 #include "certificate.h"
 #include "certificate_edit.h"
 #include "control.h"
+#include "control_borrow.h"
 #include "control_local.h"
 #include "control_message.h"
+#include "control_receive.h"
 #include "control_start.h"
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -28,6 +31,7 @@
 
 #define TICK_MS 20
 #define TICKS_PER_TELEMETRY 10
+#define RESTART_US 1000000 /* the answer reaches the other side before the connections end */
 #define PI 3.14159265f
 #define STANDS 0.5f /* turns per second of a shaft */
 #define UPDATE_SIGNAL_DBM -105 /* below it, a download breaks off again and again */
@@ -61,18 +65,22 @@ static mower_mode_t s_mode;
 static fault_t s_fault;
 static control_send_t s_send[CONTROL_SIDES];
 static control_wake_t s_wake[CONTROL_SIDES];
-static remembered_t s_remembered[REMEMBERED];
+static remembered_t *s_remembered; /* REMEMBERED of them. The driver of the Wi-Fi chip needs the static memory */
 static unsigned s_next_remembered;
 static float s_blade_rpm; /* counts while the blade is switched on */
 static float s_new_limit[CONTROL_MESSAGE_LIMITS]; /* not in flash yet, or negative */
 static certificate_edit_t s_new_cert; /* the parts that came over the link */
 static unsigned s_new_certs;
+static int64_t s_restart_us; /* 0: no restart */
 static shown_t s_shown;
 static update_status_t s_update;
 static bool s_update_told; /* its final ack is sent, and the flash does not know it yet */
 static motion_status_t s_motion;
 static battery_status_t s_battery;
 static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
+
+_Static_assert(CONTROL_MESSAGE_IN_IDLE == 1 << MOWER_MODE_IDLE && CONTROL_MESSAGE_IN_MANUAL == 1 << MOWER_MODE_MANUAL &&
+                   CONTROL_MESSAGE_IN_FAULT == 1 << MOWER_MODE_FAULT, "mower_mode_allows reads the modes of the messages");
 
 static void lock(void) { xSemaphoreTake(s_mutex, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_mutex); }
@@ -220,7 +228,7 @@ static bool fault_remains(void)
 /* Returns the error code of the ack, or NULL. */
 static const char *move(control_side_t side, mower_mode_command_t command, const char **text)
 {
-    if (command == MOWER_MODE_CLEAR_FAULT && s_mode.mode == MOWER_MODE_FAULT && fault_remains()) {
+    if (command == MOWER_MODE_CLEAR_FAULT && fault_remains()) {
         *text = s_fault.text;
         return s_fault.code;
     }
@@ -232,14 +240,9 @@ static const char *move(control_side_t side, mower_mode_command_t command, const
         s_fault = (fault_t){0};
         send_event("fault_cleared", NULL, NULL);
     }
-    switch (result) {
-    case MOWER_MODE_DONE: break;
-    case MOWER_MODE_WRONG_MODE: return "wrong_mode";
-    case MOWER_MODE_NOT_IN_CONTROL: return "not_in_control";
-    case MOWER_MODE_TEST_RUNS: *text = "A test over USB runs"; return "failed";
-    case MOWER_MODE_NO_SETPOINTS: *text = "The blade needs setpoints that arrive"; return "failed";
-    }
-    return NULL;
+    if (result == MOWER_MODE_DONE) return NULL;
+    *text = result == MOWER_MODE_TEST_RUNS ? "A test over USB runs" : "The blade needs setpoints that arrive";
+    return "failed";
 }
 
 static bool motors_off(void)
@@ -248,10 +251,8 @@ static bool motors_off(void)
     return true;
 }
 
-static const char *take_certificate(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
+static const char *take_certificate(const control_message_command_t *c, const char **text, control_message_result_t *result)
 {
-    if (side != CONTROL_LINK) return "unknown_cmd";
-    if (s_mode.mode == MOWER_MODE_MANUAL) return "wrong_mode";
     if (!certificate_edit_add(&s_new_cert, c->part, c->parts, c->data)) return "bad_request";
     if (c->part < c->parts) {
         *result = (control_message_result_t){.key = "part", .number = c->part};
@@ -263,7 +264,7 @@ static const char *take_certificate(control_side_t side, const control_message_c
         *text = "A test over USB runs, or the motors are not off yet";
         return "failed";
     }
-    const esp_err_t err = certificate_edit_save(&s_new_cert, true, text);
+    const esp_err_t err = certificate_edit_save(&s_new_cert, text);
     if (err != ESP_OK) return err == ESP_ERR_INVALID_ARG ? "bad_cert" : "failed";
     s_new_certs++;
     *result = (control_message_result_t){.key = "cert_until", .number = certificate_until()};
@@ -288,7 +289,6 @@ static bool shafts_stand(void)
 
 static const char *start_update(const control_message_command_t *c, const char **text, control_message_result_t *result)
 {
-    if (s_mode.mode != MOWER_MODE_IDLE) return "wrong_mode";
     if (s_mode.test != MOWER_MODE_NO_TEST) {
         *text = "A test over USB runs";
         return "failed";
@@ -309,11 +309,30 @@ static const char *start_update(const control_message_command_t *c, const char *
 
 static bool may_run_during_update(control_message_kind_t kind) { return kind == CONTROL_MESSAGE_STOP || kind == CONTROL_MESSAGE_NETWORK; }
 
-static const char *obey(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
+static bool works_for(control_side_t side, const control_message_command_t *c)
 {
-    if (side != CONTROL_SERVER && c->id[0] && strcmp(c->cmd, "ota") == 0) return "unknown_cmd";
-    if (c->kind == CONTROL_MESSAGE_BAD) return "bad_request";
-    if (c->kind == CONTROL_MESSAGE_UNKNOWN) return "unknown_cmd";
+    switch (c->rule.sides) {
+    case CONTROL_MESSAGE_ONLY_SERVER: return side == CONTROL_SERVER;
+    case CONTROL_MESSAGE_ONLY_LINK: return side == CONTROL_LINK;
+    case CONTROL_MESSAGE_EACH_SIDE: break;
+    }
+    return true;
+}
+
+static bool limits_fit(const control_message_command_t *c)
+{
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
+        if (c->change[i] == CONTROL_MESSAGE_SET && c->limit[i] > storage_list_item(SETTING_LIMIT_MAX + i).max) return false;
+    }
+    return true;
+}
+
+/* The errors that every command can have. Wiki Mower-Protocol fixes their order. NULL: none */
+static const char *refuse(control_side_t side, const control_message_command_t *c)
+{
+    if (!c->id[0]) return "bad_request";
+    if (c->kind == CONTROL_MESSAGE_UNKNOWN || !works_for(side, c)) return "unknown_cmd";
+    if (c->kind == CONTROL_MESSAGE_BAD || !limits_fit(c)) return "bad_request";
     if (c->expires_at) {
         const double now = clock_now();
         if (!now) return "no_clock";
@@ -321,13 +340,33 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     }
     update_read(&s_update);
     if (s_update.busy && !may_run_during_update(c->kind)) return "busy";
+    switch (mower_mode_allows(&s_mode, side, c->rule.modes, c->rule.without_control)) {
+    case MOWER_MODE_NOT_IN_CONTROL: return "not_in_control";
+    case MOWER_MODE_WRONG_MODE: return "wrong_mode";
+    default: return NULL;
+    }
+}
+
+static const char *plan_restart(const char **text)
+{
+    if (s_mode.test != MOWER_MODE_NO_TEST) {
+        *text = "A test over USB runs";
+        return "failed";
+    }
+    s_restart_us = esp_timer_get_time() + RESTART_US;
+    return NULL;
+}
+
+static const char *obey(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
+{
     switch (c->kind) {
-    case CONTROL_MESSAGE_OTA: return s_update.id[0] ? "busy" : start_update(c, text, result);
+    case CONTROL_MESSAGE_OTA: return s_update.id[0] || s_restart_us ? "busy" : start_update(c, text, result);
     case CONTROL_MESSAGE_STOP: return move(side, MOWER_MODE_STOP, text);
     case CONTROL_MESSAGE_MANUAL_START: return move(side, MOWER_MODE_MANUAL_START, text);
     case CONTROL_MESSAGE_MANUAL_STOP: return move(side, MOWER_MODE_MANUAL_STOP, text);
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
-    case CONTROL_MESSAGE_CERT: return take_certificate(side, c, text, result);
+    case CONTROL_MESSAGE_CERT: return take_certificate(c, text, result);
+    case CONTROL_MESSAGE_RESTART: return plan_restart(text);
     case CONTROL_MESSAGE_NETWORK: result->lte = read_lte(); return NULL;
     case CONTROL_MESSAGE_BLADE: {
         const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
@@ -335,9 +374,6 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
         return error;
     }
     default: break;
-    }
-    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
-        if (c->change[i] == CONTROL_MESSAGE_SET && c->limit[i] > storage_list_item(SETTING_LIMIT_MAX + i).max) return "bad_request";
     }
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
         if (c->change[i] == CONTROL_MESSAGE_SET) s_new_limit[i] = c->limit[i];
@@ -406,9 +442,15 @@ static void receive_command(control_side_t side, const char *json)
         free(command.data);
         return;
     }
+    /* Control does not notice that a closed side is gone. The sender repeats what got no answer. */
+    if (!s_send[side] && command.kind != CONTROL_MESSAGE_STOP) {
+        free(command.data);
+        return;
+    }
     const char *text = NULL;
     control_message_result_t result = {0};
-    const char *error = obey(side, &command, &text, &result);
+    const char *error = refuse(side, &command);
+    if (!error) error = obey(side, &command, &text, &result);
     free(command.data);
     answer(side, command.id, control_message_write_ack(&command, error, text, result, clock_now()));
 }
@@ -423,6 +465,15 @@ static void save_limits(void)
     }
 }
 
+/* Something can start in the time before the restart. True when all of it ended. */
+static bool restart_is_due(void)
+{
+    if (!s_restart_us || esp_timer_get_time() < s_restart_us) return false;
+    const char *text;
+    move(CONTROL_NONE, MOWER_MODE_STOP, &text);
+    return s_mode.test == MOWER_MODE_NO_TEST && motors_off();
+}
+
 static void run(void *arg)
 {
     TickType_t wake = xTaskGetTickCount();
@@ -434,6 +485,7 @@ static void run(void *arg)
         watch();
         expire(esp_timer_get_time());
         if (s_mode.moving) drive();
+        const bool restart = restart_is_due();
         save_limits();
         follow_update();
         send_changes();
@@ -441,6 +493,7 @@ static void run(void *arg)
         control_wake_t wake_side[CONTROL_SIDES];
         memcpy(wake_side, s_wake, sizeof wake_side);
         unlock();
+        if (restart) esp_restart();
         for (int side = 0; side < CONTROL_SIDES; side++) if (wake_side[side]) wake_side[side]();
         if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS))) wake = xTaskGetTickCount();
     }
@@ -449,7 +502,8 @@ static void run(void *arg)
 esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
-    esp_err_t err = motion_init();
+    esp_err_t err = certificate_init(); /* first: it can make a key, and the battery then uses the ADC for good */
+    if (err == ESP_OK) err = motion_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = internet_motors_init();
@@ -457,14 +511,14 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_boot_init();
-    if (err == ESP_OK) err = certificate_init();
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = update_init();
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
-    if (!s_mutex) return ESP_ERR_NO_MEM;
+    if (!s_remembered) s_remembered = calloc(REMEMBERED, sizeof *s_remembered);
+    if (!s_mutex || !s_remembered) return ESP_ERR_NO_MEM;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) s_new_limit[i] = -1;
     update_read(&s_update);
     if (s_update.id[0]) answer_update((control_message_result_t){.accepted = true}); /* the server can send the command again */
@@ -473,6 +527,8 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
 }
 
 esp_err_t control_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
+
+esp_err_t control_receive_init(void) { return control_init(); }
 
 void control_open(control_side_t side, control_send_t send_message, control_wake_t wake)
 {
@@ -493,7 +549,7 @@ void control_close(control_side_t side)
     unlock();
 }
 
-void control_receive(control_side_t side, const char *type, const char *json)
+void control_receive_message(control_side_t side, const char *type, const char *json)
 {
     lock();
     if (strcmp(type, "cmd") == 0) {
@@ -510,7 +566,9 @@ void control_receive(control_side_t side, const char *type, const char *json)
 
 esp_err_t control_local_init(void) { return control_init(); }
 
-bool control_local_take(void)
+esp_err_t control_borrow_init(void) { return control_init(); }
+
+bool control_borrow_take(void)
 {
     lock();
     update_read(&s_update);
@@ -519,7 +577,7 @@ bool control_local_take(void)
     return taken;
 }
 
-void control_local_release(void)
+void control_borrow_release(void)
 {
     lock();
     s_mode.test = MOWER_MODE_NO_TEST;

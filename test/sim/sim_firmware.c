@@ -4,10 +4,12 @@
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
+#include "../check.h"
+#include "sim.h"
 
 typedef struct { uint8_t data[SIM_IMAGE_MAX]; size_t size; esp_ota_img_states_t state; } place_t;
 
-const char *sim_flash_file;
+const char *sim_restart_file;
 static struct { place_t place[2]; int selected; } s_flash = {.place = {{.state = ESP_OTA_IMG_VALID}, {.state = ESP_OTA_IMG_INVALID}}};
 static int s_running;
 static bool s_open;
@@ -18,7 +20,7 @@ static bool is_good(const place_t *p) { return p->size > 0 && p->data[0] == 0xE9
 
 void sim_firmware_start(void)
 {
-    FILE *file = fopen(sim_flash_file, "rb");
+    FILE *file = fopen(sim_restart_file, "rb");
     if (!file || !fread(&s_flash, sizeof s_flash, 1, file) || !sim_nvs_read(file)) abort();
     fclose(file);
     place_t *p = &s_flash.place[s_flash.selected];
@@ -37,9 +39,15 @@ void sim_firmware_start_with(const uint8_t *image, size_t size)
     s_flash.place[0].size = size;
 }
 
+void (*sim_restart)(void);
 void esp_restart(void)
 {
-    FILE *file = sim_flash_file ? fopen(sim_flash_file, "wb") : NULL;
+    if (sim_restart) {
+        CHECK(sim_power(0) == 0 && sim_power(1) == 0 && sim_power(2) == 0);
+        sim_restart();
+        abort();
+    }
+    FILE *file = sim_restart_file ? fopen(sim_restart_file, "wb") : NULL;
     if (!file) abort();
     fwrite(&s_flash, sizeof s_flash, 1, file);
     sim_nvs_write(file);

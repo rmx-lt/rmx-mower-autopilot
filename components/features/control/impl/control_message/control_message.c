@@ -11,23 +11,16 @@
 #define MAX_PARTS 8
 #define MAX_PART 2048
 #define MAX_RPM 3000
+#define IDLE CONTROL_MESSAGE_IN_IDLE
+#define MANUAL CONTROL_MESSAGE_IN_MANUAL
+#define FAULT CONTROL_MESSAGE_IN_FAULT
+#define ANY (IDLE | MANUAL | FAULT)
 
 static const char *const s_limit[CONTROL_MESSAGE_LIMITS] = {"max", "transit", "edge", "fill", "manual"};
 
-static const struct { const char *name; control_message_kind_t kind; } s_commands[] = {
-    {"stop", CONTROL_MESSAGE_STOP},
-    {"manual_start", CONTROL_MESSAGE_MANUAL_START},
-    {"manual_stop", CONTROL_MESSAGE_MANUAL_STOP},
-    {"blade", CONTROL_MESSAGE_BLADE},
-    {"clear_fault", CONTROL_MESSAGE_CLEAR_FAULT},
-    {"speed_limit", CONTROL_MESSAGE_SPEED_LIMIT},
-    {"cert", CONTROL_MESSAGE_CERT},
-    {"network", CONTROL_MESSAGE_NETWORK},
-    {"ota", CONTROL_MESSAGE_OTA},
-};
-
-static bool read_limits(const cJSON *limits, control_message_command_t *out)
+static bool read_limits(const cJSON *root, control_message_command_t *out)
 {
+    const cJSON *limits = cJSON_GetObjectItemCaseSensitive(root, "limits");
     if (!cJSON_IsObject(limits) || !limits->child) return false;
     const cJSON *field;
     cJSON_ArrayForEach(field, limits) {
@@ -89,6 +82,24 @@ static bool read_blade(const cJSON *root, control_message_command_t *out)
     return true;
 }
 
+static const struct {
+    const char *name;
+    control_message_kind_t kind;
+    control_message_rule_t rule;
+    bool (*read)(const cJSON *root, control_message_command_t *out); /* the parameters. NULL: none */
+} s_commands[] = {
+    {"stop", CONTROL_MESSAGE_STOP, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"manual_start", CONTROL_MESSAGE_MANUAL_START, {CONTROL_MESSAGE_EACH_SIDE, IDLE, false}, NULL},
+    {"manual_stop", CONTROL_MESSAGE_MANUAL_STOP, {CONTROL_MESSAGE_EACH_SIDE, MANUAL, false}, NULL},
+    {"blade", CONTROL_MESSAGE_BLADE, {CONTROL_MESSAGE_EACH_SIDE, MANUAL, false}, read_blade},
+    {"clear_fault", CONTROL_MESSAGE_CLEAR_FAULT, {CONTROL_MESSAGE_EACH_SIDE, FAULT, true}, NULL},
+    {"speed_limit", CONTROL_MESSAGE_SPEED_LIMIT, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_limits},
+    {"cert", CONTROL_MESSAGE_CERT, {CONTROL_MESSAGE_ONLY_LINK, IDLE | FAULT, true}, read_part},
+    {"network", CONTROL_MESSAGE_NETWORK, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"restart", CONTROL_MESSAGE_RESTART, {CONTROL_MESSAGE_EACH_SIDE, IDLE | FAULT, false}, NULL},
+    {"ota", CONTROL_MESSAGE_OTA, {CONTROL_MESSAGE_ONLY_SERVER, IDLE, false}, read_update},
+};
+
 static control_message_kind_t read_kind(const cJSON *root, control_message_command_t *out)
 {
     const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "id"));
@@ -101,14 +112,11 @@ static control_message_kind_t read_kind(const cJSON *root, control_message_comma
     size_t i = 0;
     while (i < sizeof s_commands / sizeof *s_commands && strcmp(cmd, s_commands[i].name) != 0) i++;
     if (i == sizeof s_commands / sizeof *s_commands) return CONTROL_MESSAGE_UNKNOWN;
+    out->rule = s_commands[i].rule;
     const cJSON *expires = cJSON_GetObjectItemCaseSensitive(root, "expires_at");
     if (expires && !(cJSON_IsNumber(expires) && expires->valuedouble > 0)) return CONTROL_MESSAGE_BAD;
     out->expires_at = expires ? expires->valuedouble : 0;
-    if (s_commands[i].kind == CONTROL_MESSAGE_BLADE && !read_blade(root, out)) return CONTROL_MESSAGE_BAD;
-    if (s_commands[i].kind == CONTROL_MESSAGE_SPEED_LIMIT &&
-        !read_limits(cJSON_GetObjectItemCaseSensitive(root, "limits"), out)) return CONTROL_MESSAGE_BAD;
-    if (s_commands[i].kind == CONTROL_MESSAGE_OTA && !read_update(root, out)) return CONTROL_MESSAGE_BAD;
-    if (s_commands[i].kind == CONTROL_MESSAGE_CERT && !read_part(root, out)) return CONTROL_MESSAGE_BAD;
+    if (s_commands[i].read && !s_commands[i].read(root, out)) return CONTROL_MESSAGE_BAD;
     return s_commands[i].kind;
 }
 

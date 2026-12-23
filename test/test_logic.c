@@ -3,15 +3,21 @@
 #include "battery_level.h"
 #include "bridge_frame.h"
 #include "certificate_check.h"
+#include "certificate_request.h"
 #include "check.h"
 #include "firmware_file.h"
 #include "firmware_signature.h"
+#include "code_message.h"
+#include "code_page.h"
+#include "code_state.h"
+#include "mbedtls/x509_csr.h"
 #include "gnss_message.h"
 #include "gnss_seal.h"
 #include "motor_guard.h"
 #include "mower_mode.h"
 #include "name_answer.h"
 #include "psa/crypto.h"
+#include "server_state.h"
 #include "shaft_motion.h"
 #include "test_command.h"
 #include "test_sequence.h"
@@ -137,19 +143,20 @@ static void battery_tests(void)
 
 static void mode_tests(void)
 {
-    enum { SERVER = 1, LINK = 2 };
+    enum { SERVER = 1, LINK = 2, IDLE = 1 << MOWER_MODE_IDLE, MANUAL = 1 << MOWER_MODE_MANUAL, FAULT = 1 << MOWER_MODE_FAULT };
     const int64_t s = 1000000;
     mower_mode_t m = {0};
-    CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_BLADE_ON) == MOWER_MODE_WRONG_MODE);
-    CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_CLEAR_FAULT) == MOWER_MODE_WRONG_MODE);
+    CHECK(mower_mode_allows(&m, LINK, IDLE, false) == MOWER_MODE_DONE);
+    CHECK(mower_mode_allows(&m, LINK, MANUAL | FAULT, false) == MOWER_MODE_WRONG_MODE);
     CHECK(!mower_mode_steer(&m, LINK, 1, 1, 0, s));
 
     /* The side that started controls. The other one can only stop. */
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START) == MOWER_MODE_DONE && m.control == LINK);
-    CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START) == MOWER_MODE_WRONG_MODE);
-    CHECK(mower_mode_obey(&m, SERVER, MOWER_MODE_MANUAL_START) == MOWER_MODE_NOT_IN_CONTROL);
-    CHECK(mower_mode_obey(&m, SERVER, MOWER_MODE_MANUAL_STOP) == MOWER_MODE_NOT_IN_CONTROL);
-    CHECK(mower_mode_obey(&m, SERVER, MOWER_MODE_BLADE_ON) == MOWER_MODE_NOT_IN_CONTROL);
+    CHECK(mower_mode_allows(&m, LINK, MANUAL, false) == MOWER_MODE_DONE && mower_mode_allows(&m, LINK, IDLE, false) == MOWER_MODE_WRONG_MODE);
+    CHECK(mower_mode_allows(&m, SERVER, MANUAL, false) == MOWER_MODE_NOT_IN_CONTROL);
+    CHECK(mower_mode_allows(&m, SERVER, IDLE, false) == MOWER_MODE_NOT_IN_CONTROL); /* before the wrong mode */
+    CHECK(mower_mode_allows(&m, SERVER, IDLE | MANUAL, true) == MOWER_MODE_DONE);
+    CHECK(mower_mode_allows(&m, SERVER, FAULT, true) == MOWER_MODE_WRONG_MODE);
     CHECK(!mower_mode_steer(&m, SERVER, 1, 1, 0, s) && !mower_mode_lose(&m, SERVER) && !mower_mode_lend(&m));
 
     /* Setpoints: in order, and the count starts again after a timeout. */
@@ -170,7 +177,7 @@ static void mode_tests(void)
     mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START);
     mower_mode_fail(&m);
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_STOP) == MOWER_MODE_DONE && m.mode == MOWER_MODE_FAULT);
-    CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START) == MOWER_MODE_WRONG_MODE);
+    CHECK(mower_mode_allows(&m, LINK, IDLE, false) == MOWER_MODE_WRONG_MODE && mower_mode_allows(&m, LINK, FAULT, true) == MOWER_MODE_DONE);
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_CLEAR_FAULT) == MOWER_MODE_DONE && m.mode == MOWER_MODE_IDLE);
 
     /* A test over USB keeps the others away until it ended, also after a stop. */
@@ -191,7 +198,6 @@ static void command_tests(void)
     CHECK(c.kind == TEST_COMMAND_RUN && strcmp(c.name, "steps") == 0);
     c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
     CHECK(c.kind == TEST_COMMAND_WIFI && strlen(c.name) == 63);
-    CHECK(test_command_parse("cert").kind == TEST_COMMAND_CERT);
     CHECK(test_command_parse("position").kind == TEST_COMMAND_POSITION);
     const char *const bad[] = {"", "cert now", "run", "run steps now", "duty 1 2 3", "duty 1 2 3 x", "duty 1 2 3 nan", "duty 1 2 3 4 5",
                                "set kp", "stopp", "wifi", "wifi two words",
@@ -543,6 +549,190 @@ static void signature_tests(void)
     CHECK(!is_signed(image, size, FIRMWARE_KEY_SHA256));
 }
 
+static void request_tests(void)
+{
+    char *key = certificate_request_make_key(), *other = certificate_request_make_key();
+    CHECK(key && other && strcmp(key, other) != 0 && strstr(key, "PRIVATE KEY"));
+    char *request = certificate_request_write(key);
+    CHECK(request && strlen(request) <= 2048 && !strstr(request, "PRIVATE"));
+    /* The same key again, and it proves that the mower has it */
+    mbedtls_x509_csr read;
+    mbedtls_pk_context pair;
+    mbedtls_x509_csr_init(&read);
+    mbedtls_pk_init(&pair);
+    CHECK(mbedtls_x509_csr_parse(&read, (unsigned char *)request, strlen(request) + 1) == 0);
+    CHECK(mbedtls_pk_parse_key(&pair, (unsigned char *)key, strlen(key) + 1, NULL, 0) == 0 && mbedtls_pk_check_pair(&read.pk, &pair) == 0);
+    mbedtls_x509_csr_free(&read);
+    mbedtls_pk_free(&pair);
+    CHECK(!certificate_request_write("not a key"));
+    /* A certificate without a name of a mower is no login certificate. */
+    certificate_check_t c;
+    char *link = read_certificate("mower");
+    CHECK(strstr(certificate_check_read_login(link, link, NULL, &c), "another name"));
+    CHECK(strstr(certificate_check_read_login(link, key, NULL, &c), "does not fit"));
+    CHECK(certificate_check_read_login("", key, NULL, &c));
+    free(link);
+    free(request);
+    free(key);
+    free(other);
+}
+
+#define SECRET "kP3vX0c9T1mQ7yLr5uZbN8wEoH2sJdGfA6iVtRnC-_4"
+#define CODE(device, user, link, rest) "{\"device_code\":\"" device "\",\"user_code\":\"" user "\",\"link\":\"" link "\"," rest "}"
+#define TIMES "\"expires_in\":900,\"interval\":5"
+#define LINK "https://app.rmx.lt/approve#WDJB-MJHT"
+
+static void message_tests(void)
+{
+    const char *const server = "https://app.rmx.lt";
+    code_message_code_t c;
+    CHECK(code_message_read_code(CODE(SECRET, "WDJB-MJHT", LINK, TIMES), server, &c));
+    CHECK(strcmp(c.device_code, SECRET) == 0 && strcmp(c.user_code, "WDJB-MJHT") == 0 && strcmp(c.link, LINK) == 0 && c.expires_in_s == 900 && c.interval_s == 5);
+    /* What goes on the page cannot hold HTML, and the link stays on the server. */
+    const char *const bad[] = {
+        "", "[]", "{", "{}", CODE("short", "WDJB-MJHT", LINK, TIMES), CODE(SECRET "x", "WDJB-MJHT", LINK, TIMES),
+        CODE(SECRET, "WDJBMJHTX", LINK, TIMES), CODE(SECRET, "wdjb-mjht", LINK, TIMES), CODE(SECRET, "WDJB-MJH<", LINK, TIMES),
+        CODE(SECRET, "WDJB-MJHT", "https://app.rmx.lt.example.com/a", TIMES), CODE(SECRET, "WDJB-MJHT", "https://app.rmx.lt/\\\"><script>", TIMES),
+        CODE(SECRET, "WDJB-MJHT", "http://app.rmx.lt/a", TIMES), CODE(SECRET, "WDJB-MJHT", LINK, "\"expires_in\":900"),
+        CODE(SECRET, "WDJB-MJHT", LINK, "\"expires_in\":-1,\"interval\":5"), CODE(SECRET, "WDJB-MJHT", LINK, "\"expires_in\":1e99,\"interval\":5"),
+        CODE(SECRET, "WDJB-MJHT", LINK, "\"expires_in\":\"900\",\"interval\":5")};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) CHECK(!code_message_read_code(bad[i], server, &c));
+
+    char *text = code_message_write_ask("a\nb");
+    CHECK(strcmp(text, "{\"csr\":\"a\\nb\"}") == 0);
+    free(text);
+    text = code_message_write_collect("x");
+    CHECK(strcmp(text, "{\"device_code\":\"x\"}") == 0);
+    free(text);
+
+    code_message_certificates_t got;
+    CHECK(code_message_read_certificates("{\"name\":\"a\",\"login_cert\":\"b\\n\",\"link_cert\":\"c\"}", &got));
+    CHECK(strcmp(got.name, "a") == 0 && strcmp(got.login, "b\n") == 0 && strcmp(got.link, "c") == 0);
+    code_message_free(&got);
+    code_message_free(&got);
+    const char *const half[] = {"", "{}", "{\"name\":\"a\",\"login_cert\":\"b\"}", "{\"name\":\"\",\"login_cert\":\"b\",\"link_cert\":\"c\"}", "{\"name\":1,\"login_cert\":\"b\",\"link_cert\":\"c\"}"};
+    for (size_t i = 0; i < sizeof half / sizeof *half; i++) {
+        CHECK(!code_message_read_certificates(half[i], &got));
+        code_message_free(&got);
+    }
+}
+
+#define S 1000000LL
+
+static void code_state_tests(void)
+{
+    code_state_t s;
+    code_state_begin(&s);
+    CHECK(code_state_next(&s, true, true, 1 * S) == CODE_STATE_REST); /* nobody has the page open */
+    code_state_open(&s, 1 * S);
+    CHECK(code_state_next(&s, false, true, 2 * S) == CODE_STATE_REST && code_state_next(&s, true, false, 2 * S) == CODE_STATE_REST);
+    CHECK(code_state_next(&s, true, true, 2 * S) == CODE_STATE_ASK && code_state_next(&s, true, true, 17 * S) == CODE_STATE_REST);
+
+    /* The waiting time grows from 5 to 60 s, and an answer makes it short again. */
+    code_state_open(&s, 20 * S);
+    int64_t now = 20 * S;
+    const int waits[] = {5, 10, 20, 40, 60, 60};
+    for (int i = 0; i < 6; i++) {
+        code_state_take_answer(&s, CODE_STATE_ASK, i % 2 ? 503 : 0, 0, now);
+        code_state_open(&s, now + waits[i] * S - 1);
+        CHECK(s.trouble && code_state_next(&s, true, true, now + waits[i] * S - 1) == CODE_STATE_REST);
+        now += waits[i] * S;
+        CHECK(code_state_next(&s, true, true, now) == CODE_STATE_ASK);
+    }
+    code_state_take_code(&s, 900, 5, now);
+    CHECK(!s.trouble && code_state_minutes(&s, now) == 15 && code_state_minutes(&s, now + 841 * S) == 1 && code_state_minutes(&s, now + 900 * S) == 0);
+    CHECK(code_state_next(&s, true, true, now + 4 * S) == CODE_STATE_REST);
+    now += 1000 * S; /* the time is over: the mower still asks, because the approval can come in the last second */
+    CHECK(code_state_next(&s, true, true, now) == CODE_STATE_COLLECT);
+    code_state_take_answer(&s, CODE_STATE_COLLECT, 0, 0, now);
+    CHECK(code_state_next(&s, true, true, now + 5 * S - 1) == CODE_STATE_REST && code_state_next(&s, true, true, now + 5 * S) == CODE_STATE_COLLECT);
+    code_state_take_answer(&s, CODE_STATE_COLLECT, 429, 30, now);
+    CHECK(code_state_next(&s, true, true, now + 30 * S - 1) == CODE_STATE_REST && code_state_next(&s, true, true, now + 30 * S) == CODE_STATE_COLLECT);
+    code_state_take_answer(&s, CODE_STATE_COLLECT, 404, 0, now);
+    CHECK(s.phase == CODE_STATE_IDLE && code_state_next(&s, true, true, now) == CODE_STATE_REST);
+    code_state_open(&s, now);
+    CHECK(code_state_next(&s, true, true, now) == CODE_STATE_ASK);
+    /* 404 while it asks for a code is a wrong server, not an old code. */
+    code_state_take_answer(&s, CODE_STATE_ASK, 404, 0, now);
+    CHECK(s.trouble && code_state_next(&s, true, true, now) == CODE_STATE_REST);
+
+    /* The first load after a failure shows it, also after the page was open all the time. The second one starts again. */
+    code_state_take_answer(&s, CODE_STATE_ASK, 400, 0, now);
+    CHECK(s.phase == CODE_STATE_FAILED && code_state_next(&s, true, true, now + 100 * S) == CODE_STATE_REST);
+    code_state_open(&s, now);
+    CHECK(s.phase == CODE_STATE_FAILED && code_state_next(&s, true, true, now) == CODE_STATE_REST);
+    code_state_open(&s, now);
+    CHECK(s.phase == CODE_STATE_IDLE && code_state_next(&s, true, true, now) == CODE_STATE_ASK);
+}
+
+static void page_tests(void)
+{
+    /* The longest texts fit. */
+    char link[CODE_MESSAGE_LINK_SIZE] = {0};
+    memset(link, 'x', sizeof link - 1);
+    char *text = code_page_write(&(code_page_t){.kind = CODE_PAGE_WAITING, .refused = true, .code = "WDJB-MJHT", .link = link, .minutes = 1});
+    CHECK(strstr(text, "WDJB-MJHT") && strstr(text, "1 more minute.") && strstr(text, "no internet now") && strstr(text, "</html>"));
+    CHECK(strstr(text, "refused") < strstr(text, "WDJB-MJHT") && strstr(text, "refresh"));
+    free(text);
+}
+
+/* The s to the next login */
+static int wait_after(server_state_t *s, bool refused, int64_t now_s)
+{
+    server_state_end(s, refused, now_s * 1000000);
+    int wait = 0;
+    while (!server_state_is_due(s, (now_s + wait) * 1000000)) wait++;
+    CHECK(!server_state_is_up(s));
+    server_state_open(s);
+    return wait;
+}
+
+static void server_state_tests(void)
+{
+    server_state_t s = {0};
+    CHECK(server_state_is_due(&s, 0) && !server_state_is_up(&s));
+    server_state_end(&s, false, 0); /* nothing is open */
+    CHECK(server_state_is_due(&s, 0) && !s.tried);
+    server_state_open(&s);
+
+    /* Both the login and the server make the link. Each start counts, also at the same time. */
+    server_state_hear(&s, true, 0);
+    CHECK(s.links == 0);
+    server_state_connect(&s, 5);
+    CHECK(!server_state_is_up(&s));
+    server_state_hear(&s, true, 5);
+    server_state_hear(&s, true, 6); /* the same message again is no start */
+    CHECK(server_state_is_up(&s) && s.links == 1 && s.changed_us == 5);
+    CHECK(!server_state_is_ready(&s));
+    server_state_subscribe(&s);
+    CHECK(server_state_is_ready(&s));
+    server_state_hear(&s, false, 7);
+    CHECK(!server_state_is_ready(&s));
+    server_state_hear(&s, true, 7);
+    CHECK(server_state_is_up(&s) && s.links == 2);
+
+    /* 10 s, and failed logins in between do not start them again */
+    server_state_end(&s, false, 1000000);
+    server_state_open(&s);
+    server_state_subscribe(&s); /* a late answer of the connection before */
+    CHECK(!s.subscribed);
+    server_state_end(&s, false, 9000000);
+    CHECK(!server_state_is_lost(&s, 10999999) && server_state_is_lost(&s, 11000000));
+
+    static const int waits[] = {2, 4, 8, 16, 32, 60, 60}, refused[] = {60, 120, 240, 300, 300};
+    s = (server_state_t){.open = true};
+    for (int i = 0; i < 7; i++) CHECK(wait_after(&s, false, 100 * i) == waits[i]);
+    for (int i = 0; i < 5; i++) CHECK(wait_after(&s, true, 1000 + i) == refused[i]);
+    CHECK(s.refused);
+    CHECK(wait_after(&s, false, 2000) == 60 && !s.refused);
+    server_state_connect(&s, 3000000000);
+    CHECK(wait_after(&s, false, 3119) == 60); /* a short connection */
+    server_state_connect(&s, 4000000000);
+    CHECK(wait_after(&s, false, 4120) == 2);
+    server_state_hurry(&s);
+    CHECK(server_state_is_due(&s, 0));
+}
+
 int main(void)
 {
     CHECK(psa_crypto_init() == PSA_SUCCESS);
@@ -555,6 +745,11 @@ int main(void)
     mode_tests();
     sequence_tests();
     certificate_tests();
+    request_tests();
+    message_tests();
+    code_state_tests();
+    server_state_tests();
+    page_tests();
     name_tests();
     gnss_tests();
     frame_tests();

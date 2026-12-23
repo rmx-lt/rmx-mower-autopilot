@@ -1,18 +1,28 @@
 /* The firmware on a simulated mower: typed commands in, shaft movement and console text out. */
 #include <math.h>
 #include <string.h>
+#include <time.h>
 #include "battery.h"
 #include "battery_last.h"
 #include "certificate.h"
 #include "certificate_edit.h"
 #include "certificate_name.h"
+#include "certificate_new.h"
 #include "certificate_text.h"
+#include "cJSON.h"
 #include "check.h"
 #include "control.h"
+#include "certificate_login.h"
+#include "control_receive.h"
+#include "control_borrow.h"
 #include "control_local.h"
 #include "control_start.h"
 #include "direct_link.h"
 #include "drive_test.h"
+#include "enrollment_login.h"
+#include "enrollment_page.h"
+#include "enrollment_start.h"
+#include "esp_http_server.h"
 #include "gnss.h"
 #include "gnss_start.h"
 #include "gateway_link_data.h"
@@ -29,12 +39,17 @@
 #include "motion.h"
 #include "motion_duty.h"
 #include "motion_start.h"
+#include "server_link.h"
+#include "server_link_start.h"
 #include "sim.h"
+#include "sim_broker.h"
 #include "sim_gnss.h"
 #include "sim_gateway.h"
+#include "sim_server.h"
 #include "storage_boot.h"
 #include "storage_certificate.h"
 #include "storage_edit.h"
+#include "storage_identity.h"
 #include "storage_list.h"
 #include "storage_log.h"
 #include "storage_password.h"
@@ -104,15 +119,6 @@ static void send_certificate(const char *file)
     for (int i = 1; i <= parts; i++) send_part(file, i, parts, (i - 1) * 2048, 2048);
 }
 
-static void type_certificate(const char *file)
-{
-    static char lines[16384];
-    char *pem = read_certificate(file);
-    snprintf(lines, sizeof lines, "cert\r\n%send", pem);
-    free(pem);
-    type(lines, 1);
-}
-
 static bool all_off(void) { return sim_power(0) == 0 && sim_power(1) == 0 && sim_power(2) == 0; }
 
 static void run_all_sequences(void)
@@ -133,29 +139,14 @@ static void run_all_sequences(void)
 static void certificate_tests(void)
 {
     char name[CERTIFICATE_NAME_SIZE];
-    CHECK(!certificate_text_read() && certificate_until() == 0);
-    CHECK(!sim_link_open(NULL)); /* no certificate, no link */
-
-    /* The first one comes over USB. The key is never shown. */
-    type_certificate("mixed");
-    SAID("not changed: The key does not fit");
-    type_certificate("foreign");
-    SAID("not changed: The certificate is not for a name under direct.rmx.lt");
-    type("cert", 0.1);
-    type("not a certificate", 0.1);
-    type("stop", 0.1);
-    SAID("stopped");
-    type("cert", 6);
-    SAID("the line end did not come");
-    CHECK(certificate_until() == 0);
-    type_certificate("other");
-    SAID("the certificate is saved");
-    CHECK(!said("BEGIN") && !said("not understood"));
+    /* Older firmware stored it in another place. No command over USB changes it. */
+    CHECK(certificate_until() == 2087901296 && sim_has_old_certificate());
     certificate_name_read(name);
-    CHECK(strcmp(name, "mower-77.direct.rmx.lt") == 0);
-    type_certificate("mower"); /* another name is allowed here */
-    SAID("the certificate is saved");
-    CHECK(certificate_until() == 2087901296);
+    CHECK(strcmp(name, "mower-01.direct.rmx.lt") == 0);
+    type("cert", 1);
+    SAID("not understood");
+    type("help", 1);
+    CHECK(!said("\ncert "));
 
     /* The mower answers for the name in the certificate. */
     uint8_t question[512] = "\0\1\1\0\0\1\0\0\0\0\0\0\10mower-01\6direct\3rmx\2lt\0\0\1\0\1";
@@ -879,6 +870,770 @@ static void internet_tests(void)
     wait_online(40);
 }
 
+/* ---- certificates by one-time code */
+
+/* A person has the page open for this time. */
+static void watch(double seconds)
+{
+    for (double t = 0; t < seconds; t += 5) {
+        CHECK(sim_page(HTTP_GET, "/") == 200);
+        sim_run(seconds - t < 5 ? seconds - t : 5);
+    }
+}
+
+static bool shows(const char *text)
+{
+    CHECK(sim_page(HTTP_GET, "/") == 200);
+    CHECK(!strstr(sim_page_text(), "PRIVATE") && !strstr(sim_page_text(), "CERTIFICATE"));
+    CHECK(!sim_server_secret()[0] || !strstr(sim_page_text(), sim_server_secret()));
+    return strstr(sim_page_text(), text);
+}
+
+#define SHOWS(text) do { if (!shows(text)) { fprintf(stderr, "%s\n", sim_page_text()); CHECK(shows(text)); } } while (0)
+
+/* No secret is in the log. This ends each part, and the next one starts with an empty log. */
+static void check_log(void)
+{
+    CHECK(!said("-----BEGIN") && !said("PRIVATE KEY") && !said("approve#"));
+    CHECK(!sim_server_code()[0] || (!said(sim_server_code()) && !said(sim_server_secret())));
+    sim_clear();
+}
+
+/* The page stays open until the mower asked for a new code. */
+static void open_code(void)
+{
+    const int asks = sim_server_asks;
+    for (int i = 0; i < 20 && (sim_server_asks == asks || !shows(sim_server_code())); i++) watch(1);
+    CHECK(sim_server_asks == asks + 1);
+    SHOWS(sim_server_code());
+}
+
+static void expect_login(const char *file, uint32_t until)
+{
+    char *now = certificate_text_read(), *wanted = read_certificate(file);
+    CHECK(now && strcmp(now, wanted) == 0 && certificate_until() == until);
+    free(now);
+    free(wanted);
+}
+
+static void first_code_tests(void)
+{
+    /* The network is open without a certificate, and the page has only one address. */
+    CHECK(strcmp(sim_page_network, "ap1") == 0 && !certificate_text_read() && certificate_until() == 0 && !sim_link_open(NULL));
+    CHECK(sim_page(HTTP_POST, "/") == 405 && sim_page(HTTP_GET, "/link") == 404 && sim_page(HTTP_GET, "/index.html") == 404);
+    SHOWS("Waiting for the internet");
+    SHOWS("The mower has no internet");
+    SHOWS("http-equiv=\"refresh\" content=\"5\"");
+    sim_internet = false;
+    sim_run(20);
+    sim_internet = true;
+    wait_online(170);
+    sim_run(60);
+    CHECK(sim_server_asks == 0); /* nobody has the page open */
+
+    open_code();
+    CHECK(sim_server_asks == 1);
+    SHOWS("https://app.rmx.lt/approve#");
+    SHOWS("5 more minutes");
+    CHECK(!strstr(sim_page_text(), "refused"));
+
+    /* The person leaves the page: the mower still asks every 5 s and the time of the answer. */
+    const int collects = sim_server_collects;
+    sim_run(60);
+    CHECK(sim_server_collects - collects >= 8 && sim_server_collects - collects <= 12);
+    sim_internet_dead = true;
+    sim_run(70);
+    SHOWS(sim_server_code());
+    sim_internet = false;
+    sim_run(1);
+    SHOWS("The mower has no internet now");
+    sim_internet = true;
+    wait_online(170);
+    CHECK(sim_server_asks == 1);
+
+    /* The code ends. A new one comes only with an open page. */
+    char old[10];
+    strcpy(old, sim_server_code());
+    sim_run(300);
+    CHECK(sim_server_asks == 1);
+    const int ended = sim_server_collects;
+    sim_run(60);
+    CHECK(sim_server_collects == ended);
+    open_code();
+    CHECK(!shows(old));
+    watch(330);
+    CHECK(sim_server_asks == 3 && shows(sim_server_code())); /* with an open page it comes by itself */
+    check_log();
+}
+
+static void lost_answer_tests(void)
+{
+    wait_online(30);
+    /* The answer with the code is lost: the person sees that, and then the next code. */
+    int asks = sim_server_asks;
+    sim_server_lost = 1;
+    watch(17);
+    SHOWS("The server does not answer");
+    watch(10);
+    CHECK(sim_server_asks == asks + 2);
+    SHOWS(sim_server_code());
+
+    /* Too many requests, with and without a time to wait */
+    sim_server_status = 429;
+    sim_server_retry_after = 100;
+    sim_run(8);
+    int collects = sim_server_collects;
+    sim_run(90);
+    CHECK(sim_server_collects == collects);
+    sim_server_retry_after = 0;
+    sim_server_status = 500;
+    sim_run(12);
+    CHECK(sim_server_collects > collects);
+    sim_run(100);
+    collects = sim_server_collects;
+    sim_run(180);
+    CHECK(sim_server_collects - collects >= 2 && sim_server_collects - collects <= 3); /* one each 60 s */
+    sim_server_status = 302;
+    sim_run(62);
+    CHECK(shows(sim_server_code()));
+    sim_server_status = 400;
+    sim_run(62);
+    sim_server_status = 0;
+    SHOWS("Failed"); /* a second load is a new try */
+    CHECK(strstr(sim_page_text(), "The server refused the request") && !strstr(sim_page_text(), "refresh"));
+
+    /* Not enough memory for the encryption: the mower waits, and does not ask. */
+    asks = sim_server_asks;
+    sim_free_memory = 60000;
+    watch(20);
+    CHECK(sim_server_asks == asks);
+    sim_free_memory = 200000;
+    watch(30);
+    CHECK(sim_server_asks == asks + 1);
+    check_log();
+}
+
+/* The person approves, and the mower does not take what the server gives. */
+static void refuse(const char *why)
+{
+    if (!shows(sim_server_code())) open_code();
+    sim_server_name = sim_server_name ? sim_server_name : "mower-01";
+    sim_run(9);
+    if (!said(why)) fprintf(stderr, "%s", sim_output());
+    CHECK(said(why));
+    SHOWS("Failed");
+    CHECK(strstr(sim_page_text(), why) && !strstr(sim_page_text(), "refresh"));
+    const int asks = sim_server_asks;
+    sim_run(30);
+    CHECK(sim_server_asks == asks);
+    sim_server_name = NULL;
+    sim_server_link = "mower";
+    sim_server_until = "20360101000000";
+    sim_server_other_key = false;
+    open_code(); /* the next load is a new try */
+    check_log();
+}
+
+static void wrong_certificate_tests(void)
+{
+    sim_server_other_key = true;
+    refuse("The key does not fit the certificate");
+    sim_server_link = "mixed";
+    refuse("The key does not fit the certificate");
+    sim_server_link = "other";
+    refuse("The certificate is for another name");
+    sim_server_name = "mower-02";
+    refuse("The certificate is for another name");
+    sim_server_until = "20260102000000";
+    refuse("A certificate ended");
+    sim_server_link = "ended";
+    refuse("A certificate ended");
+    sim_flash_full = true;
+    refuse("The certificates cannot be stored");
+    sim_flash_full = false;
+}
+
+static void good_certificate_tests(void)
+{
+    /* The person approves while the mower drives: the certificates wait, because the flash stops the motors. */
+    sim_type("duty 50 50 0 20");
+    sim_run(1);
+    sim_server_name = "mower-01";
+    sim_server_lost = 1; /* and the first answer with them is lost */
+    sim_run(16);
+    CHECK(sim_power(0) == 50 && certificate_until() == 0);
+    sim_run(30);
+    expect_login("mower", 2087901296);
+    CHECK(sim_saves_while_moving == 0);
+    SHOWS("Done");
+    SHOWS("This is mower-01.");
+    CHECK(sim_link_open(NULL)); /* without a restart */
+    sim_link_leave();
+    const int asks = sim_server_asks, collects = sim_server_collects;
+    watch(60);
+    CHECK(sim_server_asks == asks && sim_server_collects == collects);
+    char *login = storage_identity_get_login();
+    CHECK(login && strstr(login, "BEGIN CERTIFICATE") && !strstr(login, "PRIVATE"));
+    free(login);
+    check_log();
+}
+
+/* The broker refuses the login of the mower this many times, and then not any more. */
+static void refuse_login(int times)
+{
+    const int before = sim_broker_refusals;
+    sim_broker_refuses = true;
+    sim_broker_kick = sim_broker_has_mower();
+    for (int i = 0; i < 4000 && sim_broker_refusals < before + times; i++) sim_run(0.1);
+    CHECK(sim_broker_refusals == before + times);
+    sim_broker_refuses = false;
+}
+
+static void wait_login(double seconds)
+{
+    for (double t = 0; t < seconds && !sim_broker_has_mower(); t += 0.1) sim_run(0.1);
+    CHECK(sim_broker_has_mower());
+}
+
+static void refused_login_tests(void)
+{
+    const int asks = sim_server_asks;
+    refuse_login(2);
+    wait_login(20);
+    refuse_login(2); /* two and two are not three in a row */
+    SHOWS("Done");
+    wait_login(100);
+    SHOWS("Done");
+    CHECK(sim_server_asks == asks);
+    sim_server_name = NULL;
+    refuse_login(3);
+    sim_broker_refuses = true;
+    SHOWS("The server refused the login certificate");
+    open_code();
+    SHOWS("The server refused the login certificate");
+    expect_login("mower", 2087901296); /* it keeps them */
+    CHECK(sim_link_open(NULL));
+    sim_link_leave();
+    sim_broker_refuses = false;
+    wait_login(301); /* a login that works ends it, and the code is not used any more */
+    SHOWS("Done");
+    const int collects = sim_server_collects;
+    sim_run(20);
+    CHECK(sim_server_collects == collects);
+    refuse_login(3);
+    sim_broker_refuses = true;
+    open_code();
+
+    /* A wrong certificate leaves the old ones. */
+    sim_server_link = "mixed";
+    refuse("The key does not fit the certificate");
+    expect_login("mower", 2087901296);
+
+    /* The new ones replace both, also with another name. */
+    sim_server_name = "mower-77";
+    sim_server_link = "other";
+    sim_server_until = "20350101000000";
+    sim_run(10);
+    expect_login("other", 2114380800);
+    SHOWS("This is mower-77.");
+    sim_broker_refuses = false; /* the mower logs in with the new one at once */
+    wait_login(301);
+    CHECK(strcmp(sim_broker_name(), "mower-77") == 0);
+    check_log();
+}
+
+static void ended_certificate_tests(void)
+{
+    /* The clock is after the end of the login certificate, and before the end of the one of the link. */
+    sim_clock_shift_s = 2051222400LL + 86400 * 30 - time(NULL); /* 2035-01-31 */
+    sim_server_name = NULL;
+    open_code();
+    CHECK(!strstr(sim_page_text(), "refused"));
+    sim_server_name = "mower-01";
+    sim_server_link = "next";
+    sim_server_until = "20450101000000";
+    sim_run(10);
+    expect_login("next", 2114380800);
+    SHOWS("This is mower-01.");
+    check_log();
+
+    /* A certificate over the direct link leaves the login certificate. */
+    CHECK(sim_link_open(NULL));
+    sim_run(1);
+    send_certificate("mower");
+    HEARD("\"cert_until\":2087901296");
+    sim_link_leave();
+    SHOWS("Done");
+}
+
+static void enrollment_tests(void)
+{
+    wait_online(30);
+    wrong_certificate_tests();
+    good_certificate_tests();
+    refused_login_tests();
+    ended_certificate_tests();
+    CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
+    sim_flash_file("flash.bin", true);
+}
+
+static bool reported(const char *text) { return strstr(sim_broker_state(), text) != NULL; }
+
+static bool answered(const char *text) { return strstr(sim_broker_answers_text(), text) != NULL; }
+#define ANSWERED(text) do { if (!answered(text)) { fprintf(stderr, "%s\n", sim_broker_answers_text()); CHECK(answered(text)); } } while (0)
+
+/* As command(), but from the server. The waiting time of the mower for its answers is 0.1 s. */
+static void order(const char *cmd)
+{
+    char text[4096];
+    sim_broker_clear();
+    snprintf(text, sizeof text, "{\"id\":\"s-%d\",\"cmd\":\"%s}", ++s_command, cmd);
+    sim_broker_send(text, false);
+    sim_run(0.25);
+}
+
+static int count_answers(void)
+{
+    int n = 0;
+    for (const char *c = sim_broker_answers_text(); (c = strchr(c, '\n')); c++) n++;
+    return n;
+}
+
+/* The mower gets its certificates and logs in, without a restart. */
+static void log_in(void)
+{
+    open_code();
+    sim_server_name = "mower-01";
+    sim_run(10);
+    wait_login(5);
+    sim_run(0.5);
+}
+
+static void server_command_tests(void)
+{
+    wait_online(30);
+    log_in();
+    order("stop\"");
+    ANSWERED("\"cmd\":\"stop\",\"ok\":true,\"state\":\"done\",\"time\":1");
+    order("dance\"");
+    ANSWERED("\"error\":\"unknown_cmd\"");
+    order("job_start\",\"version\":\"1.2.3\"");
+    ANSWERED("\"error\":\"unknown_cmd\"");
+    order("network\"");
+    ANSWERED("\"lte\":{\"up\":true");
+
+    /* The order of the errors: a command that belongs to the other connection is not known, whatever its parameters are. */
+    order("cert\"");
+    ANSWERED("\"error\":\"unknown_cmd\"");
+    order("speed_limit\",\"expires_at\":1,\"limits\":{\"manual\":1001}");
+    ANSWERED("\"error\":\"bad_request\"");
+    order("manual_stop\",\"expires_at\":1");
+    ANSWERED("\"error\":\"expired\"");
+    order("manual_stop\"");
+    ANSWERED("\"error\":\"wrong_mode\"");
+
+    /* Not a command, one that is too long, one that is too deep, and the longest good one. */
+    const char *const junk[] = {"hello", "[]", "{\"cmd\":\"stop\"}", "{\"id\":\"a b\",\"cmd\":\"stop\"}",
+                                "{\"id\":\"d\",\"cmd\":\"stop\",\"x\":[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]}"};
+    for (size_t i = 0; i < sizeof junk / sizeof *junk; i++) {
+        sim_broker_clear();
+        sim_broker_send(junk[i], false);
+        sim_run(0.25);
+        ANSWERED("{\"id\":\"\",");
+        ANSWERED("bad_request");
+        CHECK(count_answers() == 1);
+    }
+    static char text[6000];
+    for (int size = 4096; size <= 5000; size += 904) {
+        const int start = sprintf(text, "{\"id\":\"long-%d\",\"cmd\":\"stop\",\"note\":\"", size);
+        memset(text + start, 'x', size - start - 2);
+        strcpy(text + size - 2, "\"}");
+        sim_broker_clear();
+        sim_broker_send(text, false);
+        sim_run(0.25);
+        ANSWERED(size == 4096 ? "\"id\":\"long-4096\",\"cmd\":\"stop\",\"ok\":true" : "bad_request");
+        CHECK(count_answers() == 1);
+    }
+
+    /* A command that the broker kept does not run. */
+    sim_broker_clear();
+    sim_broker_send("{\"id\":\"kept\",\"cmd\":\"speed_limit\",\"limits\":{\"edge\":0.1}}", true);
+    sim_run(0.25);
+    CHECK(count_answers() == 0 && !reported("\"edge\":0.1"));
+
+    /* The answer is lost. The server repeats the command, and it does not run again: the phone changed the limit in between. */
+    sim_broker_lost_answers = 1;
+    order("speed_limit\",\"limits\":{\"edge\":0.2}");
+    CHECK(count_answers() == 0 && reported("\"edge\":0.2"));
+    CHECK(sim_link_open(NULL));
+    command("speed_limit\",\"limits\":{\"edge\":0.3}");
+    s_command -= 2;
+    order("speed_limit\",\"limits\":{\"edge\":0.2}");
+    ANSWERED("\"ok\":true,\"state\":\"done\",\"result\":{\"max\":1,\"transit\":0.8,\"edge\":0.2");
+    CHECK(count_answers() == 1 && reported("\"edge\":0.3"));
+
+    /* The same id from the other side is another command, and each side gets only its own answers. */
+    sim_broker_clear();
+    char same[64];
+    snprintf(same, sizeof same, "{\"type\":\"cmd\",\"data\":{\"id\":\"s-%d\",\"cmd\":\"stop\"}}", s_command);
+    s_command++;
+    sim_clear();
+    sim_link_send(same);
+    sim_run(0.25);
+    HEARD("\"cmd\":\"stop\",\"ok\":true");
+    CHECK(count_answers() == 0);
+
+    /* The phone drives. The server can only stop the mower, and that takes no longer than a stop of the phone. */
+    command("manual_start\"");
+    steer(0.2, 0, 1);
+    order("manual_stop\"");
+    ANSWERED("not_in_control");
+    order("manual_start\""); /* also in the wrong mode */
+    ANSWERED("not_in_control");
+    steer(0.2, 0, 1);
+    CHECK(sim_shaft[0].speed > 1);
+    sim_broker_clear();
+    sim_broker_send("{\"id\":\"now\",\"cmd\":\"stop\"}", false);
+    sim_run(0.05);
+    CHECK(all_off());
+    sim_run(0.2);
+    ANSWERED("\"id\":\"now\",\"cmd\":\"stop\",\"ok\":true");
+    CHECK(reported("\"mode\":\"idle\",\"control\":null"));
+
+    /* The mower counts the server as lost, but its line works: only a stop gets through. */
+    sim_broker_server = false;
+    sim_run(11);
+    command("manual_start\"");
+    steer(0.2, 0, 0.5);
+    order("speed_limit\",\"limits\":{\"edge\":0.2}");
+    CHECK(count_answers() == 0 && !heard("\"edge\":0.2"));
+    order("stop\"");
+    CHECK(all_off() && count_answers() == 0);
+    sim_broker_server = true;
+    sim_run(0.3);
+    s_command--;
+    order("stop\"");
+    ANSWERED("\"ok\":true");
+    CHECK(count_answers() == 1);
+    CHECK(sim_mutex_errors == 0);
+}
+
+/* The last answer without its id and what changes with the time, as text to free */
+static char *read_answer(const char *text)
+{
+    const char *last = NULL;
+    for (const char *c = text; (c = strstr(c, "{\"id\":")); c++) last = c;
+    CHECK(last);
+    cJSON *ack = cJSON_Parse(last);
+    CHECK(ack);
+    cJSON_DeleteItemFromObject(ack, "id");
+    cJSON_DeleteItemFromObject(ack, "time");
+    cJSON_DeleteItemFromObject(cJSON_GetObjectItem(cJSON_GetObjectItem(ack, "result"), "lte"), "seconds");
+    char *plain = cJSON_PrintUnformatted(ack);
+    cJSON_Delete(ack);
+    return plain;
+}
+
+static void steer_from(control_side_t side)
+{
+    static int seq;
+    char text[64];
+    snprintf(text, sizeof text, "{\"seq\":%d,\"v\":0.2,\"w\":0}", ++seq);
+    control_receive_message(side, "drive", text); /* the topic for it comes with issue 86 */
+    sim_run(0.05);
+}
+
+/* The same commands from each side, in the same modes, with the same answers and the same state after each. */
+static void same_command_tests(void)
+{
+    static const struct { const char *cmd, *answer; } step[] = {
+        {"stop\"", "\"state\":\"done\""},
+        {"manual_stop\"", "wrong_mode"},
+        {"blade\",\"on\":false", "wrong_mode"},
+        {"clear_fault\"", "wrong_mode"},
+        {"network\"", "\"lte\":{\"up\":true"},
+        {"dance\"", "unknown_cmd"},
+        {"job_start\"", "unknown_cmd"},
+        {"path_start\"", "unknown_cmd"},
+        {"speed_limit\"", "bad_request"},
+        {"speed_limit\",\"limits\":{\"manual\":-1}", "bad_request"},
+        {"speed_limit\",\"limits\":{\"manual\":0.6,\"edge\":null}", "\"manual\":0.6"},
+        {"manual_start\",\"expires_at\":1", "expired"},
+        {"manual_start\"", "\"state\":\"done\""},
+        {"manual_start\"", "wrong_mode"},
+        {"restart\"", "wrong_mode"},
+        {"clear_fault\"", "wrong_mode"},
+        {"blade\",\"on\":true,\"rpm\":900", "setpoints"},
+        {NULL, "drive"},
+        {"blade\",\"on\":true", "bad_request"},
+        {NULL, "drive"},
+        {"blade\",\"on\":true,\"rpm\":900", "\"state\":\"done\""},
+        {NULL, "drive"},
+        {"speed_limit\",\"limits\":{\"manual\":0.7}", "\"manual\":0.7"},
+        {"blade\",\"on\":false", "\"state\":\"done\""},
+        {"manual_stop\"", "\"state\":\"done\""},
+        {"manual_start\"", "\"state\":\"done\""},
+        {NULL, "fault"},
+        {"manual_start\"", "wrong_mode"},
+        {"stop\"", "\"state\":\"done\""},
+        {"clear_fault\"", "\"state\":\"done\""},
+        {"clear_fault\"", "wrong_mode"},
+    };
+    enum { STEPS = sizeof step / sizeof *step };
+    char *answer[STEPS] = {0}, *mode[STEPS] = {0};
+    wait_online(30);
+    log_in();
+    CHECK(sim_link_open(NULL));
+    for (int from_server = 0; from_server < 2; from_server++) {
+        const control_side_t side = from_server ? CONTROL_SERVER : CONTROL_LINK;
+        for (int i = 0; i < STEPS; i++) {
+            if (!step[i].cmd && strcmp(step[i].answer, "drive") == 0) {
+                for (int n = 0; n < 10; n++) steer_from(side);
+                CHECK(sim_shaft[0].speed > 1);
+                continue;
+            }
+            if (!step[i].cmd) {
+                sim_shaft[0].blocked = true;
+                for (int n = 0; n < 60; n++) steer_from(side);
+                sim_shaft[0].blocked = false;
+                CHECK(reported("\"mode\":\"fault\"") && all_off());
+                continue;
+            }
+            if (from_server) order(step[i].cmd);
+            else command(step[i].cmd);
+            sim_run(0.25);
+            char *now = read_answer(from_server ? sim_broker_answers_text() : sim_link_output());
+            if (!strstr(now, step[i].answer) || (from_server && strcmp(now, answer[i]) != 0)) {
+                fprintf(stderr, "%s: %s, over Wi-Fi %s\n", step[i].cmd, now, answer[i] ? answer[i] : "not yet");
+                CHECK(!"the same answer");
+            }
+            cJSON *state = cJSON_Parse(sim_broker_state());
+            const char *word = cJSON_GetStringValue(cJSON_GetObjectItem(state, "mode"));
+            if (from_server) CHECK(strcmp(word, mode[i]) == 0);
+            else mode[i] = strdup(word);
+            cJSON_Delete(state);
+            if (from_server) free(now);
+            else answer[i] = now;
+        }
+    }
+
+    /* The other side cannot restart a mower that somebody drives. */
+    command("manual_start\"");
+    order("restart\"");
+    ANSWERED("not_in_control");
+    command("stop\"");
+    CHECK(sim_mutex_errors == 0);
+}
+
+static void wait_requests(int count, double seconds)
+{
+    for (int i = 0; i < seconds * 20 && sim_broker_requests < count; i++) sim_run(0.05);
+    CHECK(sim_broker_requests >= count);
+}
+
+/* The way of a new firmware over the connection to the server. test_update has the rest. */
+static void server_update_tests(void)
+{
+    static uint8_t image[0x20000];
+    sim_broker_refuses_files = true;
+    wait_online(30);
+    log_in();
+    SAID("the broker refuses the topic fw/chunk");
+    order("ota\",\"version\":\"1.1.0\"");
+    ANSWERED("accepted");
+    sim_run(20);
+    CHECK(sim_broker_requests == 0); /* no answer can come */
+    sim_broker_refuses_files = false;
+    sim_broker_kick = true;
+    wait_requests(1, 40);
+    sim_run(1);
+    ANSWERED("download_failed");
+    CHECK(sim_broker_part == 0);
+
+    /* The server goes away in the middle, and then the line. The mower does not start again from the first part. */
+    sim_broker_file_size = read_firmware("1.1.0", image, sizeof image);
+    sim_broker_file = image;
+    order("ota\",\"version\":\"1.1.0\"");
+    while (sim_broker_part < 2) sim_run(0.02);
+    sim_broker_server = false;
+    sim_run(30);
+    CHECK(!answered("failed"));
+    sim_broker_server = true;
+    const int before = sim_broker_requests;
+    while (sim_broker_part < 5) sim_run(0.02);
+    CHECK(sim_broker_requests < before + 6);
+    sim_internet_dead = true;
+    sim_run(30);
+    order("stop\"");
+    sim_internet_dead = false;
+    sim_run(60);
+    ANSWERED("\"cancelled\"");
+    ANSWERED("\"cmd\":\"stop\",\"ok\":true");
+
+    /* All parts come. The sim has no file for a restart, so the test ends there. */
+    const int logins = sim_broker_logins;
+    order("restart\"");
+    ANSWERED("\"done\"");
+    order("ota\",\"version\":\"1.1.0\"");
+    ANSWERED("\"busy\"");
+    CHECK(logins == sim_broker_logins && sim_mutex_errors == 0 && sim_saves_while_moving == 0);
+}
+
+static const char *s_restarted_by;
+static void end_at_restart(void)
+{
+    CHECK(storage_settings_get(SETTING_LIMIT_MANUAL) == 0.55f && sim_saves_while_moving == 0);
+    printf("restart from %s: all passed\n", s_restarted_by);
+    fflush(stdout);
+    _Exit(0);
+}
+
+/* The mower answers, waits until everything stands and the limits are stored, and restarts. Ends the program. */
+static void restart_command_tests(const char *side)
+{
+    const bool from_server = strcmp(side, "server") == 0;
+    s_restarted_by = side;
+    wait_online(30);
+    log_in();
+    CHECK(sim_link_open(NULL));
+    type("run steps", 0.5);
+    if (from_server) order("restart\"");
+    else command("restart\"");
+    if (from_server) ANSWERED("A test over USB runs");
+    else HEARD("A test over USB runs");
+    type("stop", 4);
+    if (from_server) order("restart\"");
+    else command("restart\"");
+    if (from_server) ANSWERED("\"cmd\":\"restart\",\"ok\":true,\"state\":\"done\"");
+    else HEARD("\"cmd\":\"restart\",\"ok\":true,\"state\":\"done\"");
+    sim_restart = end_at_restart;
+    /* A person starts to drive in this second. */
+    command("speed_limit\",\"limits\":{\"manual\":0.55}");
+    command("manual_start\"");
+    steer(0.2, 0, 0.5);
+    CHECK(sim_shaft[0].speed > 1);
+    steer(0.2, 0, 2);
+    CHECK(!"a restart");
+}
+
+static void server_tests(void)
+{
+    wait_online(30);
+    sim_run(0.2);
+    type("status", 0.1);
+    SAID("server: offline for ");
+    SAID("no login certificate");
+    CHECK(sim_broker_logins == 0);
+
+    log_in();
+    CHECK(strcmp(sim_broker_name(), "mower-01") == 0 && strcmp(sim_broker_status(), "online") == 0);
+    CHECK(sim_broker_states == 1 && reported("\"protocol\":\"0.4\"") && reported("\"boot\":1") && reported("\"mode\":\"idle\""));
+    type("status", 0.1);
+    SAID("server: online for ");
+    sim_clear();
+
+    /* A change of the state goes to the server too, and nothing else does. */
+    CHECK(sim_link_open(NULL));
+    command("manual_start\"");
+    steer(0.2, 0, 1);
+    CHECK(sim_broker_states == 2 && reported("\"mode\":\"manual\"") && reported("\"control\":\"link\""));
+
+    /* The server restarts within milliseconds, twice: each one is a new link. */
+    sim_broker_restarts = 1;
+    steer(0.2, 0, 0.5);
+    CHECK(sim_broker_states == 3);
+    sim_broker_server = false;
+    steer(0.2, 0, 0.5);
+    sim_broker_server = true;
+    steer(0.2, 0, 0.5);
+    CHECK(sim_broker_states == 4 && !said("lost"));
+
+    /* The line is dead while a person drives: no gap in the driving, also while the mower writes to the dead line. */
+    sim_clear();
+    sim_internet_dead = true;
+    steer(0.2, 0, 2);
+    command("blade\",\"on\":true,\"rpm\":1000");
+    for (int i = 0; i < 40; i++) {
+        steer(0.2, 0, 1);
+        CHECK(sim_shaft[0].speed > 1 && !heard("drive_timeout"));
+    }
+    CHECK(!sim_broker_has_mower() && strcmp(sim_broker_status(), "offline") == 0);
+    sim_link_leave();
+    SAID("lost");
+    sim_internet_dead = false;
+    wait_online(200);
+    wait_login(5);
+    sim_run(0.5);
+    CHECK(strcmp(sim_broker_status(), "online") == 0 && reported("\"mode\":\"idle\""));
+
+    /* Less than 10 s without the server is no lost link, more is one. */
+    sim_clear();
+    sim_broker_server = false;
+    sim_run(9);
+    CHECK(!said("lost"));
+    sim_run(2);
+    SAID("lost");
+    type("status", 0.1);
+    SAID("the server is offline");
+    sim_broker_server = true;
+    const int states = sim_broker_states;
+    sim_run(0.5);
+    CHECK(sim_broker_states == states + 1);
+
+    /* A broker with a wrong certificate, and one that does not answer: no refusals. */
+    sim_broker_false = true;
+    sim_broker_kick = true;
+    sim_run(200);
+    CHECK(!sim_broker_has_mower());
+    type("status", 0.1);
+    SAID("the server does not answer");
+    sim_broker_false = false;
+    sim_broker_answers = false;
+    sim_run(200);
+    sim_broker_answers = true;
+    SHOWS("Done");
+    wait_login(85);
+
+    /* A second mower with the same name: the waiting times grow to 60 s. */
+    sim_run(130);
+    int logins = sim_broker_logins;
+    for (int i = 0; i < 3000; i++) {
+        if (sim_broker_has_mower()) sim_broker_kick = true;
+        sim_run(0.1);
+    }
+    CHECK(sim_broker_logins - logins >= 7 && sim_broker_logins - logins <= 10);
+    wait_login(65);
+    sim_run(130); /* a connection that stays makes the next wait short */
+    sim_broker_kick = true;
+    sim_run(0.2);
+    wait_login(4);
+
+    /* Not enough memory for both connections: the direct link goes first. */
+    sim_free_memory = 100000;
+    sim_broker_kick = true;
+    sim_run(10);
+    CHECK(!sim_broker_has_mower() && sim_link_open(NULL));
+    sim_link_leave();
+    type("status", 0.1);
+    SAID("not enough memory");
+    sim_free_memory = 200000;
+    wait_login(65);
+
+    CHECK(!said("mower-01"));
+    check_log();
+    CHECK(sim_mutex_errors == 0);
+}
+
+/* After a restart, the keys and the certificates of the test before are there. */
+static void restart_tests(void)
+{
+    expect_login("mower", 2087901296);
+    wait_online(30);
+    watch(30);
+    SHOWS("This is mower-01.");
+    CHECK(sim_server_asks == 0);
+}
+
 static void gateway_tests(void)
 {
     CHECK(gateway_link_start_init(1, 1) == ESP_OK && gateway_link_version_init() == ESP_OK && gateway_link_power_init() == ESP_OK);
@@ -962,7 +1717,15 @@ static void gateway_tests(void)
 
 int main(int count, char **arguments)
 {
+    const char *only = count > 1 ? arguments[1] : "";
     sim_sda_stuck = true;
+    if (strcmp(only, "restart") == 0) {
+        sim_flash_file("flash.bin", false);
+    } else if (!only[0] || strcmp(only, "internet") == 0) { /* the others start without a certificate */
+        char *old = read_certificate("mower");
+        sim_store_old_certificate(old);
+        free(old);
+    }
     sim_boot();
     sim_run(1);
     SAID("motor side ready");
@@ -978,6 +1741,9 @@ int main(int count, char **arguments)
     CHECK(storage_boot_init() == ESP_OK && storage_boot_count() == 1);
     CHECK(storage_password_init() == ESP_OK && storage_password_edit_init() == ESP_OK && storage_certificate_init() == ESP_OK);
     CHECK(certificate_init() == ESP_OK && certificate_edit_init() == ESP_OK && certificate_name_init() == ESP_OK && certificate_text_init() == ESP_OK);
+    CHECK(certificate_new_init() == ESP_OK && storage_identity_init() == ESP_OK && control_borrow_init() == ESP_OK);
+    CHECK(enrollment_start_init(1, 1) == ESP_OK && enrollment_page_init() == ESP_OK && enrollment_login_init() == ESP_OK);
+    CHECK(control_receive_init() == ESP_OK && certificate_login_init() == ESP_OK && server_link_start_init(1, 1, 1, 1) == ESP_OK && server_link_init() == ESP_OK);
 
     /* The network opens only with a stored password, and the password is never shown. */
     SAID("no Wi-Fi network");
@@ -1006,9 +1772,18 @@ int main(int count, char **arguments)
     SAID("motor side: ready, fault: none");
     SAID("battery 12.7");
 
-    if (count > 1) { /* takes long, so it runs beside the others */
-        internet_tests();
-        puts("internet: all passed");
+    if (only[0]) { /* takes long, so it runs beside the others */
+        if (strcmp(only, "internet") == 0) internet_tests();
+        else if (strcmp(only, "first_code") == 0) first_code_tests();
+        else if (strcmp(only, "lost_answer") == 0) lost_answer_tests();
+        else if (strcmp(only, "enrollment") == 0) enrollment_tests();
+        else if (strcmp(only, "server") == 0) server_tests();
+        else if (strcmp(only, "server_commands") == 0) server_command_tests();
+        else if (strcmp(only, "server_update") == 0) server_update_tests();
+        else if (strcmp(only, "same_commands") == 0) same_command_tests();
+        else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);
+        else restart_tests();
+        printf("%s: all passed\n", only);
         fflush(stdout);
         _Exit(0);
     }

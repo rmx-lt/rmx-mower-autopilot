@@ -5,9 +5,9 @@
 #endif
 #include "check.h"
 #include "control.h"
+#include "control_receive.h"
 #include "esp_system.h"
 #include "motion.h"
-#include "psa/crypto.h"
 #include "sim.h"
 #include "sim_firmware.h"
 #include "sim_gateway.h"
@@ -47,14 +47,11 @@ static bool request(const char *json)
 
 static void take_image(const char *name) { s_size = read_firmware(name, s_image, sizeof s_image); }
 
-static void put32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = v >> 8 * i; }
-
 /* Answers the open request, as wiki Mower-Protocol 12 says. */
 static void serve(void)
 {
     char id[64], file[140];
     unsigned part;
-    size_t n;
     if (!s_request[0] || s_silent) return;
     CHECK(sscanf(s_request, "{\"request_id\":\"%63[^\"]\",\"file\":\"%139[^\"]\",\"chunk\":%u}", id, file, &part) == 3);
     s_request[0] = 0;
@@ -66,20 +63,11 @@ static void serve(void)
         update_link_receive_error(text);
         return;
     }
-    uint8_t m[64 + 4096] = {'R', 'M', 'F', 'W', 1, 1, 64};
-    const size_t from = part * 4096, length = s_size - from < 4096 ? s_size - from : 4096;
-    put32(m + 8, part);
-    put32(m + 12, (s_size + 4095) / 4096);
-    put32(m + 16, s_size);
-    put32(m + 20, length);
-    memcpy(m + 64, s_image + from, length);
-    CHECK(psa_hash_compute(PSA_ALG_SHA_256, s_image, s_size, m + 32, 32, &n) == PSA_SUCCESS);
-    uint8_t hash[32];
-    update_link_receive_chunk(m, 64 + length); /* the answer to another request */
-    CHECK(psa_hash_compute(PSA_ALG_SHA_256, (uint8_t *)id, strlen(id), hash, 32, &n) == PSA_SUCCESS);
-    memcpy(m + 24, hash, 8);
+    uint8_t m[SIM_PART_MAX];
+    update_link_receive_chunk(m, write_part(m, s_image, s_size, "other", part)); /* the answer to another request */
+    const size_t size = write_part(m, s_image, s_size, id, part);
     if ((int)part == s_break) m[100] ^= 1;
-    update_link_receive_chunk(m, 64 + length);
+    update_link_receive_chunk(m, size);
 }
 
 static void run(double seconds)
@@ -96,7 +84,7 @@ static void command(control_side_t side, const char *cmd)
     char text[400];
     s_heard[0] = 0;
     snprintf(text, sizeof text, "{\"id\":\"c%d\",\"cmd\":\"%s}", ++s_command, cmd);
-    control_receive(side, "cmd", text);
+    control_receive_message(side, "cmd", text);
 }
 
 static void steer(double v, double seconds)
@@ -105,7 +93,7 @@ static void steer(double v, double seconds)
     for (int i = 0; i < seconds * 10; i++) {
         char text[64];
         snprintf(text, sizeof text, "{\"seq\":%d,\"v\":%g,\"w\":0}", ++seq, v);
-        control_receive(CONTROL_LINK, "drive", text);
+        control_receive_message(CONTROL_LINK, "drive", text);
         run(0.1);
     }
 }
@@ -187,7 +175,7 @@ static void refuse(void)
     HEARD("\"done\"");
     steer(0.5, 3);
     command(CONTROL_SERVER, "ota\",\"version\":\"1.1.0\"");
-    HEARD("wrong_mode");
+    HEARD("not_in_control");
     command(CONTROL_LINK, "manual_stop\"");
     CHECK(sim_shaft[2].speed > 10);
     order("");
@@ -398,7 +386,7 @@ static const struct { const char *name; void (*run)(void); int result; bool fres
 
 int main(int count, char **arguments)
 {
-    sim_flash_file = "update_flash.bin";
+    sim_restart_file = "update_flash.bin";
     for (size_t i = 0; i < sizeof s_step / sizeof *s_step; i++) {
         if (count > 1) {
             if (strcmp(arguments[1], s_step[i].name) != 0) continue;

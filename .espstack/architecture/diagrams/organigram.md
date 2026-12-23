@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, update_task, motor_bus, bridge_channels, control_task, flash_spi.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, update_task, motor_bus, control_task, bridge_channels, enrollment_task, server_link_task, flash_spi.
 
 ```mermaid
 flowchart TD
@@ -42,7 +42,6 @@ flowchart TD
     n_firmware_file["firmware file"]
     n_firmware_signature["firmware signature"]
     n_update_task["update task"]
-    n_update_topics["update topics"]
   end
   subgraph n_control["control"]
     n_control_message["control message"]
@@ -54,10 +53,24 @@ flowchart TD
     n_link_server["link server"]
     n_name_answer["name answer"]
     n_name_server["name server"]
+    n_page_server["page server"]
   end
   subgraph n_certificates["certificates"]
     n_certificate_check["certificate check"]
     n_certificate_keeper["certificate keeper"]
+    n_certificate_request["certificate request"]
+  end
+  subgraph n_enrollment["enrollment"]
+    n_code_message["code message"]
+    n_code_page["code page"]
+    n_code_state["code state"]
+    n_enrollment_task["enrollment task"]
+    n_server_request["server request"]
+  end
+  subgraph n_reporting["reporting"]
+    n_broker_session["broker session"]
+    n_server_link_task["server link task"]
+    n_server_state["server state"]
   end
   subgraph n_modem_link["modem link"]
     n_bridge_channels["bridge channels"]
@@ -84,6 +97,7 @@ flowchart TD
   n_bridge_channels --> n_bridge_frame
   n_bridge_channels --> n_bridge_uart_driver
   n_certificate_keeper --> n_certificate_check
+  n_certificate_keeper --> n_certificate_request
   n_certificate_keeper --> n_flash_store
   n_control_task --> n_mower_mode
   n_control_task --> n_control_message
@@ -96,6 +110,14 @@ flowchart TD
   n_control_task --> n_network_time
   n_control_task --> n_update_task
   n_encoder_driver --> n_motor_bus
+  n_enrollment_task --> n_code_state
+  n_enrollment_task --> n_code_message
+  n_enrollment_task --> n_code_page
+  n_enrollment_task --> n_server_request
+  n_enrollment_task --> n_certificate_keeper
+  n_enrollment_task --> n_control_task
+  n_enrollment_task --> n_internet_task
+  n_enrollment_task --> n_network_time
   n_gnss_receiver --> n_gnss_message
   n_gnss_receiver --> n_gnss_uart_driver
   n_internet_task --> n_modem_session
@@ -105,6 +127,7 @@ flowchart TD
   n_link_server --> n_access_point_driver
   n_link_server --> n_link_encryption
   n_link_server --> n_name_server
+  n_link_server --> n_page_server
   n_link_server --> n_flash_store
   n_link_server --> n_control_task
   n_main --> n_motion_control
@@ -113,6 +136,8 @@ flowchart TD
   n_main --> n_bridge_channels
   n_main --> n_internet_task
   n_main --> n_update_task
+  n_main --> n_enrollment_task
+  n_main --> n_server_link_task
   n_main --> n_test_runner
   n_main --> n_link_server
   n_modem_session --> n_bridge_channels
@@ -129,12 +154,22 @@ flowchart TD
   n_motor_output_driver --> n_motor_bus
   n_name_server --> n_name_answer
   n_name_server --> n_certificate_keeper
+  n_page_server --> n_enrollment_task
+  n_server_link_task --> n_server_state
+  n_server_link_task --> n_broker_session
+  n_server_link_task --> n_certificate_keeper
+  n_server_link_task --> n_control_task
+  n_server_link_task --> n_enrollment_task
+  n_server_link_task --> n_internet_task
+  n_server_link_task --> n_network_time
+  n_server_link_task --> n_update_task
   n_test_runner --> n_test_command
   n_test_runner --> n_test_sequence
   n_test_runner --> n_modem_test
   n_test_runner --> n_bridge_channels
   n_test_runner --> n_internet_task
   n_test_runner --> n_network_time
+  n_test_runner --> n_server_link_task
   n_test_runner --> n_motion_control
   n_test_runner --> n_battery_monitor
   n_test_runner --> n_gnss_receiver
@@ -142,12 +177,10 @@ flowchart TD
   n_test_runner --> n_console_driver
   n_test_runner --> n_button_driver
   n_test_runner --> n_flash_store
-  n_test_runner --> n_certificate_keeper
   n_update_task --> n_firmware_file
   n_update_task --> n_firmware_signature
   n_update_task --> n_firmware_place
   n_update_task --> n_flash_store
-  n_update_topics --> n_update_task
   n_access_point_driver --> n_wifi_sdio
   n_battery_sensor_driver --> n_battery_adc
   n_bridge_uart_driver --> n_bridge_uart
@@ -165,9 +198,9 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_update_task,n_motor_bus,n_bridge_channels,n_control_task,n_flash_spi shared
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_update_task,n_motor_bus,n_control_task,n_bridge_channels,n_enrollment_task,n_server_link_task,n_flash_spi shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_firmware,n_control,n_link,n_certificates,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_firmware,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
   classDef owner_driver fill:#8884,stroke:#3fb950,stroke-width:2px
   class n_flash_storage owner_driver
 ```
@@ -182,4 +215,8 @@ flowchart TD
 | `gateway` | bridge_channels | Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version. |
 | `internet` | internet_task | Restarts the modem, opens the internet connection, checks it, and repairs it. |
 | `update` | update_task | Downloads and checks a new version, restarts into it, and starts the old one again if the new one does not reach the server. |
+| `code` | enrollment_task | Asks the server for a code and for the certificates, and stores them. |
+| `login` | server_link_task | Opens the connection to the server, sends the status, the state and the answers, and opens it again. |
+| `mqtt` | broker_session | The task of esp-mqtt, while a connection is open. It reads and writes the MQTT messages, and gives each command to control at once. |
+| `page` | page_server | The web server of ESP-IDF for the page with the code. |
 | `modem` | modem_session | Gives the bytes of the modem to esp_modem, while a session is open. |

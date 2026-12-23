@@ -12,18 +12,21 @@ context:
     - {id: satellites, kind: system, description: The navigation satellites.}
     - {id: mower, kind: device, description: "The mower itself: wheels, blade and battery."}
     - {id: gateway, kind: device, description: The gateway board with the LTE modem.}
+    - {id: server, kind: system, description: "The server at app.rmx.lt and mqtt.rmx.lt, over the internet connection."}
   flows:
     - {from: tester, to: computer, data: commands}
     - {from: computer, to: system, data: commands}
     - {from: system, to: computer, data: "live values, test results"}
     - {from: tester, to: system, data: start button}
     - {from: phone, to: system, data: "driving commands, new certificate"}
-    - {from: system, to: phone, data: "state, wheel speeds, battery"}
+    - {from: system, to: phone, data: "state, wheel speeds, battery, page with the code"}
     - {from: satellites, to: system, data: navigation signals}
     - {from: system, to: mower, data: motor power}
     - {from: mower, to: system, data: "shaft angles, battery voltage"}
     - {from: system, to: gateway, data: "modem bytes, power key, questions"}
     - {from: gateway, to: system, data: "modem bytes, modem state, pause, version"}
+    - {from: system, to: server, data: "certificate request, question for the certificates, status, state"}
+    - {from: server, to: system, data: "one-time code, certificates, server status"}
 hardware:
   processor: ESP32-P4
   description: >-
@@ -62,7 +65,7 @@ hardware:
       name: GNSS module
       bus: gnss_uart
       description: "WTRTK-980 with a UM980 receiver. It sends nothing until it is told to: https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#commands-for-the-position"
-    - {id: flash_memory, name: flash, bus: flash_spi, description: "Holds the firmware in two places, the settings, the certificate and the last test record."}
+    - {id: flash_memory, name: flash, bus: flash_spi, description: "Holds the firmware in two places, the settings, the certificates with their keys and the last test record."}
     - id: gateway_board
       name: gateway board
       bus: bridge_uart
@@ -89,3 +92,17 @@ interfaces:
     other_side: [rmx-mower-gateway]
     between: [gateway]
     description: "Wiki Mower-Protocol §14."
+  - id: certificate_service
+    name: Certificates by one-time code
+    change: evolving
+    owner: blade-of-grass
+    other_side: [rmx-server-app]
+    between: [server]
+    description: "Wiki Mower-Protocol §18."
+  - id: server_link
+    name: Server link
+    change: evolving
+    owner: blade-of-grass
+    other_side: [rmx-server-app]
+    between: [server]
+    description: "MQTT over TLS on port 8884, wiki Mower-Protocol §2 to §7."

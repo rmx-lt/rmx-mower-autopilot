@@ -6,8 +6,8 @@
 #include <time.h>
 #include "battery.h"
 #include "button_driver.h"
-#include "certificate_edit.h"
 #include "console_driver.h"
+#include "control_borrow.h"
 #include "control_local.h"
 #include "drive_test.h"
 #include "esp_app_desc.h"
@@ -25,6 +25,7 @@
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
+#include "server_link.h"
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -46,7 +47,6 @@
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */
 #define BUTTON_MIN_US 1000000
 #define BUTTON_MAX_US 4000000
-#define CERTIFICATE_WAIT_US 5000000
 #define MODEM_OFF_MS 3000 /* wiki Mower-Gateway-SIM7600 */
 
 typedef struct {
@@ -83,14 +83,13 @@ typedef struct {
     result_t result[MAX_STEPS];
 } record_t;
 
-typedef enum { IDLE, COUNTDOWN, RUNNING, CERTIFICATE, MODEM } state_t;
+typedef enum { IDLE, COUNTDOWN, RUNNING, MODEM } state_t;
 
 static TaskHandle_t s_task;
 static state_t s_state;
 static record_t s_record;
 static row_t *s_rows; /* only during a run */
 static uint32_t s_max_rows;
-static certificate_edit_t s_certificate;
 static battery_status_t s_battery;
 static motion_status_t s_motion;
 
@@ -184,7 +183,7 @@ static bool begin(const test_sequence_t *sequence)
 
 static bool take(void)
 {
-    const bool taken = control_local_take();
+    const bool taken = control_borrow_take();
     if (!taken) printf("busy. The mower is driven over the link, or an update runs. Type stop first\n");
     return taken;
 }
@@ -192,7 +191,7 @@ static bool take(void)
 static void rest(void)
 {
     s_state = IDLE;
-    control_local_release();
+    control_borrow_release();
 }
 
 static void finish(const char *why)
@@ -209,7 +208,7 @@ static void finish(const char *why)
     free(s_rows);
     s_rows = NULL;
     if (err != ESP_OK) printf("the record is not saved: %s\n", esp_err_to_name(err));
-    control_local_release();
+    control_borrow_release();
     printf("RESULT %s: %s (%s)\n", s_record.name, pass ? "PASS" : "FAIL", why);
 }
 
@@ -309,7 +308,6 @@ static void print_help(void)
            "settings\n"
            "set <name> <value>\n"
            "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n"
-           "cert                                     then the key and the certificates in PEM format, and the line end\n"
            "modem                                    test the gateway board and the modem, 1 to 4 minutes. Driving still works\n"
            "internet <radio_off|radio_on|modem_off>  break the internet connection, to test its repair\n");
 }
@@ -350,6 +348,10 @@ static void print_status(void)
     printf("internet: %s for %" PRIu32 " s", internet.online ? "online" : "offline", internet.seconds);
     if (internet.error) printf(", %s", internet.error);
     if (internet.signal_dbm) printf(", signal %d dBm", internet.signal_dbm);
+    server_link_status_t server;
+    server_link_read(&server);
+    printf("\nserver: %s for %" PRIu32 " s", server.online ? "online" : "offline", server.seconds);
+    if (server.error) printf(", %s", server.error);
     double now;
     if (internet_clock_read(&now)) {
         char text[24];
@@ -442,36 +444,9 @@ static void stop(void)
         finish("stopped");
         return;
     }
-    certificate_edit_drop(&s_certificate);
     if (s_state == MODEM) modem_test_stop();
     printf("stopped\n");
     rest();
-}
-
-static void end_certificate(const char *why)
-{
-    certificate_edit_drop(&s_certificate);
-    printf("%s\n", why);
-    rest();
-}
-
-static void take_certificate_line(const char *line, int64_t now)
-{
-    const char *why;
-    if (strcmp(line, "stop") == 0) {
-        stop();
-    } else if (strcmp(line, "end") != 0) {
-        char text[98];
-        snprintf(text, sizeof text, "%s\n", line);
-        s_start_us = now;
-        /* After a text that is too long, the rest of it is not a command either: it waits for the end. */
-        certificate_edit_add(&s_certificate, s_certificate.part + 1, 0, text);
-    } else if (certificate_edit_save(&s_certificate, false, &why) == ESP_OK) {
-        end_certificate("the certificate is saved. The next connection uses it");
-    } else {
-        printf("not changed: ");
-        end_certificate(why);
-    }
 }
 
 static void break_internet(const char *how)
@@ -502,7 +477,7 @@ static void obey(const char *line)
     /* These move the motors, write the flash, or keep this task busy for seconds, as log does. */
     const bool alone = c.kind == TEST_COMMAND_RUN || c.kind == TEST_COMMAND_DUTY || c.kind == TEST_COMMAND_DRIVE ||
                        c.kind == TEST_COMMAND_SET || c.kind == TEST_COMMAND_BUTTON || c.kind == TEST_COMMAND_WIFI ||
-                       c.kind == TEST_COMMAND_CERT || c.kind == TEST_COMMAND_LOG;
+                       c.kind == TEST_COMMAND_LOG;
     if (alone && !take()) return;
     switch (c.kind) {
     case TEST_COMMAND_HELP: print_help(); break;
@@ -512,10 +487,6 @@ static void obey(const char *line)
     case TEST_COMMAND_LOG: print_log(); break;
     case TEST_COMMAND_SET: change(c.name, c.value[0]); break;
     case TEST_COMMAND_WIFI: set_password(c.name); break;
-    case TEST_COMMAND_CERT:
-        s_state = CERTIFICATE;
-        s_start_us = esp_timer_get_time();
-        break;
     case TEST_COMMAND_MODEM:
         s_state = MODEM;
         modem_test_start();
@@ -565,18 +536,13 @@ static void run(void *arg)
             printf("battery: no reading\n");
         }
         battery_last_read(&s_battery);
-        while (console_driver_read(line, sizeof line)) {
-            if (s_state == CERTIFICATE) take_certificate_line(line, esp_timer_get_time());
-            else obey(line);
-        }
+        while (console_driver_read(line, sizeof line)) obey(line);
         const int64_t now = esp_timer_get_time();
         watch_button(now);
         if (s_state == RUNNING) {
             run_tick(now);
         } else if (s_state == MODEM) {
             if (!modem_test_continue()) s_state = IDLE;
-        } else if (s_state == CERTIFICATE && now - s_start_us >= CERTIFICATE_WAIT_US) {
-            end_certificate("not changed: the line end did not come");
         } else if (s_state == COUNTDOWN && !control_local_held()) {
             printf("stopped over the link\n");
             rest();
@@ -597,9 +563,9 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_log_init();
     if (err == ESP_OK) err = storage_password_edit_init();
-    if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = battery_init();
     if (err == ESP_OK) err = battery_last_init();
+    if (err == ESP_OK) err = control_borrow_init();
     if (err == ESP_OK) err = control_local_init();
     if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = gateway_link_version_init();
@@ -608,6 +574,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = gateway_link_radio_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
+    if (err == ESP_OK) err = server_link_init();
     if (err == ESP_OK) err = modem_test_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();

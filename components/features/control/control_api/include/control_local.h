@@ -9,13 +9,7 @@ extern "C" {
 
 esp_err_t control_local_init(void);
 
-/* Keeps the phone and the server away from the motors and the flash until control_local_release.
- * False while one of them drives. */
-bool control_local_take(void);
-
-void control_local_release(void);
-
-/* False after a stop from any side: end the work and release. */
+/* False after a stop from any side: end the work and give the mower back with control_borrow_release. */
 bool control_local_held(void);
 
 void control_local_stop(void);

@@ -7,31 +7,30 @@ static void enter(mower_mode_t *m, mower_mode_kind_t mode, int side)
     *m = (mower_mode_t){.mode = mode, .control = side, .test = m->test};
 }
 
+mower_mode_result_t mower_mode_allows(const mower_mode_t *m, int side, unsigned modes, bool without_control)
+{
+    if (!without_control && m->control && m->control != side) return MOWER_MODE_NOT_IN_CONTROL;
+    return modes >> m->mode & 1 ? MOWER_MODE_DONE : MOWER_MODE_WRONG_MODE;
+}
+
 mower_mode_result_t mower_mode_obey(mower_mode_t *m, int side, mower_mode_command_t command)
 {
-    if (command == MOWER_MODE_STOP) {
+    switch (command) {
+    case MOWER_MODE_STOP:
         if (m->test == MOWER_MODE_TEST) m->test = MOWER_MODE_TEST_STOPPED;
         enter(m, m->mode == MOWER_MODE_FAULT ? MOWER_MODE_FAULT : MOWER_MODE_IDLE, 0);
-        return MOWER_MODE_DONE;
-    }
-    if (command == MOWER_MODE_CLEAR_FAULT) {
-        if (m->mode != MOWER_MODE_FAULT) return MOWER_MODE_WRONG_MODE;
-        enter(m, MOWER_MODE_IDLE, 0);
-        return MOWER_MODE_DONE;
-    }
-    if (m->control && m->control != side) return MOWER_MODE_NOT_IN_CONTROL;
-    if (command == MOWER_MODE_MANUAL_START) {
-        if (m->mode != MOWER_MODE_IDLE) return MOWER_MODE_WRONG_MODE;
+        break;
+    case MOWER_MODE_MANUAL_START:
         if (m->test != MOWER_MODE_NO_TEST) return MOWER_MODE_TEST_RUNS;
         enter(m, MOWER_MODE_MANUAL, side);
-        return MOWER_MODE_DONE;
-    }
-    if (m->mode != MOWER_MODE_MANUAL) return MOWER_MODE_WRONG_MODE;
-    if (command == MOWER_MODE_MANUAL_STOP) {
-        enter(m, MOWER_MODE_IDLE, 0);
-    } else {
-        if (command == MOWER_MODE_BLADE_ON && !m->moving) return MOWER_MODE_NO_SETPOINTS;
-        m->blade = command == MOWER_MODE_BLADE_ON;
+        break;
+    case MOWER_MODE_MANUAL_STOP:
+    case MOWER_MODE_CLEAR_FAULT: enter(m, MOWER_MODE_IDLE, 0); break;
+    case MOWER_MODE_BLADE_ON:
+        if (!m->moving) return MOWER_MODE_NO_SETPOINTS;
+        m->blade = true;
+        break;
+    case MOWER_MODE_BLADE_OFF: m->blade = false; break;
     }
     return MOWER_MODE_DONE;
 }

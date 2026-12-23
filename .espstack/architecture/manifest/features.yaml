@@ -51,6 +51,11 @@ core:
       - {header: internet_clock.h, implemented_by: network_time}
       - {header: internet_pause.h, implemented_by: internet_task}
       - {header: internet_motors.h, implemented_by: internet_task}
+  - id: geometry
+    description: "The sizes of the mower: its body, wheels, blade and antenna. One set of constants for all users."
+    requirements: [F-REQ-058]
+    api:
+      - {header: geometry.h, implemented_by: geometry_table}
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.
@@ -72,7 +77,7 @@ features:
       - {header: drive_test.h, implemented_by: test_runner}
   - id: control
     description: The modes and commands of the mower, the same for each side that controls it.
-    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057]
+    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057, F-REQ-088, F-REQ-089]
     api:
       - {header: control_start.h, implemented_by: control_task}
       - {header: control.h, implemented_by: control_task}

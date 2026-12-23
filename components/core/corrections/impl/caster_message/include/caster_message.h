@@ -22,6 +22,11 @@ typedef enum {
 size_t caster_message_write_request(char *out, size_t size, const char *host, unsigned port, const char *mountpoint, const char *user,
                                     const char *password, const char *gga);
 
+#define CASTER_MESSAGE_LOGIN_SIZE 173 /* for two texts of 64 characters */
+
+/* Base64 of user:password, as the request holds it. */
+void caster_message_write_login(char *out, size_t size, const char *user, const char *password);
+
 /* end: where the stream starts, only for CASTER_MESSAGE_STREAM. An answer of more than 1024 bytes is CASTER_MESSAGE_OTHER. */
 caster_message_answer_t caster_message_read_answer(const char *data, size_t size, size_t *end);
 

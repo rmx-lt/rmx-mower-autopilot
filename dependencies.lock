@@ -48,6 +48,6 @@ direct_dependencies:
 - espressif/esp_hosted
 - espressif/esp_modem
 - espressif/mqtt
-manifest_hash: 6269e435f95407dc4679edc7e6a9bbb849836be3d4825a078073c191ab4d534d
+manifest_hash: e34df0b09f87ac47ed09887180cf6c65238a4c446e1ea13c634672979f205ea3
 target: esp32p4
 version: 3.0.0

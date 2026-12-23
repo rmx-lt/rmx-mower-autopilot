@@ -28,7 +28,21 @@ bool broker_session_open(const char *name, const char *certificate, const char *
 /* Sends text to the topic mower/<name>/<end>. keep: the broker keeps it for who comes later. It can wait for the line. */
 bool broker_session_publish(const char *end, const char *text, bool keep);
 
-/* The same for a value that is old after a moment: when the line fails, it is lost. */
+/* The next two are for a message that must not get lost: the caller keeps it until the broker has it. */
+typedef struct {
+    unsigned session;
+    int id;
+    int64_t sent_us;
+} broker_session_delivery_t;
+
+bool broker_session_deliver(const char *end, const void *data, size_t size, broker_session_delivery_t *out);
+
+/* LOST: send it again. The broker can have it all the same. */
+typedef enum { BROKER_SESSION_WAITING, BROKER_SESSION_DELIVERED, BROKER_SESSION_LOST } broker_session_delivery_state_t;
+
+broker_session_delivery_state_t broker_session_look(const broker_session_delivery_t *delivery);
+
+/* The same as publish for a value that is old after a moment: when the line fails, it is lost. */
 bool broker_session_tell(const char *end, const char *text);
 
 /* False while a message waits for its confirmation. */

@@ -30,10 +30,17 @@ extern int sim_measurements; /* how often the firmware stopped the cores to read
 extern int sim_mutex_errors;
 extern uint32_t sim_free_memory;
 extern bool sim_flash_full;
+extern void (*sim_crash)(const char *details);
+/* The report of a crash in the flash. reason NULL: only the cause. Its last byte is the checksum of the simulator: change one byte, and it is damaged. */
+extern uint8_t sim_report[1 << 18];
+void sim_report_write(size_t size, const char *reason);
 extern void (*sim_restart)(void); /* must not return. NULL: a restart is an error */
 void sim_store_old_certificate(const char *text); /* before sim_boot: what firmware without the partition of the identity stored */
 bool sim_has_old_certificate(void);
 void sim_flash_file(const char *path, bool save); /* the keys and the certificates, for a restart in another process */
+void sim_memory_file(const char *path, bool save); /* the number of the start, and the memory that a restart does not clear */
+extern void (*sim_time_asked)(void); /* comes in the middle of whatever asks for the time, as another task would */
+int sim_running(const char *task); /* how many tasks with this name exist */
 extern int64_t sim_clock_shift_s; /* of the time server against the computer */
 extern bool sim_router_offered;
 extern char sim_names_network[6], sim_link_network[6], sim_page_network[6]; /* the networks that the servers are open to */

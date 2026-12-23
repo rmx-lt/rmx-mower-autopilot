@@ -4,18 +4,22 @@
 #include <string.h>
 #include "axle_position.h"
 #include "battery_last.h"
+#include "battery_now.h"
 #include "certificate.h"
 #include "certificate_edit.h"
 #include "control.h"
 #include "control_borrow.h"
 #include "control_catalogue.h"
 #include "control_connection.h"
+#include "control_event.h"
 #include "control_local.h"
 #include "control_message.h"
 #include "control_receive.h"
 #include "control_start.h"
 #include "corrections.h"
+#include "crash_report.h"
 #include "esp_app_desc.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
@@ -30,7 +34,10 @@
 #include "internet.h"
 #include "internet_clock.h"
 #include "internet_motors.h"
+#include "kept_text.h"
+#include "logbook_level.h"
 #include "metric_table.h"
+#include "monitor_task.h"
 #include "motion.h"
 #include "mower_mode.h"
 #include "storage_boot.h"
@@ -48,6 +55,8 @@
 #define TOPICS 24
 #define RESTART_US 1000000 /* the answer reaches the other side before the connections end */
 #define SETPOINT_AGE_S 1
+#define FIX_HOLDS_US 1000000 /* a fix that jumps gives no events */
+#define EVENT_MEMORY 4096 /* about 30 events. The oldest ones go first */
 #define MEASURE_US 10000000
 #define PI 3.14159265f
 #define REMEMBERED 64 /* shortcut: more commands than this in 2 minutes drop the oldest id. Raise it if a side sends that many */
@@ -96,7 +105,10 @@ static storage_fill_t s_fill;
 static unsigned s_second; /* of the telemetry for the server. 0: each metric is due */
 static uint32_t s_told[TOPICS][2]; /* the bytes up and down of each topic in the last telemetry */
 static control_connection_read_t s_connection[CONTROL_SIDES];
-static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
+static unsigned s_events; /* since the start */
+/* shortcut: a loss of power loses the events that wait. To keep them, store them in flash while the motors are off */
+RTC_NOINIT_ATTR static uint32_t s_event_memory[EVENT_MEMORY / sizeof(uint32_t)];
+static kept_text_t *s_waiting; /* for the server */
 
 _Static_assert(CONTROL_MESSAGE_IN_IDLE == 1 << MOWER_MODE_IDLE && CONTROL_MESSAGE_IN_MANUAL == 1 << MOWER_MODE_MANUAL &&
                    CONTROL_MESSAGE_IN_FAULT == 1 << MOWER_MODE_FAULT, "mower_mode_allows reads the modes of the messages");
@@ -118,9 +130,11 @@ static void send(control_side_t only, const char *type, char *json)
     free(json);
 }
 
-static void send_event(const char *event, const char *code, const char *text)
+static void send_event(control_message_event_t event)
 {
-    send(CONTROL_NONE, "event", control_message_write_event(storage_boot_count(), s_events++, event, code, text, clock_now()));
+    char *json = control_message_write_event(storage_boot_count(), s_events++, &event, clock_now());
+    if (json) kept_text_add(s_waiting, json, strlen(json));
+    send(CONTROL_LINK, "event", json);
 }
 
 static float limit(int i) { return s_new_limit[i] >= 0 ? s_new_limit[i] : storage_settings_get(SETTING_LIMIT_MAX + i); }
@@ -164,10 +178,10 @@ static void send_changes(void)
     send_state(CONTROL_NONE);
 }
 
-static void read_wheels(float out[2])
+static void read_wheels(const motion_status_t *m, float out[2])
 {
     const float around = PI * geometry_get()->wheel_diameter / storage_settings_get(SETTING_WHEEL_RATIO);
-    for (int i = 0; i < 2; i++) out[i] = s_motion.speed[MOTION_LEFT + i] * around;
+    for (int i = 0; i < 2; i++) out[i] = m->speed[MOTION_LEFT + i] * around;
 }
 
 static void follow_position(void)
@@ -176,7 +190,7 @@ static void follow_position(void)
     const axle_position_size_t size = {.track_width = geometry_get()->track_width, .ahead = geometry_get()->antenna.x};
     const int64_t now = esp_timer_get_time();
     float wheels[2];
-    read_wheels(wheels);
+    read_wheels(&s_motion, wheels);
     axle_position_roll(&s_axle, &size, wheels[0], wheels[1], before ? (now - before) * 1e-6f : 0);
     before = now;
     gnss_position_t p;
@@ -187,6 +201,20 @@ static void follow_position(void)
     if (isfinite(p.direction)) axle_position_move(&s_axle, &size, &p.latitude, &p.longitude);
     else p.accuracy = hypotf(p.accuracy, size.ahead); /* the axle can be on each side of the antenna */
     s_position = p;
+}
+
+static void follow_fix(int64_t now)
+{
+    static const char *const name[] = {"none", "single", "dgps", "rtk_float", "rtk_fixed"};
+    static bool good, known;
+    static int64_t since;
+    const gnss_fix_t fix = s_position.answers ? s_position.fix : GNSS_FIX_NONE;
+    if ((fix == GNSS_FIX_RTK_FIXED) == good) since = now;
+    if (now - since < FIX_HOLDS_US) return;
+    good = !good;
+    since = now;
+    if (known) send_event((control_message_event_t){.event = good ? "fix_regained" : "fix_lost", .fix = name[fix]});
+    known = true; /* the first good fix was not lost before */
 }
 
 static void measure_position(double out[METRIC_TABLE_METRICS])
@@ -203,18 +231,23 @@ static void measure_position(double out[METRIC_TABLE_METRICS])
     out[METRIC_TABLE_CORRECTION_AGE] = p.correction_age;
 }
 
-static void measure_drive(double out[METRIC_TABLE_METRICS])
+static void measure_shafts(const motion_status_t *m, double out[METRIC_TABLE_METRICS])
 {
     const float ratio = storage_settings_get(SETTING_WHEEL_RATIO);
     float wheels[2];
-    read_wheels(wheels);
-    measure_position(out);
+    read_wheels(m, wheels);
     out[METRIC_TABLE_LEFT_SPEED] = wheels[0];
     out[METRIC_TABLE_RIGHT_SPEED] = wheels[1];
-    out[METRIC_TABLE_LEFT_RPM] = s_motion.speed[MOTION_LEFT] / ratio * 60;
-    out[METRIC_TABLE_RIGHT_RPM] = s_motion.speed[MOTION_RIGHT] / ratio * 60;
+    out[METRIC_TABLE_LEFT_RPM] = m->speed[MOTION_LEFT] / ratio * 60;
+    out[METRIC_TABLE_RIGHT_RPM] = m->speed[MOTION_RIGHT] / ratio * 60;
+    out[METRIC_TABLE_BLADE_RPM] = m->speed[MOTION_BLADE] * 60;
+}
+
+static void measure_drive(double out[METRIC_TABLE_METRICS])
+{
+    measure_position(out);
+    measure_shafts(&s_motion, out);
     out[METRIC_TABLE_BLADE_ON] = s_mode.test == MOWER_MODE_NO_TEST ? s_mode.blade : s_motion.duty[MOTION_BLADE] != 0;
-    out[METRIC_TABLE_BLADE_RPM] = s_motion.speed[MOTION_BLADE] * 60;
 }
 
 static double signal(int dbm) { return dbm ? dbm : NAN; }
@@ -305,11 +338,33 @@ static void tell_server(void)
     send(CONTROL_SERVER, "telemetry", metric_table_write_telemetry(storage_boot_count(), clock_now(), due, value, topics, count));
 }
 
+/* For the streams. It holds the lock only for the position: the rest does not need it. */
+static void measure_fast(uint32_t needed, double out[METRIC_TABLE_METRICS])
+{
+    float volts;
+    motion_status_t motion;
+    if (needed & 1U << METRIC_TABLE_VOLTS) out[METRIC_TABLE_VOLTS] = battery_now_read(&volts) == ESP_OK ? volts : NAN;
+    if (needed & (1U << METRIC_TABLE_SENT | 1U << METRIC_TABLE_RECEIVED | 1U << METRIC_TABLE_CORRECTIONS_SENT | 1U << METRIC_TABLE_CORRECTIONS_RECEIVED)) measure_network(out);
+    motion_read(&motion);
+    measure_shafts(&motion, out);
+    if (!(needed & ((1U << METRIC_TABLE_VOLTS) - 1))) return;
+    lock();
+    measure_position(out);
+    unlock();
+}
+
+static void send_samples(int side, char *json)
+{
+    lock();
+    send(side, "monitor", json);
+    unlock();
+}
+
 static void expire(int64_t now)
 {
     if (!mower_mode_expire(&s_mode, now)) return;
     motion_stop();
-    send_event("drive_timeout", NULL, NULL);
+    send_event((control_message_event_t){.event = "drive_timeout"});
 }
 
 static void drive(void)
@@ -325,7 +380,7 @@ static void fail(fault_t fault)
     s_fault = fault;
     mower_mode_fail(&s_mode);
     motion_stop();
-    send_event("fault", fault.code, fault.text);
+    send_event((control_message_event_t){.event = "fault", .code = fault.code, .text = fault.text});
 }
 
 static void watch(void)
@@ -358,7 +413,7 @@ static const char *move(control_side_t side, mower_mode_command_t command, const
     if (command == MOWER_MODE_STOP || s_mode.mode != before) motion_stop();
     if (before == MOWER_MODE_FAULT && s_mode.mode != before) {
         s_fault = (fault_t){0};
-        send_event("fault_cleared", NULL, NULL);
+        send_event((control_message_event_t){.event = "fault_cleared"});
     }
     if (result == MOWER_MODE_DONE) return NULL;
     *text = result == MOWER_MODE_TEST_RUNS ? "A test over USB runs" : "The blade needs setpoints that arrive";
@@ -407,17 +462,6 @@ static const char *keep_caster(const control_message_caster_t *c, const char **t
 
 static control_message_part_t part(bool answers) { return answers ? CONTROL_MESSAGE_ANSWERS : CONTROL_MESSAGE_SILENT; }
 
-static const char *log_level(void)
-{
-    switch (esp_log_level_get("*")) {
-    case ESP_LOG_NONE:
-    case ESP_LOG_ERROR: return "error";
-    case ESP_LOG_WARN: return "warning";
-    case ESP_LOG_INFO: return "info";
-    default: return "debug";
-    }
-}
-
 static char *write_status(void)
 {
     char version[GATEWAY_LINK_VERSION_SIZE];
@@ -433,8 +477,8 @@ static char *write_status(void)
         .temperature = s_meter->temperature,
         .load = {s_meter->load[0], s_meter->load[1]},
         .gateway = gateway_link_version_read(version) ? version : NULL,
-        .log_level = log_level(),
-        .crash_report = false, /* shortcut: this firmware stores no crash report, until issue 95 */
+        .log_level = control_message_level(logbook_level_read()),
+        .crash_report = crash_report_exists(),
         .motors = part(s_motion.bus_ready),
         .gnss = part(position.answers),
         .gateway_board = part(power != GATEWAY_LINK_POWER_UNKNOWN),
@@ -490,6 +534,13 @@ static const char *tell(char *(*write)(void), const char **text, control_message
     if (result->json) return NULL;
     *text = "Not enough memory";
     return "failed";
+}
+
+static const char *start_stream(control_side_t side, const control_message_command_t *c, const char **text)
+{
+    control_connection_t server = {0};
+    if (s_connection[CONTROL_SERVER]) s_connection[CONTROL_SERVER](&server);
+    return monitor_task_start(side, &(stream_table_request_t){c->session, c->data, c->rate, c->hold}, server.count, text);
 }
 
 static bool works_for(control_side_t side, const control_message_command_t *c)
@@ -554,6 +605,12 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_MEMORY: return tell(write_memory, text, result);
     case CONTROL_MESSAGE_NETWORK: return tell(write_network, text, result);
     case CONTROL_MESSAGE_GEOMETRY: return tell(control_message_write_geometry, text, result);
+    case CONTROL_MESSAGE_LOG_LEVEL:
+        logbook_level_set(c->level, c->seconds);
+        result->json = control_message_write_level(c->level, c->seconds);
+        return NULL;
+    case CONTROL_MESSAGE_MONITOR_START: return start_stream(side, c, text);
+    case CONTROL_MESSAGE_MONITOR_STOP: monitor_task_stop(side, c->session[0] ? c->session : NULL); return NULL;
     case CONTROL_MESSAGE_BLADE: {
         const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
         if (!error) s_blade_rpm = c->rpm;
@@ -592,8 +649,9 @@ static void receive_command(control_side_t side, const char *json)
     const char *error = refuse(side, &command);
     if (!error) error = obey(side, &command, &text, &result);
     control_message_free_command(&command);
+    const bool only_read = result.json && command.kind != CONTROL_MESSAGE_LOG_LEVEL;
+    if (strcmp(command.cmd, "monitor_start") == 0) result.json = control_message_write_budget(STREAM_TABLE_BUDGET, monitor_task_used()); /* also with an error */
     char *ack = control_message_write_ack(&command, error, text, result, clock_now());
-    const bool only_read = result.json;
     free(result.json);
     if (ack && s_send[side]) s_send[side]("cmd/ack", ack);
     /* A repeated question gets a new answer. To keep up to 3 KB for each one would fill the memory. */
@@ -652,6 +710,7 @@ static void run(void *arg)
         internet_motors_set(!motors_off());
         battery_last_read(&s_battery);
         follow_position();
+        follow_fix(esp_timer_get_time());
         watch();
         expire(esp_timer_get_time());
         if (s_mode.moving) drive();
@@ -670,12 +729,13 @@ static void run(void *arg)
     }
 }
 
-esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
+esp_err_t control_start_init(unsigned priority, uint32_t stack_size, unsigned monitor_priority, uint32_t monitor_stack_size)
 {
     if (s_task) return ESP_OK;
     esp_err_t err = certificate_init(); /* first: it can make a key, and the battery then uses the ADC for good */
     if (err == ESP_OK) err = motion_init();
     if (err == ESP_OK) err = battery_last_init();
+    if (err == ESP_OK) err = battery_now_init();
     if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = geometry_init();
     if (err == ESP_OK) err = internet_motors_init();
@@ -690,13 +750,20 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = corrections_init();
+    if (err == ESP_OK) err = logbook_level_init();
+    if (err == ESP_OK) err = crash_report_init();
     if (err == ESP_OK) err = internet_clock_init();
+    if (err == ESP_OK) err = monitor_task_open(monitor_priority, monitor_stack_size, measure_fast, clock_now, send_samples);
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
     if (!s_remembered) s_remembered = calloc(REMEMBERED, sizeof *s_remembered);
     if (!s_mutex || !s_remembered) return ESP_ERR_NO_MEM;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) s_new_limit[i] = -1;
     s_shown = show();
+    if (!s_waiting) {
+        s_waiting = kept_text_init(s_event_memory, sizeof s_event_memory);
+        send_event((control_message_event_t){.event = "boot", .firmware = esp_app_get_description()->version, .reason = system_meter_ioctl_reset()});
+    }
     measure();
     return xTaskCreate(run, "control", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
@@ -708,6 +775,26 @@ esp_err_t control_receive_init(void) { return control_init(); }
 esp_err_t control_connection_init(void) { return control_init(); }
 
 esp_err_t control_catalogue_init(void) { return control_init(); }
+
+esp_err_t control_event_init(void) { return control_init(); }
+
+char *control_event_read(uint32_t *number)
+{
+    lock();
+    *number = s_waiting->first;
+    const size_t size = kept_text_read(s_waiting, *number, NULL, 0);
+    char *json = size ? calloc(1, size + 1) : NULL;
+    if (json) kept_text_read(s_waiting, *number, json, size);
+    unlock();
+    return json;
+}
+
+void control_event_remove(uint32_t number)
+{
+    lock();
+    kept_text_remove(s_waiting, number);
+    unlock();
+}
 
 const char *control_catalogue_part(unsigned n) { return metric_table_part(n); }
 
@@ -729,6 +816,7 @@ void control_open(control_side_t side, control_send_t send_message, control_wake
         s_second = 0;
         memset(s_told, 0, sizeof s_told); /* the last telemetry can be lost with the connection */
     }
+    monitor_task_stop(side, NULL);
     send_state(side);
     unlock();
 }
@@ -740,6 +828,7 @@ void control_close(control_side_t side)
     s_wake[side] = NULL;
     if (mower_mode_lose(&s_mode, side, side == CONTROL_SERVER)) motion_stop();
     if (side == CONTROL_LINK) certificate_edit_drop(&s_new_cert);
+    monitor_task_stop(side, NULL);
     unlock();
 }
 

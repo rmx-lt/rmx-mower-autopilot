@@ -11,7 +11,7 @@ typedef struct { esp_err_t esp_tls_last_esp_err; int esp_tls_stack_err; esp_mqtt
 typedef struct {
     esp_mqtt_client_handle_t client;
     const char *data, *topic;
-    int data_len, total_data_len, topic_len, qos;
+    int data_len, total_data_len, topic_len, qos, msg_id;
     bool retain;
     esp_mqtt_error_codes_t *error_handle;
 } esp_mqtt_event_t;

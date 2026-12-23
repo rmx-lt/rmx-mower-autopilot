@@ -69,6 +69,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-056 | Condition | `status`, `tasks`, `memory` and `network` tell the condition of the mower in each mode, on each connection, also to the side that is not in control. An answer has at most 4096 bytes. A value that is not known is `null`. No answer holds a secret, an address, the name of a Wi-Fi client, or an identity of the modem or the SIM card. |
 | F-REQ-057 | Condition without a disturbance | The mower measures the load, the tasks and the memory every 10 s, also when nobody asks. A question reads the last measurement, so any number of questions changes nothing for the motors. |
 | F-REQ-058 | Sizes | `geometry` tells the shape of the mower, its wheels, blade and antenna, in each mode and on each connection. The sizes are constants of the firmware, and the mower drives with the same values. No setting holds a size. |
+| F-REQ-059 | Events | The mower tells each start with its reason, each fault and its end, a lost and a regained RTK fix, and a drive without setpoints. A change of the fix counts after 1 s, and only after the mower had an RTK fix once. |
 
 ## Position
 
@@ -151,6 +152,20 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-113 | Measurements for the server | The mower sends each measurement at the period of the catalogue, and in `idle` not more often than each 10 s. A value that it does not know is `null`. A message that cannot go out is lost: it never waits, and it never holds up a command, an answer or a setpoint. |
 | F-REQ-114 | Data use | The mower counts the bytes on the mobile connection and the bytes of each MQTT topic since its start, in both directions. |
 | F-REQ-115 | Signal of the phone | The mower reports the signal of the device on its Wi-Fi each 10 s. With more than one device, it is the one that uses the link. |
+| F-REQ-116 | Each event once | An event waits in the mower until the broker has it. A lost connection, a lost answer and a restart do not lose it. A repeated event has the same numbers, so the server takes it once. When more than 4 KB wait, the oldest one goes. |
+| F-REQ-117 | Streams | On request, the mower sends chosen measurements up to 100 times per second, on each connection. All streams together have at most 400 values per second. A stream ends by itself, on request, and with the connection that asked for it. |
+| F-REQ-118 | A stream disturbs nothing | A stream never holds up the control of the motors, a stop, a setpoint, or an answer. A sample that cannot go out is lost. |
+| F-REQ-119 | Kept over a restart | Texts that wait for the server stay in memory over a restart, also after a crash. After a loss of power, or when their memory is damaged, they are gone, and the mower starts without them. |
+| F-REQ-120 | Log lines on the server | A warning and an error of the program are on the server within 3 s on a good line. The lines go in groups, in their order, with their numbers, and use at most 16 KB per minute. |
+| F-REQ-121 | Log level | A command from each side sets which lines the server gets. A level with more lines ends by itself after at most one hour, and with a restart. |
+| F-REQ-122 | Lines without a connection | The newest 16 KB of lines wait in the mower, also over a restart and a crash. The older ones are lost, and the mower counts them. A lost line leaves a gap in the numbers. |
+| F-REQ-123 | No secret in a line | A line for the server holds no password, no key, no one-time code, no login of a caster, no identity of the modem and no address, also if a part of the program writes one into its log. |
+| F-REQ-124 | Logs disturb nothing | A part of the program never waits because it writes a line. A flood of lines does not slow down the control of the motors, a stop or an answer. |
+| F-REQ-125 | Crash report | After a crash, the mower keeps a report with the stacks and the registers of all tasks. The report does not hold the rest of the memory. A newer crash replaces it. |
+| F-REQ-126 | Motors at a crash | The motor outputs go off at the start of a crash, before the mower writes the report. |
+| F-REQ-127 | Report to the server | The server can fetch the report in parts, also after a broken connection. The mower deletes it only after the server says that it has the whole report, and only while nobody drives. No drive can start during the delete. |
+| F-REQ-128 | Damaged report | A damaged report does not go to the server. The mower deletes it at the start and logs an error. |
+| F-REQ-129 | Forced crash | A command over USB crashes the firmware for a test. No other connection has it. It is refused while a motor runs or somebody drives. |
 
 ## Corrections
 

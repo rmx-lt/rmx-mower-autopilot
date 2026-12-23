@@ -2,7 +2,7 @@
 version: 1
 core:
   - id: storage
-    description: The settings, the Wi-Fi password, the login of the caster, the certificates and the last test record in flash. Its one component is the only writer of the flash.
+    description: The settings, the Wi-Fi password, the login of the caster, the certificates and the last test record in flash. Its one component is the only writer of this data.
     requirements: [F-REQ-030]
     api:
       - {header: storage_settings.h, implemented_by: flash_store}
@@ -66,10 +66,31 @@ core:
     requirements: [F-REQ-058]
     api:
       - {header: geometry.h, implemented_by: geometry_table}
+  - id: kept_text
+    description: "Texts that wait for the server, in memory that keeps its content over a restart."
+    requirements: [F-REQ-119]
+    api:
+      - {header: kept_text.h, implemented_by: kept_text_ring}
+  - id: logbook
+    description: "The log lines of the program for the server, without secrets."
+    requirements: [F-REQ-122, F-REQ-123, F-REQ-124]
+    api:
+      - {header: logbook_start.h, implemented_by: log_keeper}
+      - {header: logbook_send.h, implemented_by: log_keeper}
+      - {header: logbook_level.h, implemented_by: log_keeper}
+      - {header: logbook_secret.h, implemented_by: log_keeper}
+      - {header: logbook_count.h, implemented_by: log_keeper}
+  - id: crash_report
+    description: "The report of the last crash in its own part of the flash, until the server has it."
+    requirements: [F-REQ-125, F-REQ-128]
+    api:
+      - {header: crash_report_start.h, implemented_by: crash_store}
+      - {header: crash_report.h, implemented_by: crash_store}
+      - {header: crash_report_send.h, implemented_by: crash_store}
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.
-    requirements: [F-REQ-001, F-REQ-002, F-REQ-003, F-REQ-004, F-REQ-005, F-REQ-006, F-REQ-007, F-REQ-008]
+    requirements: [F-REQ-001, F-REQ-002, F-REQ-003, F-REQ-004, F-REQ-005, F-REQ-006, F-REQ-007, F-REQ-008, F-REQ-126]
     api:
       - {header: motion_start.h, implemented_by: motion_control}
       - {header: motion.h, implemented_by: motion_control}
@@ -80,14 +101,15 @@ features:
     api:
       - {header: battery.h, includes: [battery_last.h], implemented_by: battery_monitor}
       - {header: battery_last.h, implemented_by: battery_monitor}
+      - {header: battery_now.h, implemented_by: battery_monitor}
   - id: drive_test
     description: Self-test and test sequences, started over USB or with the button, with a record. Also the test of the modem.
-    requirements: [F-REQ-020, F-REQ-021, F-REQ-022, F-REQ-023, F-REQ-024, F-REQ-025, F-REQ-026, F-REQ-027]
+    requirements: [F-REQ-020, F-REQ-021, F-REQ-022, F-REQ-023, F-REQ-024, F-REQ-025, F-REQ-026, F-REQ-027, F-REQ-129]
     api:
       - {header: drive_test.h, implemented_by: test_runner}
   - id: control
     description: The modes and commands of the mower, the same for each side that controls it.
-    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057, F-REQ-088, F-REQ-089, F-REQ-130, F-REQ-131]
+    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057, F-REQ-059, F-REQ-117, F-REQ-118, F-REQ-121, F-REQ-088, F-REQ-089, F-REQ-130, F-REQ-131]
     api:
       - {header: control_start.h, implemented_by: control_task}
       - {header: control.h, implemented_by: control_task}
@@ -96,6 +118,7 @@ features:
       - {header: control_borrow.h, implemented_by: control_task}
       - {header: control_connection.h, implemented_by: control_task}
       - {header: control_catalogue.h, implemented_by: control_task}
+      - {header: control_event.h, implemented_by: control_task}
   - id: enrollment
     description: "Gets the certificates from the server with a one-time code, and writes the page that shows the code."
     requirements: [F-REQ-091, F-REQ-092, F-REQ-093, F-REQ-094, F-REQ-096, F-REQ-097]
@@ -105,7 +128,7 @@ features:
       - {header: enrollment_login.h, implemented_by: enrollment_task}
   - id: server_link
     description: "The connection to the server over MQTT: the login with the certificate of the mower, its status and its state."
-    requirements: [F-REQ-100, F-REQ-101, F-REQ-102, F-REQ-103, F-REQ-104, F-REQ-105, F-REQ-106, F-REQ-107, F-REQ-108, F-REQ-109, F-REQ-110, F-REQ-111, F-REQ-112, F-REQ-113, F-REQ-114, F-REQ-115]
+    requirements: [F-REQ-100, F-REQ-101, F-REQ-102, F-REQ-103, F-REQ-104, F-REQ-105, F-REQ-106, F-REQ-107, F-REQ-108, F-REQ-109, F-REQ-110, F-REQ-111, F-REQ-112, F-REQ-113, F-REQ-114, F-REQ-115, F-REQ-116, F-REQ-120, F-REQ-127]
     api:
       - {header: server_link_start.h, implemented_by: server_link_task}
       - {header: server_link.h, implemented_by: server_link_task}

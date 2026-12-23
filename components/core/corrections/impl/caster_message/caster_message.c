@@ -38,6 +38,12 @@ static void add_login(writer_t *w, const char *user, const char *password)
     }
 }
 
+void caster_message_write_login(char *out, size_t size, const char *user, const char *password)
+{
+    writer_t w = {.out = out, .room = size};
+    add_login(&w, user, password);
+}
+
 size_t caster_message_write_request(char *out, size_t size, const char *host, unsigned port, const char *mountpoint, const char *user,
                                     const char *password, const char *gga)
 {

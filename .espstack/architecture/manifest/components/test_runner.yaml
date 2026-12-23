@@ -18,6 +18,7 @@ uses:
   - internet.h
   - internet_clock.h
   - server_link.h
+  - logbook_count.h
   - motion.h
   - motion_duty.h
   - battery.h

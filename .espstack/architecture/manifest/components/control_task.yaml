@@ -5,7 +5,7 @@ subsystem: control
 feature: control
 layer: product_functions
 description: Takes the messages of each side, moves the mower by the mode, and reports.
-idf_requires: [freertos, esp_timer, esp_app_format, app_update]
+idf_requires: [freertos, esp_timer, esp_app_format, esp_system, app_update]
 uses:
   - mower_mode.h
   - control_message.h

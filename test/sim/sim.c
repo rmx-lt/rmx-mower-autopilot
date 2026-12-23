@@ -1,6 +1,7 @@
 #include "sim.h"
 #include "sim_gnss.h"
 #include "sim_gateway.h"
+#include "../check.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -426,6 +427,13 @@ esp_err_t nvs_set_str(nvs_handle_t nvs, const char *key, const char *value)
     return ESP_OK;
 }
 bool sim_flash_full;
+void (*sim_restart)(void);
+void esp_restart(void)
+{
+    CHECK(sim_restart && sim_power(0) == 0 && sim_power(1) == 0 && sim_power(2) == 0);
+    sim_restart();
+    abort();
+}
 static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[4];
 static int find_blob(nvs_handle_t nvs, const char *key)
 {

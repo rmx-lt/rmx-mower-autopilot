@@ -12,6 +12,7 @@
 #include "control_start.h"
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -29,6 +30,7 @@
 
 #define TICK_MS 20
 #define TICKS_PER_TELEMETRY 10
+#define RESTART_US 1000000 /* the answer reaches the other side before the connections end */
 #define PI 3.14159265f
 #define REMEMBERED 64 /* shortcut: more commands than this in 2 minutes drop the oldest id. Raise it if a side sends that many */
 
@@ -65,6 +67,7 @@ static float s_blade_rpm; /* counts while the blade is switched on */
 static float s_new_limit[CONTROL_MESSAGE_LIMITS]; /* not in flash yet, or negative */
 static certificate_edit_t s_new_cert; /* the parts that came over the link */
 static unsigned s_new_certs;
+static int64_t s_restart_us; /* 0: no restart */
 static shown_t s_shown;
 static motion_status_t s_motion;
 static battery_status_t s_battery;
@@ -303,6 +306,16 @@ static const char *refuse(control_side_t side, const control_message_command_t *
     }
 }
 
+static const char *plan_restart(const char **text)
+{
+    if (s_mode.test != MOWER_MODE_NO_TEST) {
+        *text = "A test over USB runs";
+        return "failed";
+    }
+    s_restart_us = esp_timer_get_time() + RESTART_US;
+    return NULL;
+}
+
 static const char *obey(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
 {
     switch (c->kind) {
@@ -311,6 +324,7 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_MANUAL_STOP: return move(side, MOWER_MODE_MANUAL_STOP, text);
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
     case CONTROL_MESSAGE_CERT: return take_certificate(c, text, result);
+    case CONTROL_MESSAGE_RESTART: return plan_restart(text);
     case CONTROL_MESSAGE_NETWORK: result->lte = read_lte(); return NULL;
     case CONTROL_MESSAGE_BLADE: {
         const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
@@ -373,6 +387,15 @@ static void save_limits(void)
     }
 }
 
+/* Something can start in the time before the restart. True when all of it ended. */
+static bool restart_is_due(void)
+{
+    if (!s_restart_us || esp_timer_get_time() < s_restart_us) return false;
+    const char *text;
+    move(CONTROL_NONE, MOWER_MODE_STOP, &text);
+    return s_mode.test == MOWER_MODE_NO_TEST && motors_off();
+}
+
 static void run(void *arg)
 {
     TickType_t wake = xTaskGetTickCount();
@@ -384,12 +407,14 @@ static void run(void *arg)
         watch();
         expire(esp_timer_get_time());
         if (s_mode.moving) drive();
+        const bool restart = restart_is_due();
         save_limits();
         send_changes();
         if (tick % TICKS_PER_TELEMETRY == 0) send_telemetry();
         control_wake_t wake_side[CONTROL_SIDES];
         memcpy(wake_side, s_wake, sizeof wake_side);
         unlock();
+        if (restart) esp_restart();
         for (int side = 0; side < CONTROL_SIDES; side++) if (wake_side[side]) wake_side[side]();
         if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS(TICK_MS))) wake = xTaskGetTickCount();
     }

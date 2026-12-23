@@ -76,6 +76,7 @@ static const struct {
     {"speed_limit", CONTROL_MESSAGE_SPEED_LIMIT, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_limits},
     {"cert", CONTROL_MESSAGE_CERT, {CONTROL_MESSAGE_ONLY_LINK, IDLE | FAULT, true}, read_part},
     {"network", CONTROL_MESSAGE_NETWORK, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"restart", CONTROL_MESSAGE_RESTART, {CONTROL_MESSAGE_EACH_SIDE, IDLE | FAULT, false}, NULL},
 };
 
 static control_message_kind_t read_kind(const cJSON *root, control_message_command_t *out)

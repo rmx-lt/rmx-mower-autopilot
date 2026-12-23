@@ -185,6 +185,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 - A connection without a sign of life for 5 s ends. The mower then drops the messages that the lost client did not confirm. Without that, TCP keeps 25 KB for each lost client and repeats them for many minutes, and after about ten losses the mower refuses every connection.
 - A new client closes the older one with the WebSocket code 4001 and the reason `replaced`. A client that gets it must not connect again by itself.
 - While a client drives, another one has 0.3 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.5 s without a setpoint, and the setpoints wait while a connection opens.
+- `restart` works in `idle` and in `fault`. The mower answers, waits one second, stops what started in that second, stores changed speed limits, and restarts. While a test runs over USB, it fails with `failed`.
 - `cert` fails with `failed` while a test runs over USB or the motors are not off yet. Send all parts again later.
 
 ### Test from a laptop
@@ -346,7 +347,7 @@ The commands ran in the same way, with a copy of the firmware that reports versi
 
 ### How a command is handled
 
-Every connection gives its commands to `control`, and only carries the messages. The table in `control_message` says for each command who can send it, in which modes, and if the sender must be in control. To add a command, add a line to that table and its work in `control_task`. The order of the errors is the one of [Mower-Protocol §5.1](Mower-Protocol#51-the-same-commands-on-every-connection).
+Every connection gives its commands to `control`, and only carries the messages. The table in `control_message` says for each command who can send it, in which modes, and if the sender must be in control. To add a command, add a line to that table and its work in `control_task`. To add a connection, add its name to `control_side_t` and to the texts of the state. No command changes. A host test sends the same list of commands over Wi-Fi and through the server, and compares each answer and each mode. The order of the errors is the one of [Mower-Protocol §5.1](Mower-Protocol#51-the-same-commands-on-every-connection).
 
 ## Check the GNSS module
 

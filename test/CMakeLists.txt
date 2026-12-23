@@ -106,6 +106,7 @@ if(no_websockets)
     message(WARNING "The test of tools/link_test.py is left out: this Python has no websockets")
 else()
     add_test(NAME link_script COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_link_script.py $<TARGET_FILE:sim_mower> ${CERTIFICATES})
+    add_test(NAME board_scripts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_board_scripts.py $<TARGET_FILE:sim_mower> ${CERTIFICATES})
 endif()
 
 execute_process(COMMAND ${Python3_EXECUTABLE} -c "import espsecure" RESULT_VARIABLE no_espsecure ERROR_QUIET)

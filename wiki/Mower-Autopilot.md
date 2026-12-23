@@ -652,7 +652,7 @@ Every connection gives its commands to `control`, and only carries the messages.
 
 ## Update through the server
 
-The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB. Until now, only the simulated mower ran it, not the real board.
+The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB.
 
 1. The mower stops the motors and waits until the three shafts stand. From now until the end of the update, no motor can start: all commands except `stop` and `network` get `busy`, also from the phone and over USB.
 2. It downloads the file in parts of 4096 bytes into the firmware place that does not run. After a loss of the connection, it goes on at the same part. After 5 minutes without a connection, the update ends. After the error `internal` of the server, it asks for the part again, because a server that shuts down sends this error.
@@ -667,6 +667,16 @@ The way back is a function of the bootloader (`CONFIG_BOOTLOADER_APP_ROLLBACK_EN
 The firmware has no signature, because who controls the server can drive the mower anyway ([decision](https://github.com/rmx-lt/rmx-mower-autopilot/issues/164)). Never switch on the hardware Secure Boot (`CONFIG_SECURE_BOOT`). It burns eFuses, and nobody can undo that.
 
 `test_update` runs the update on the simulated mower against a server that the test plays. On 2026-12-23, the update code ran as a Linux program with the real esp-mqtt, a real Mosquitto and the real server code: a good update of 1.3 MB, a restart of the server and 45 s without a line in the middle, and a version that cannot connect and goes back after 5 minutes.
+
+On 2026-12-23, `tools/flash.py` also flashed the real mower over USB, and then updated it over LTE with the live server. The signal was -57 dBm. No motor ran, and all outputs were 0 before and after. The way back to the old version did not run on the real mower.
+
+| Step | Time |
+|---|---|
+| Flash over USB: write the image | 19 s |
+| Flash over USB: whole command, with a build of all files | 94 s, and 51 s more until the mower is online on the server |
+| Update over LTE: download of 1,373,952 bytes | 206 s, which is 6.7 KB per second |
+| Update over LTE: from the last part until the new version is online | 52 s. The server showed the mower as offline for 29 s of it |
+| Update over LTE: whole command, with the build and the upload | 5 min 15 s |
 
 ## Publish a version
 

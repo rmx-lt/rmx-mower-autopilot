@@ -204,6 +204,7 @@ static void command_tests(void)
     CHECK(c.kind == TEST_COMMAND_RUN && strcmp(c.name, "steps") == 0);
     c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
     CHECK(c.kind == TEST_COMMAND_WIFI && strlen(c.name) == 63);
+    CHECK(test_command_parse("crash").kind == TEST_COMMAND_CRASH && test_command_parse("crash now").kind == TEST_COMMAND_INVALID);
     c = test_command_parse("outputs on");
     CHECK(c.kind == TEST_COMMAND_OUTPUTS && strcmp(c.name, "on") == 0);
     CHECK(test_command_parse("position").kind == TEST_COMMAND_POSITION);

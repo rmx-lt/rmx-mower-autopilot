@@ -19,6 +19,7 @@ uses:
   - battery_now.h
   - kept_text.h
   - logbook_level.h
+  - crash_report.h
   - gnss.h
   - storage_settings.h
   - storage_edit.h

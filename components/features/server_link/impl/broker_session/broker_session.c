@@ -33,7 +33,7 @@ typedef struct {
 
 static const char *TAG = "server";
 /* That the mower reads, after mower/<name>/. A lost command comes again, and a lost setpoint must not. */
-static const struct { const char *end; int qos; } s_topics[] = {{"cmd", 1}, {"drive", 0}};
+static const struct { const char *end; int qos; } s_topics[] = {{"cmd", 1}, {"drive", 0}, {"crash/req", 1}, {"crash/done", 1}};
 static session_t *s_session;
 static int (*s_verify)(void *, mbedtls_x509_crt *, int, uint32_t *); /* the check of ESP-IDF against the stored root certificates */
 static uint32_t s_wrong; /* of the certificates of the broker */

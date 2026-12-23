@@ -8,6 +8,7 @@
 #include "control_connection.h"
 #include "control_event.h"
 #include "control_receive.h"
+#include "crash_sender.h"
 #include "enrollment_login.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -106,7 +107,8 @@ static void take_command(const char *type, const char *data, size_t size)
     char *text = calloc(1, size + 1);
     if (!text) return;
     memcpy(text, data, size);
-    control_receive_message(CONTROL_SERVER, type, text);
+    if (strncmp(type, "crash/", 6) == 0) crash_sender_take(type, text);
+    else control_receive_message(CONTROL_SERVER, type, text);
     free(text);
 }
 
@@ -218,6 +220,13 @@ static void send_log(void)
     free(lines);
 }
 
+/* A message about a crash report can get lost: the server asks again. */
+static bool send_crash(const char *type, const void *data, size_t size)
+{
+    broker_session_delivery_t sent;
+    return broker_session_deliver(type, data, size, &sent);
+}
+
 static void send_samples(bool up)
 {
     char *text;
@@ -269,6 +278,7 @@ static void follow_link(void)
     send_samples(true);
     send_event();
     send_log();
+    crash_sender_run(links);
     send_catalogue(&part);
 }
 
@@ -299,6 +309,7 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
     if (err == ESP_OK) err = control_event_init();
     if (err == ESP_OK) err = enrollment_login_init();
     if (err == ESP_OK) err = logbook_send_init();
+    if (err == ESP_OK) err = crash_sender_init(send_crash);
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;

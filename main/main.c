@@ -1,4 +1,5 @@
 #include "control_start.h"
+#include "crash_report_start.h"
 #include "direct_link.h"
 #include "drive_test.h"
 #include "enrollment_start.h"
@@ -14,6 +15,7 @@
 void app_main(void)
 {
     ESP_ERROR_CHECK(logbook_start_init());
+    ESP_ERROR_CHECK(crash_report_start_init());
     ESP_ERROR_CHECK(motion_start_init(TASK_MOTION_PRIORITY, TASK_MOTION_STACK));
     ESP_ERROR_CHECK(gnss_start_init(TASK_GNSS_PRIORITY, TASK_GNSS_STACK));
     ESP_ERROR_CHECK(gateway_link_start_init(TASK_GATEWAY_PRIORITY, TASK_GATEWAY_STACK));

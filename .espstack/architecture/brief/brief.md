@@ -258,6 +258,13 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. The developer asks for more lines for ten minutes. After that, only warnings and errors come again.
 4. A part of the program writes the Wi-Fi password into its log by mistake. The server gets the line without it.
 
+### SC-41 The firmware crashes
+
+1. The firmware crashes while a person drives. The motors stop at once. The board writes a crash report and starts again.
+2. The mower is on the server again. The server fetches the report in parts. The line breaks in the middle, and later the server goes on where it stopped.
+3. The server has the whole report, and only then the mower deletes its copy.
+4. A developer reads which function crashed.
+
 ## Out of scope
 
 - NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.

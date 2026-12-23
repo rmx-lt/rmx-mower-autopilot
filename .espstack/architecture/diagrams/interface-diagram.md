@@ -123,6 +123,12 @@ flowchart LR
     subgraph n_broker_session["broker session"]
       h_broker_session["broker_session.h"]
     end
+    subgraph n_crash_message["crash message"]
+      h_crash_message["crash_message.h"]
+    end
+    subgraph n_crash_sender["crash sender"]
+      h_crash_sender["crash_sender.h"]
+    end
     n_server_link_task["server link task"]
     subgraph n_server_state["server state"]
       h_server_state["server_state.h"]
@@ -235,6 +241,12 @@ flowchart LR
     end
     n_log_keeper["log keeper"]
   end
+  subgraph e_crash_report["crash report (core)"]
+    h_crash_report_start["crash_report_start.h"]
+    h_crash_report["crash_report.h"]
+    h_crash_report_send["crash_report_send.h"]
+    n_crash_store["crash store"]
+  end
   n_main["main"]
   n_battery_monitor --> h_battery_sensor_driver
   n_battery_monitor --> h_battery_level
@@ -258,6 +270,7 @@ flowchart LR
   n_control_task --> h_battery_now
   n_control_task --> h_kept_text
   n_control_task --> h_logbook_level
+  n_control_task --> h_crash_report
   n_control_task --> h_gnss
   n_control_task --> h_storage_settings
   n_control_task --> h_storage_edit
@@ -271,6 +284,10 @@ flowchart LR
   n_control_task --> h_internet_motors
   n_control_task --> h_gateway_link_version
   n_control_task --> h_gateway_link_power
+  n_crash_sender --> h_crash_message
+  n_crash_sender --> h_crash_report_send
+  n_crash_sender --> h_control_borrow
+  n_crash_sender --> h_storage_boot
   n_encoder_driver --> h_motor_bus
   n_enrollment_task --> h_code_state
   n_enrollment_task --> h_code_message
@@ -304,6 +321,7 @@ flowchart LR
   n_log_keeper --> h_internet_clock
   n_log_keeper --> h_storage_boot
   n_main --> h_logbook_start
+  n_main --> h_crash_report_start
   n_main --> h_motion_start
   n_main --> h_control_start
   n_main --> h_gnss_start
@@ -336,6 +354,7 @@ flowchart LR
   n_name_server --> h_name_answer
   n_name_server --> h_certificate_name
   n_page_server --> h_enrollment_page
+  n_server_link_task --> h_crash_sender
   n_server_link_task --> h_server_state
   n_server_link_task --> h_broker_session
   n_server_link_task --> h_certificate_login
@@ -432,15 +451,18 @@ flowchart LR
   n_log_keeper ==>|implements| h_logbook_level
   n_log_keeper ==>|implements| h_logbook_secret
   n_log_keeper ==>|implements| h_logbook_count
+  n_crash_store ==>|implements| h_crash_report_start
+  n_crash_store ==>|implements| h_crash_report
+  n_crash_store ==>|implements| h_crash_report_send
   h_metric_table -.-> h_metric_table_types
   h_metric_table_stream -.-> h_metric_table_types
   h_stream_table -.-> h_stream_table_types
   h_battery -.-> h_battery_last
   h_control_receive -.-> h_control
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet,e_geometry,e_kept_text,e_logbook entry
+  class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet,e_geometry,e_kept_text,e_logbook,e_crash_report entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_battery_now,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_control_event,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_geometry,h_kept_text,h_logbook_start,h_logbook_send,h_logbook_level,h_logbook_secret,h_logbook_count api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_battery_now,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_control_event,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_geometry,h_kept_text,h_logbook_start,h_logbook_send,h_logbook_level,h_logbook_secret,h_logbook_count,h_crash_report_start,h_crash_report,h_crash_report_send api
   classDef main stroke-width:3px
   class n_main main
 ```

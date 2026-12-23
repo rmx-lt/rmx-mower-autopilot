@@ -173,7 +173,7 @@ The range outdoors is not measured yet.
 
 The link is at `wss://<name in the certificate>/link`, port 443. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:
 
-- It supports the modes `idle`, `manual` and `fault`. Only the direct link and the tests over USB can drive. Setpoints from the server follow in [rmx-mower-autopilot#86](https://github.com/rmx-lt/rmx-mower-autopilot/issues/86).
+- It supports the modes `idle`, `manual` and `fault`. The direct link, the server and the tests over USB can drive, one at a time ([driving through the server](#driving-through-the-server)).
 - While a test runs over USB, the button counts down, or `log` prints, `manual_start` fails with `failed`. `stop` over the link ends the test and the countdown.
 - While the link drives, `run`, `set` and `log` over USB answer `busy`. `stop` over USB and the BOOT button end the mode `manual`.
 - `blade` with `on: true` fails with `failed` while no setpoints arrive, because the blade runs only together with them.
@@ -184,7 +184,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 - At most three connections are open at a time, because each one takes about 35 KB of memory. With less than 80 KB free, the mower refuses a new one.
 - A connection without a sign of life for 5 s ends. The mower then drops the messages that the lost client did not confirm. Without that, TCP keeps 25 KB for each lost client and repeats them for many minutes, and after about ten losses the mower refuses every connection.
 - A new client closes the older one with the WebSocket code 4001 and the reason `replaced`. A client that gets it must not connect again by itself.
-- While a client drives, another one has 0.3 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.5 s without a setpoint, and the setpoints wait while a connection opens.
+- While a client drives, another one has 0.2 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.4 s without a setpoint, and the setpoints wait while a connection opens.
 - `restart` works in `idle` and in `fault`. The mower answers, waits one second, stops what started in that second, stores changed speed limits, and restarts. While a test runs over USB, it fails with `failed`.
 - `cert` fails with `failed` while a test runs over USB or the motors are not off yet. Send all parts again later.
 
@@ -205,6 +205,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 | `--power-off` | The motors have no power, for example on a desk. Only the common set runs. Needs `--usb` |
 | `--through <connection>` | The common set runs over another connection than `wifi`. Needs `--usb` |
 | `--other <connection>` | This connection takes part as the other side. Without it, the steps with two sides are left out. Needs `--usb` |
+| `--server <address>` | With the connection `server`: another server than `https://app.rmx.lt`. The script asks for your login of the app, or reads it from `RMX_USER` and `RMX_PASSWORD` |
 | `--yes` | No question before the start |
 
 Without `--usb`, it tests the answer of the mower, refused commands, forward, backward, a turn, the blade at two speeds, everything at full power, `stop`, setpoints that stop arriving, a closed link, and the position. It also opens other connections while the mower drives, and six new clients one after the other. This takes about 45 seconds. The test ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
@@ -217,11 +218,11 @@ These tests are the same for every connection. A new connection is ready when it
 - Each direction of the wheels, and the blade
 - `stop` from both sides and over USB
 - One side in control: the other side gets `not_in_control`, and its setpoints do nothing
-- Both sides start at the same moment, ten times
+- Both sides start at the same moment, twelve times
 - The setpoints stop, five times. The test shows the time from the last setpoint until the outputs are off
 - The connection drops, and the other connection drops
 
-Over USB, `outputs on` shows the outputs that the firmware commands at each start, stop and change of direction, also without power on the motors. `outputs off` ends it. The connection `second` exists only on the simulated mower.
+Over USB, `outputs on` shows the outputs that the firmware commands at each start, stop and change of direction, also without power on the motors. `outputs off` ends it. The connections are `wifi` and `server`. A third one, `second`, exists only on the simulated mower: it goes through the simulated broker, without the server.
 
 Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it. The text of a certificate is not in it either.
 
@@ -353,7 +354,7 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
 - The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, not even `stop`. This firmware answers `ota` with `unknown_cmd` until the update is built.
-- The mower reads `cmd` and answers on `cmd/ack`. The status, the state and these answers go to the server, but no telemetry and no events yet.
+- The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, but no telemetry and no events yet.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
 - With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
@@ -361,6 +362,27 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 The tests ran on a computer, with the real server and a real Mosquitto with the access rules of the server: login, refused login, restart of the server and of the broker, lost line, and a second mower with the same name. After a lost line, the server showed the mower as offline after 22 s.
 
 The commands ran in the same way, with a copy of the firmware that reports version 0.5, because the server sends no command to version 0.4. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
+
+### Driving through the server
+
+The rules are in [Mower-Protocol §9](Mower-Protocol#9-live-driving). The mower drives through the server only when the server supports its protocol version (see above).
+
+- The motors and the blade stop 0.4 s after the last setpoint that arrived. The mode stays `manual`.
+- The mower drops a setpoint from the server that is more than 1 s old, that has no time, or that has a time more than 1 s in the future. Without a set clock, it drops all of them. It also does not log in then.
+- When the connection to the server is lost, the mower stays in `manual`, and the server stays in control. A phone sends `stop` first and can drive after that.
+- The loss of the server changes nothing for a drive over the Wi-Fi of the mower.
+
+The [common set](#the-common-set) ran on a computer with the real server and a real Mosquitto. A relay made the delay of the line, in both directions between the mower and the broker. These are not values of the real mower:
+
+| Line, one way | Motors off after the last setpoint | Stops during a drive of 50 s |
+|---|---|---|
+| No delay | 428 ms, longest 430 ms | Not measured |
+| 40 ms, jitter 20 ms | Not measured | 0 |
+| 80 ms, jitter 20 ms for the stop and 40 ms for the drive | 500 ms, longest 525 ms | 0 |
+| 80 ms, jitter 40 ms, 1 % of the packets lost | Not measured | 5 |
+| 150 ms, jitter 80 ms | Not measured | 0 |
+
+A lost packet holds up the setpoints after it until the sender repeats it. In the relay this took 360 ms more, so the mower stopped for a moment. The measurement on the real mower ([rmx-mower-autopilot#123](https://github.com/rmx-lt/rmx-mower-autopilot/issues/123)) decides if 0.4 s stays.
 
 ### How a command is handled
 

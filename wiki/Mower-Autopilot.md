@@ -207,6 +207,27 @@ If the versions are different, update the C6 through the P4. No other cable is n
 5. Build it for `esp32p4` and flash it to the P4. It writes the C6 and restarts.
 6. Erase the settings with `esptool erase-region 0x9000 0x6000`, because the example writes its own data there. Then flash the mower firmware and set the password again.
 
+## Position
+
+The firmware reads the place of the GNSS antenna 10 times per second. `status` over USB shows it, for example:
+
+```
+position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
+```
+
+| Value | Meaning |
+|---|---|
+| Quality | `none`, `single` (satellites only), `dgps`, `rtk_float` or `rtk_fixed` (about 2 cm). The names are the ones of [Mower-Protocol §16.4](Mower-Protocol#164-keys) |
+| Accuracy | One standard deviation of the horizontal error, as the module estimates it |
+| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, because then it is only noise. When the mower drives backward, it points backward |
+| Corrections | The age of the RTK corrections. It is not shown without corrections |
+
+- `status` does not show the latitude and the longitude, because people copy it into public issues.
+- All values come from one message of the module, `BESTNAVA`. Its checksum has 32 bits, and a damaged message is ignored.
+- After 1 s without a good message, the position is unknown. The last known position is never kept longer.
+- After 3 s without a good message, the firmware tells the module again to send. So a module that starts later, or restarts, needs no help.
+- It is the place of the antenna, not of the drive axle.
+
 ## Check the GNSS module
 
 `tools/gnss_check` is a small test program. It connects the USB port to the GNSS module: each line that you type goes to the module, and everything that the module sends is printed. Use it when the mower has no position, to find a wrong wire. The wiring is on [Mower-Hardware](Mower-Hardware#gnss-module).

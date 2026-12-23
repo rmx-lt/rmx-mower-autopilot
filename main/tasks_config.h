@@ -9,5 +9,7 @@
 #define TASK_LINK_PRIORITY 7
 /* The encryption and the check of a certificate need most of it. */
 #define TASK_LINK_STACK 16384
+#define TASK_GNSS_PRIORITY 6
+#define TASK_GNSS_STACK 4096
 #define TASK_TEST_PRIORITY 5
 #define TASK_TEST_STACK 10240

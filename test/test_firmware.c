@@ -13,10 +13,13 @@
 #include "control_start.h"
 #include "direct_link.h"
 #include "drive_test.h"
+#include "gnss.h"
+#include "gnss_start.h"
 #include "motion.h"
 #include "motion_duty.h"
 #include "motion_start.h"
 #include "sim.h"
+#include "sim_gnss.h"
 #include "storage_boot.h"
 #include "storage_certificate.h"
 #include "storage_edit.h"
@@ -577,6 +580,78 @@ static void link_tests(void)
     CHECK(!sim_link_is_open());
 }
 
+static gnss_position_t position(double seconds)
+{
+    gnss_position_t p;
+    sim_run(seconds);
+    gnss_read(&p);
+    return p;
+}
+
+static bool nothing_known(const gnss_position_t *p)
+{
+    return p->fix == GNSS_FIX_NONE && isnan(p->latitude) && isnan(p->longitude) && isnan(p->height) && isnan(p->accuracy) &&
+           isnan(p->correction_age) && isnan(p->speed) && isnan(p->direction);
+}
+
+static void gnss_tests(void)
+{
+    CHECK(gnss_start_init(1, 1) == ESP_OK && gnss_init() == ESP_OK && sim_gnss_refused == 1); /* only the stray byte */
+    gnss_position_t p = position(0.5);
+    CHECK(p.fix == GNSS_FIX_SINGLE && p.satellites == 28);
+    CHECK_NEAR(p.latitude, sim_gnss_latitude, 1e-9);
+    CHECK_NEAR(p.longitude, sim_gnss_longitude, 1e-9);
+    CHECK_NEAR(p.height, 60.2103, 1e-4);
+    CHECK_NEAR(p.accuracy, 0.05, 1e-6);
+    CHECK(p.speed == 0 && isnan(p.direction) && isnan(p.correction_age));
+    type("status", 0.1);
+    SAID("position: single, 28 satellites, accuracy 0.050 m, speed 0.00 m/s\n");
+    CHECK(!said("12.345") && !said("45.678"));
+
+    /* It drives, with corrections. Then it stands still, and the noise of the speed gives no direction. */
+    sim_gnss_kind = "NARROW_INT";
+    sim_gnss_speed = 0.4;
+    sim_gnss_correction_age = 1.2;
+    p = position(0.5);
+    CHECK(p.fix == GNSS_FIX_RTK_FIXED);
+    CHECK_NEAR(p.speed, 0.4, 1e-6);
+    CHECK_NEAR(p.direction, 271.5, 1e-4);
+    CHECK_NEAR(p.correction_age, 1.2, 1e-6);
+    type("status", 0.1);
+    SAID("position: rtk_fixed, 28 satellites, accuracy 0.050 m, speed 0.40 m/s, direction 272 degrees, corrections 1.2 s old");
+    sim_gnss_speed = 0.03;
+    p = position(0.5);
+    CHECK(p.fix == GNSS_FIX_RTK_FIXED && isnan(p.direction));
+    CHECK_NEAR(p.speed, 0.03, 1e-6);
+
+    /* Without the antenna */
+    sim_gnss_kind = NULL;
+    p = position(0.5);
+    CHECK(nothing_known(&p));
+    type("status", 0.1);
+    SAID("position: none, 28 satellites\n");
+    sim_gnss_kind = "SINGLE";
+    sim_gnss_speed = 0;
+    CHECK(position(0.5).fix == GNSS_FIX_SINGLE);
+
+    /* Damaged messages: the last position ends after 1 s, and it comes back. */
+    sim_gnss_damaged = true;
+    CHECK(position(0.8).fix == GNSS_FIX_SINGLE);
+    p = position(0.5);
+    CHECK(nothing_known(&p) && p.satellites == 0);
+    sim_gnss_damaged = false;
+    CHECK(position(0.5).fix == GNSS_FIX_SINGLE);
+
+    /* The module is gone, and starts again without its commands. */
+    sim_gnss_connected = false;
+    sim_gnss_restart();
+    p = position(1.3);
+    CHECK(nothing_known(&p));
+    sim_run(20);
+    sim_gnss_connected = true;
+    CHECK(position(4).fix == GNSS_FIX_SINGLE);
+}
+
 int main(void)
 {
     sim_sda_stuck = true;
@@ -619,6 +694,7 @@ int main(void)
     SAID("motor side: ready, fault: none");
     SAID("battery 12.7");
 
+    gnss_tests();
     certificate_tests();
     link_tests();
     link_certificate_tests();

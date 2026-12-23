@@ -3,6 +3,8 @@
 #include "battery_level.h"
 #include "certificate_check.h"
 #include "check.h"
+#include "gnss_message.h"
+#include "gnss_seal.h"
 #include "motor_guard.h"
 #include "mower_mode.h"
 #include "name_answer.h"
@@ -293,6 +295,97 @@ static void name_tests(void)
     CHECK(name_answer_write(m, size, size, own) == 0); /* no room for the address */
 }
 
+/* The number of whole messages in the text. The last one is in out. */
+static int read_messages(gnss_message_reader_t *reader, const char *text, size_t size, gnss_message_t *out)
+{
+    int count = 0;
+    for (size_t i = 0; i < size; i++) count += gnss_message_read(reader, text[i], out);
+    return count;
+}
+
+static int read_sealed(const char *text, gnss_message_t *out)
+{
+    gnss_message_reader_t reader = {0};
+    char line[1000];
+    return read_messages(&reader, line, gnss_seal(line, sizeof line, text), out);
+}
+
+#define BESTNAV(position, rest, speed) "BESTNAVA,97,GPS,FINE,2190,364622000,0,0,18,9;" position ",60.2,-8.4,WGS84,1.5,1.8,3.9,\"0\"," rest ",0.0,47,20,28,0,16,12,02,09," speed ",0.0015,0.02,0.01"
+#define MOVES "SOL_COMPUTED,DOPPLER_VELOCITY,0.0,0.0,0.5,213.2"
+
+static void gnss_tests(void)
+{
+    /* The example of the Unicore manual, with the checksum of the module */
+    static const char recorded[] =
+        "#BESTNAVA,97,GPS,FINE,2190,364622000,0,0,18,9;SOL_COMPUTED,SINGLE,40.07898353385,116.23662959156,60.2103,-8.4923,WGS84,1.6582,1.8339,"
+        "3.9820,\"0\",0.000,0.000,47,28,28,0,16,12,02,09,SOL_COMPUTED,DOPPLER_VELOCITY,0.000,0.000,0.0014,213.210639,0.0015,00010002*673a8224\r\n";
+    const size_t size = sizeof recorded - 1;
+    gnss_message_reader_t reader = {0};
+    gnss_message_t m;
+    CHECK(read_messages(&reader, recorded, size, &m) == 1 && m.kind == GNSS_MESSAGE_SINGLE && m.satellites == 28);
+    CHECK_NEAR(m.latitude, 40.07898353385, 1e-11);
+    CHECK_NEAR(m.longitude, 116.23662959156, 1e-11);
+    CHECK_NEAR(m.height, 60.2103, 1e-9);
+    CHECK_NEAR(m.latitude_deviation, 1.6582, 1e-9);
+    CHECK_NEAR(m.longitude_deviation, 1.8339, 1e-9);
+    CHECK(m.moves_known && m.correction_age == 0);
+    CHECK_NEAR(m.speed, 0.0014, 1e-9);
+    CHECK_NEAR(m.track, 213.210639, 1e-9);
+
+    /* A wrong bit at any place is found, and the next message is whole again. The line end has no checksum. */
+    char line[1200];
+    for (size_t i = 0; i < size - 2; i++) {
+        for (int bit = 0; bit < 8; bit++) {
+            memcpy(line, recorded, size);
+            line[i] ^= 1 << bit;
+            const bool letter_case = i >= size - 10 && line[i] == (recorded[i] ^ 0x20) && recorded[i] >= 'a'; /* a checksum in capital letters */
+            CHECK(read_messages(&reader, line, size, &m) == letter_case);
+            CHECK(read_messages(&reader, recorded, size, &m) == 1);
+        }
+    }
+    /* A message that is cut at any place, with or without a line end, and one that lost a part in the middle */
+    for (size_t cut = 0; cut < size - 2; cut++) {
+        CHECK(read_messages(&reader, recorded, cut, &m) == 0 && read_messages(&reader, recorded, size, &m) == 1);
+        CHECK(read_messages(&reader, recorded, cut, &m) == 0 && read_messages(&reader, "\r\n", 2, &m) == 0);
+        if (cut == 0) continue;
+        CHECK(read_messages(&reader, recorded, cut, &m) == 0 && read_messages(&reader, recorded + cut + 1, size - cut - 1, &m) == 0);
+    }
+    /* Too long, a zero byte, other messages of the module, and the end of a message alone */
+    memset(line, 'x', sizeof line);
+    line[0] = '#';
+    CHECK(read_messages(&reader, line, sizeof line, &m) == 0 && read_messages(&reader, recorded, size, &m) == 1);
+    memcpy(line, recorded, size);
+    line[50] = 0;
+    CHECK(read_messages(&reader, line, size, &m) == 0);
+    static const char answer[] = "$command,BESTNAVA 0.1,response: OK*00\r\n$GNGGA,,,,,,0,,,,,,,,*78\r\n";
+    CHECK(read_messages(&reader, answer, sizeof answer - 1, &m) == 0 && read_messages(&reader, "\r\n\r\n", 4, &m) == 0);
+    CHECK(read_sealed("VERSIONA,97,GPS,FINE,2190,364622000,0,0,18,9;\"UM980\"", &m) == 0 && read_sealed("BESTNAVA,97", &m) == 0);
+
+    static const struct { const char *text; gnss_message_kind_t kind; } kinds[] = {
+        {BESTNAV("SOL_COMPUTED,SINGLE,1,2", "0.0", MOVES), GNSS_MESSAGE_SINGLE},
+        {BESTNAV("SOL_COMPUTED,PSRDIFF,1,2", "1.5", MOVES), GNSS_MESSAGE_CODE_CORRECTED},
+        {BESTNAV("SOL_COMPUTED,SBAS,1,2", "1.5", MOVES), GNSS_MESSAGE_CODE_CORRECTED},
+        {BESTNAV("SOL_COMPUTED,NARROW_FLOAT,1,2", "1.5", MOVES), GNSS_MESSAGE_FLOAT},
+        {BESTNAV("SOL_COMPUTED,L1_FLOAT,1,2", "1.5", MOVES), GNSS_MESSAGE_FLOAT},
+        {BESTNAV("SOL_COMPUTED,NARROW_INT,1,2", "1.5", MOVES), GNSS_MESSAGE_FIXED},
+        {BESTNAV("SOL_COMPUTED,NEW_KIND,1,2", "1.5", MOVES), GNSS_MESSAGE_NONE},
+        {BESTNAV("INSUFFICIENT_OBS,NARROW_INT,1,2", "1.5", MOVES), GNSS_MESSAGE_NONE},
+        {BESTNAV("INSUFFICIENT_OBS,NONE,0,0", "0.0", "INSUFFICIENT_OBS,NONE,0.0,0.0,0.0,0.0"), GNSS_MESSAGE_NONE},
+    };
+    for (size_t i = 0; i < sizeof kinds / sizeof *kinds; i++) CHECK(read_sealed(kinds[i].text, &m) == 1 && m.kind == kinds[i].kind && m.satellites == 20);
+    CHECK(!m.moves_known);
+
+    /* The checksum fits, but the content makes no sense. */
+    static const char *const nonsense[] = {
+        BESTNAV("SOL_COMPUTED,SINGLE,90.1,2", "0.0", MOVES), BESTNAV("SOL_COMPUTED,SINGLE,1,-180.1", "0.0", MOVES),
+        BESTNAV("SOL_COMPUTED,SINGLE,nan,2", "0.0", MOVES),  BESTNAV("SOL_COMPUTED,SINGLE,,2", "0.0", MOVES),
+        BESTNAV("SOL_COMPUTED,SINGLE,1x,2", "0.0", MOVES),   BESTNAV("SOL_COMPUTED,SINGLE,1,2", "-1", MOVES),
+        BESTNAV("SOL_COMPUTED,SINGLE,1,2", "0.0", "SOL_COMPUTED,DOPPLER_VELOCITY,0.0,0.0,0.5,361"),
+        BESTNAV("SOL_COMPUTED,SINGLE,1,2", "0.0", "SOL_COMPUTED,DOPPLER_VELOCITY,0.0,0.0,inf,1"),
+        "BESTNAVA,97;SOL_COMPUTED,SINGLE,1,2,3", "BESTNAVA,97,no fields"};
+    for (size_t i = 0; i < sizeof nonsense / sizeof *nonsense; i++) CHECK(read_sealed(nonsense[i], &m) == 0);
+}
+
 int main(void)
 {
     CHECK(psa_crypto_init() == PSA_SUCCESS);
@@ -306,5 +399,6 @@ int main(void)
     sequence_tests();
     certificate_tests();
     name_tests();
+    gnss_tests();
     puts("logic: all passed");
 }

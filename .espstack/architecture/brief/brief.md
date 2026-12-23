@@ -261,7 +261,7 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 
 ### SC-53 The GNSS module restarts while corrections arrive
 
-1. The module forgets what to send. After 3 s without a message, the mower tells it again.
+1. The module forgets what to send. It says that it started, and the mower tells it again at once. When this message is lost, the mower does it after 3 s without a message.
 2. The commands go between two corrections, never inside one.
 
 ## Out of scope

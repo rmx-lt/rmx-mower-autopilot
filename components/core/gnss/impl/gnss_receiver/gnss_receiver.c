@@ -64,7 +64,7 @@ static void keep_gga(const char *sentence)
 
 static void run(void *arg)
 {
-    static gnss_message_reader_t reader, gga_reader;
+    static gnss_message_reader_t reader, sentence_reader;
     static char data[256];
     int64_t setup_us = 0;
     bool silent = false;
@@ -81,8 +81,12 @@ static void run(void *arg)
         }
         const size_t size = gnss_uart_driver_read(data, sizeof data, READ_MS);
         for (size_t i = 0; i < size; i++) {
-            const char *const gga = gnss_message_read_gga(&gga_reader, data[i]);
-            if (gga) keep_gga(gga);
+            const gnss_message_sentence_t sentence = gnss_message_read_sentence(&sentence_reader, data[i]);
+            if (sentence == GNSS_MESSAGE_GGA) keep_gga(sentence_reader.line);
+            if (sentence == GNSS_MESSAGE_START) {
+                ESP_LOGW(TAG, "the module started again");
+                setup_us = 0; /* the next round sends the setup */
+            }
             gnss_message_t message;
             if (!gnss_message_read(&reader, data[i], &message)) continue;
             if (silent) ESP_LOGI(TAG, "the module answers again");

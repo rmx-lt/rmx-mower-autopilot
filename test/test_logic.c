@@ -379,27 +379,31 @@ static void gnss_tests(void)
     CHECK(read_messages(&reader, answer, sizeof answer - 1, &m) == 0 && read_messages(&reader, "\r\n\r\n", 4, &m) == 0);
     CHECK(read_sealed("VERSIONA,97,GPS,FINE,2190,364622000,0,0,18,9;\"UM980\"", &m) == 0 && read_sealed("BESTNAVA,97", &m) == 0);
 
-    /* GGA: only whole ones with a position */
-    static const struct { const char *text; bool good; } places[] = {
-        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n", true},
-        {"$GNGGA,101010.00,5441.1234,N,02516.5678,E,4,12,0.6,120.3,M,28.1,M,1.0,0000*5B\r\n", true},
-        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48\r\n", false},
-        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,\r\n", false},
-        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08\r\n", false},
-        {"$GNGGA,,,,,,0,,,,,,,,*78\r\n", false},
-        {"$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n", false},
-        {"$*00\r\n", false}, {"$\r\n", false},
+    /* Sentences: a GGA with a position, and the start of the module */
+    static const struct { const char *text; gnss_message_sentence_t is; } places[] = {
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n", GNSS_MESSAGE_GGA},
+        {"$GNGGA,101010.00,5441.1234,N,02516.5678,E,4,12,0.6,120.3,M,28.1,M,1.0,0000*5B\r\n", GNSS_MESSAGE_GGA},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48\r\n", GNSS_MESSAGE_NOTHING},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,\r\n", GNSS_MESSAGE_NOTHING},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08\r\n", GNSS_MESSAGE_NOTHING},
+        {"$GNGGA,,,,,,0,,,,,,,,*78\r\n", GNSS_MESSAGE_NOTHING},
+        {"$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n", GNSS_MESSAGE_NOTHING},
+        {"$*00\r\n", GNSS_MESSAGE_NOTHING}, {"$\r\n", GNSS_MESSAGE_NOTHING},
+        {"$devicename,COM2*64\r\n", GNSS_MESSAGE_START}, /* from the real module */
+        {"$devicename,COM2*65\r\n", GNSS_MESSAGE_NOTHING},
+        {"$devicename,COM2\r\n", GNSS_MESSAGE_NOTHING},
+        {"$devicename,COM2*40\r\n", GNSS_MESSAGE_NOTHING},
+        {"$command,UNLOG,response: OK*01\r\n", GNSS_MESSAGE_NOTHING},
     };
     for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
-        const char *found = NULL;
+        gnss_message_sentence_t found = GNSS_MESSAGE_NOTHING;
         for (const char *c = places[i].text; *c; c++) {
-            const char *const gga = gnss_message_read_gga(&reader, *c);
-            if (gga) {
-                CHECK(!found && strlen(gga) == strlen(places[i].text) - 3 && strncmp(gga, places[i].text + 1, strlen(gga)) == 0);
-                found = gga;
-            }
+            const gnss_message_sentence_t now = gnss_message_read_sentence(&reader, *c);
+            if (now == GNSS_MESSAGE_NOTHING) continue;
+            CHECK(found == GNSS_MESSAGE_NOTHING && strlen(reader.line) == strlen(places[i].text) - 3 && strncmp(reader.line, places[i].text + 1, strlen(reader.line)) == 0);
+            found = now;
         }
-        CHECK((found != NULL) == places[i].good);
+        CHECK(found == places[i].is);
     }
 
     static const struct { const char *text; gnss_message_kind_t kind; } kinds[] = {

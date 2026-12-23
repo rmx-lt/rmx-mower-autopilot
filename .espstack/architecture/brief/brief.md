@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. Later epics add the server link.
+The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. Later epics add the server link.
 
 ## Scenarios
 
@@ -116,9 +116,22 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The version is unknown. Everything else works.
 3. When the gateway board starts again, the mower asks again, and the link works without help.
 
+### SC-16 The mower goes online
+
+1. The mower starts. Its Wi-Fi network opens at once, and a phone can drive.
+2. Meanwhile the mower switches the modem off and on again, because the modem can still be in a session from before the start.
+3. The mower opens the internet connection, finds a public host by its name and reaches it.
+4. The person types `status` and sees that the mower is online.
+
+### SC-17 The modem test while the mower is online
+
+1. The person types `modem`.
+2. The mower ends the internet connection and runs the test.
+3. After the test, the mower restarts the modem and goes online again.
+
 ## Out of scope
 
-- Internet connection over the modem and its repair: https://github.com/rmx-lt/rmx-mower-autopilot/issues/65. This version only exchanges bytes with the modem.
+- Repair of a lost internet connection: https://github.com/rmx-lt/rmx-mower-autopilot/issues/76. The clock and the report of the online state: https://github.com/rmx-lt/rmx-mower-autopilot/issues/74.
 - Server link, MQTT and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.

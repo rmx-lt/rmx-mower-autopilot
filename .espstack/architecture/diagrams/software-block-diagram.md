@@ -106,6 +106,11 @@ flowchart TD
       n_bridge_frame["bridge frame"]
       n_bridge_channels ~~~ n_bridge_frame
     end
+    subgraph n_online["online"]
+      n_internet_task["internet task"]
+      n_modem_session["modem session"]
+      n_internet_task ~~~ n_modem_session
+    end
     n_bridge["bridge"]
     n_wifi["wifi"]
   end
@@ -140,11 +145,13 @@ flowchart TD
   n_certificates --- n_control
   n_encoder --- n_motor_link
   n_gnss_link --- n_positioning
+  n_modem_link --- n_online
   n_certificates --- n_link
   n_link --- n_wifi
   n_flash_storage --- n_link
   n_control --- n_link
   n_modem_link --- n_tests
+  n_online --- n_tests
   n_drive --- n_motor_link
   n_drive --- n_motor_output
   n_drive --- n_encoder
@@ -164,7 +171,7 @@ flowchart TD
   classDef driver stroke:#3fb950,stroke-width:2px
   class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_modem_link owner
+  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_modem_link,n_online owner
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none

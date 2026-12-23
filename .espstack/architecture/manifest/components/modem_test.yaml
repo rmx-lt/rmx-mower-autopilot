@@ -7,4 +7,4 @@ layer: product_functions
 description: The test of the modem over the gateway board. It works in small steps and never waits.
 idf_requires: [esp_timer]
 interfaces: [{header: modem_test.h}]
-uses: [gateway_link_data.h, gateway_link_power.h, gateway_link_power_key.h]
+uses: [gateway_link_data.h, gateway_link_power.h, gateway_link_power_key.h, internet_pause.h]

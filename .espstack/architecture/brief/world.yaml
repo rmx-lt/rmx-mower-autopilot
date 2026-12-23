@@ -3,7 +3,7 @@
 version: 1
 system:
   name: rmx-mower-autopilot
-  description: The firmware of the mower's autopilot board. It drives the wheels and the blade, measures the battery, and reaches the LTE modem through the gateway board.
+  description: The firmware of the mower's autopilot board. It drives the wheels and the blade, measures the battery, and opens an internet connection over the LTE modem of the gateway board.
 context:
   actors:
     - {id: tester, kind: person, description: The person who runs the tests on the mower.}

@@ -18,5 +18,6 @@ subsystems:
   - {id: link, class: owner, description: The link for a phone or a laptop over the mower's own Wi-Fi.}
   - {id: certificates, class: owner, description: The certificate of the link and its key.}
   - {id: modem_link, class: owner, description: The link to the gateway board and its modem.}
+  - {id: online, class: owner, description: The internet connection over the modem.}
   - {id: bridge, class: driver, description: The UART to the gateway board.}
   - {id: wifi, class: driver, description: The access point on the Wi-Fi chip.}

@@ -137,6 +137,15 @@ flowchart LR
       h_bridge_uart_driver["bridge_uart_driver.h"]
     end
   end
+  subgraph e_internet["internet (core)"]
+    h_internet_start["internet_start.h"]
+    h_internet["internet.h"]
+    h_internet_pause["internet_pause.h"]
+    n_internet_task["internet task"]
+    subgraph n_modem_session["modem session"]
+      h_modem_session["modem_session.h"]
+    end
+  end
   n_main["main"]
   n_battery_monitor --> h_battery_sensor_driver
   n_battery_monitor --> h_battery_level
@@ -159,6 +168,9 @@ flowchart LR
   n_encoder_driver --> h_motor_bus
   n_gnss_receiver --> h_gnss_message
   n_gnss_receiver --> h_gnss_uart_driver
+  n_internet_task --> h_modem_session
+  n_internet_task --> h_gateway_link_power
+  n_internet_task --> h_gateway_link_power_key
   n_link_encryption --> h_certificate_text
   n_link_server --> h_access_point_driver
   n_link_server --> h_link_encryption
@@ -169,11 +181,14 @@ flowchart LR
   n_main --> h_control_start
   n_main --> h_gnss_start
   n_main --> h_gateway_link_start
+  n_main --> h_internet_start
   n_main --> h_drive_test
   n_main --> h_direct_link
+  n_modem_session --> h_gateway_link_data
   n_modem_test --> h_gateway_link_data
   n_modem_test --> h_gateway_link_power
   n_modem_test --> h_gateway_link_power_key
+  n_modem_test --> h_internet_pause
   n_motion_control --> h_motor_bus_close
   n_motion_control --> h_motor_output_driver
   n_motion_control --> h_motor_output_driver_close
@@ -192,6 +207,7 @@ flowchart LR
   n_test_runner --> h_modem_test
   n_test_runner --> h_gateway_link_version
   n_test_runner --> h_gateway_link_power
+  n_test_runner --> h_internet
   n_test_runner --> h_motion
   n_test_runner --> h_motion_duty
   n_test_runner --> h_battery
@@ -234,11 +250,14 @@ flowchart LR
   n_bridge_channels ==>|implements| h_gateway_link_power
   n_bridge_channels ==>|implements| h_gateway_link_power_key
   n_bridge_channels ==>|implements| h_gateway_link_version
+  n_internet_task ==>|implements| h_internet_start
+  n_internet_task ==>|implements| h_internet
+  n_internet_task ==>|implements| h_internet_pause
   h_battery -.-> h_battery_last
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link entry
+  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_version api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_version,h_internet_start,h_internet,h_internet_pause api
   classDef main stroke-width:3px
   class n_main main
 ```

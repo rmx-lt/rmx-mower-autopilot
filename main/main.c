@@ -5,6 +5,8 @@
 #include "drive_test.h"
 #include "enrollment_start.h"
 #include "esp_err.h"
+#include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "firmware_key.h"
 #include "gnss_start.h"
 #include "gateway_link_start.h"
@@ -17,6 +19,8 @@
 
 void app_main(void)
 {
+    ESP_LOGI("start", "free before app_main: %u bytes of the first memory, %u of the low-power memory",
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_RETENTION), (unsigned)heap_caps_get_free_size(MALLOC_CAP_RTCRAM));
     ESP_ERROR_CHECK(logbook_start_init());
     ESP_ERROR_CHECK(crash_report_start_init());
     ESP_ERROR_CHECK(motion_start_init(TASK_MOTION_PRIORITY, TASK_MOTION_STACK));

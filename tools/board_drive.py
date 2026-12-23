@@ -313,6 +313,14 @@ def own_group():
     return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW} if WINDOWS else {"start_new_session": True}
 
 
+def supply(o):
+    usb = Usb(o.usb)
+    try:
+        print(f"battery {board.supply(usb)} V", flush=True)
+    finally:
+        usb.port.close()
+
+
 def run(o):
     limit = o.seconds + LIMIT.get(o.test, 180)
     profile = None
@@ -330,6 +338,7 @@ def run(o):
     try:
         if not stop_motors(o.usb):
             sys.exit("The mower does not answer over USB. Nothing started")
+        supply(o)
         if profile and not o.dry_run:
             check(join(o.wifi), f"this PC did not get into the Wi-Fi network {o.wifi}")
         child = subprocess.Popen([sys.executable, __file__, *sys.argv[1:], "--job"], **({} if WINDOWS else {"start_new_session": True}))
@@ -345,6 +354,11 @@ def run(o):
         print("all motors are off" if stopped else "THE STOP IS NOT CONFIRMED: SWITCH THE MOWER OFF BY HAND", flush=True)
         print("" if back else "This PC is not back in its Wi-Fi network", end="", flush=True)
     good = code == 0 and stopped and back
+    try:
+        good and supply(o)
+    except Failed as e:
+        print(e)
+        good = False
     print(f"RESULT: {'PASS' if good else 'FAIL'}. Results: {o.results}")
     return 0 if good else 1
 

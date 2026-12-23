@@ -18,6 +18,8 @@ CONFIG_PM_SLEEP_CLK_ICG_ENABLE=n
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 # The start reads the certificate of the link
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
+# The driver takes 1.5 KB for each buffer before most of the memory is free, see main/start_memory.ld. A phone sends only small messages
+CONFIG_ESP_HOSTED_SDIO_RX_Q_SIZE=5
 # A failure of the Wi-Fi chip ends the Wi-Fi, not the program
 CONFIG_ESP_HOSTED_TRANSPORT_RESTART_ON_FAILURE=n
 # The direct link is a WebSocket

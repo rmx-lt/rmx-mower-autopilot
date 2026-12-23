@@ -6,12 +6,14 @@
 #include "check.h"
 #include "control.h"
 #include "control_receive.h"
+#include "direct_link.h"
 #include "esp_system.h"
 #include "motion.h"
 #include "sim.h"
 #include "sim_firmware.h"
 #include "sim_gateway.h"
 #include "storage_firmware.h"
+#include "storage_password_edit.h"
 #include "storage_update.h"
 #include "update.h"
 #include "update_link.h"
@@ -247,6 +249,30 @@ static void refuse(void)
     CHECK(sim_saves_while_moving == 0 && sim_mutex_errors == 0);
 }
 
+/* Only the parts without their buffer are missing. */
+static void no_buffers(void)
+{
+    first_step();
+    sim_no_buffers = true;
+    sim_boot();
+    run(1);
+    CHECK(strstr(sim_output(), "no memory for updates"));
+    CHECK(storage_password_edit_set("fake-password-1") == ESP_OK && direct_link_init(1, 1) == ESP_ERR_NO_MEM);
+    CHECK(strstr(sim_output(), "the link does not start: no memory"));
+    open_server();
+    take_image("1.1.0");
+    order("");
+    run(1);
+    HEARD("The mower has no memory for updates");
+    ends_with("failed", 0);
+    control_open(CONTROL_LINK, listen, NULL);
+    command(CONTROL_LINK, "manual_start\"");
+    HEARD("\"done\"");
+    steer(0.5, 1);
+    CHECK(sim_shaft[0].speed != 0);
+    CHECK(sim_mutex_errors == 0);
+}
+
 static void install(void)
 {
     first_step();
@@ -378,7 +404,7 @@ static void after_loss(void)
 }
 
 static const struct { const char *name; void (*run)(void); int result; bool fresh; } s_step[] = {
-    {"refuse", refuse, 0, true}, {"install", install, SIM_RESTART, true}, {"confirm", confirm, SIM_RESTART},
+    {"no_buffers", no_buffers, 0, true}, {"refuse", refuse, 0, true}, {"install", install, SIM_RESTART, true}, {"confirm", confirm, SIM_RESTART},
     {"next", next, SIM_RESTART}, {"trial", trial, SIM_RESTART}, {"back", back, SIM_RESTART},
     {"next", next, SIM_RESTART}, {"crash", crash, SIM_RESTART}, {"back", back, SIM_RESTART},
     {"power_loss", power_loss, SIM_RESTART}, {"after_loss", after_loss, 0},

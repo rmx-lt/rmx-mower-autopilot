@@ -5,6 +5,7 @@ import datetime
 import json
 import logging
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,7 +43,7 @@ def test_drive(address, usb, folder):
     assert refused.wait(20) == 2 and "--motors-may-run" in refused.stdout.read()
     p = start(address, usb, folder, "wifi_drive", "--motors-may-run", "--seconds", "5")
     text = p.communicate(timeout=60)[0]
-    assert p.returncode == 0 and "all motors are off" in text and "RESULT: PASS" in text, text
+    assert p.returncode == 0 and "all motors are off" in text and text.count("battery ") == 2 and "RESULT: PASS" in text, text
     assert result(folder, "wifi_drive")["values"]["stops_in_between"] == 0
     assert "12.345" not in text and not list(pathlib.Path(folder).glob("*-guard.json"))
 
@@ -60,6 +61,22 @@ def test_guard(address, usb, folder):
     got = result(folder, "guard")
     assert got["error"] == "the runner is gone" and got["values"]["motors_off"], got
     assert changes(usb) == [OFF], "the test still drives"
+
+
+def test_supply():
+    class Port:
+        def ask(self, line, pattern):
+            return re.search(pattern, f"battery {self.volts} V, level 0 %")
+    port = Port()
+    port.volts = "11.00"
+    assert board_test.supply(port) == 11
+    port.volts = "10.99"
+    try:
+        board_test.supply(port)
+    except board_test.Failed as e:
+        assert "No test counts" in str(e)
+    else:
+        raise AssertionError("a test with a low battery")
 
 
 def test_results():
@@ -126,6 +143,7 @@ def test_stored():
 if __name__ == "__main__":
     logging.getLogger("websockets.server").setLevel(logging.CRITICAL)  # a killed client leaves a traceback
     test_results()
+    test_supply()
     test_stored()
     for test in (test_drive, test_guard):
         with simulated(sys.argv[1]) as (address, usb), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:

@@ -235,6 +235,8 @@ The list of the open steps, with what must be ready first, is in https://github.
 | `python tools/board_test.py --usb COM5 --elf build/rmx_mower_autopilot.elf all` | Six checks in about 6 minutes: measurements, a stream, a loss of LTE, a restart, a forced crash, secrets in the logs. No motor runs, and no person is needed |
 | `python tools/board_drive.py --usb COM5 --motors-may-run <test>` | One driving test. Only with a yes of the owner, and with the mower lifted |
 
+Both scripts read the battery voltage before and after each test. A test below 11 V does not count and fails: at a reading of about 4 V, the GNSS module restarted and the I2C bus failed ([measurement](https://github.com/rmx-lt/rmx-mower-autopilot/issues/130#issuecomment-7994856347)).
+
 `--help` shows the other checks and tests. Each one writes a file to `%USERPROFILE%/rmx-mower-results`. A script refuses a folder in a repo. When a result looks like a position, a password, a code, a certificate, an address or an identity, the file has only the verdict.
 
 `tools/board_drive.py` types `stop` over USB at the end of each test, also after an error, and reads that the three outputs are off. A second program, the guard, does the same when the first one hangs or is gone. It also ends the test and takes the PC back to its earlier Wi-Fi network. If the stop is not confirmed, switch the mower off by hand.
@@ -347,7 +349,27 @@ The numbers are estimates. https://github.com/rmx-lt/rmx-mower-autopilot/issues/
 
 ### Memory at the start
 
-The Wi-Fi driver `esp_hosted` takes its memory before `app_main`, from the first 131 KB of the internal memory. Then less than 1 KB of that part is free, and 436 KB in the other parts. With the internet connection open, 292 KB are free. ESP-IDF keeps the data for light sleep only in the first part, and the chip restarts without end when it does not fit. The mower never sleeps, so `CONFIG_PM_SLEEP_CLK_ICG_ENABLE` is off. Keep it off.
+Before `app_main`, only two parts of the internal memory are free: the part after the fixed data of the firmware (`.data`, `.bss` and code in the internal memory), and the rest of the low-power memory (LP RAM). ESP-IDF adds the other 402 KB only after the main task has its stack. But the Wi-Fi driver `esp_hosted` takes its buffers before that. If the two parts are too small, the chip restarts without end, and no code of this repo runs:
+
+```
+assert failed: esp_startup_start_app app_startup.c:83 (res == pdTRUE)
+```
+
+Measured on the board on 2026-12-23, in bytes:
+
+| Firmware | First part | LP RAM | Free at `app_main` |
+|---|---|---|---|
+| 53092c6 | 131,552 | 32,604 | 21,116 |
+| 5173606, with corrections, log and crash reports | 119,472 | 12,124 | about 11,000 are missing, it restarts without end |
+| 981c320, repaired | 127,712 | 12,124 | 12,708, in ten starts of ten |
+
+- Each start writes the free bytes to the log: `start: free before app_main: ...`.
+- The build fails with the text "Too much fixed data" when less than 4 KB would be free (`main/start_memory.ld`). Then make fixed data smaller, or take a large buffer once with `heap_caps_malloc` in the start of its component and keep it. The component must go on without it. A firmware exactly at this limit started on the board with 3.7 KB free.
+- The number 127,200 in that file is what ESP-IDF, the driver and the stack of the main task take. After a change of ESP-IDF, of the driver or of their settings, measure it again: the size of both parts (`heap_init` in the log) minus the free bytes.
+- `CONFIG_ESP_HOSTED_SDIO_RX_Q_SIZE` is 5 and not 20, which frees 23 KB. It is the number of buffers for data that comes from the Wi-Fi chip. When they are full, the data waits in the Wi-Fi chip. The speed with two phones is not measured yet (https://github.com/rmx-lt/rmx-mower-autopilot/issues/139, steps B5 and B8).
+- ESP-IDF keeps the data for light sleep only in the first part. The mower never sleeps, so `CONFIG_PM_SLEEP_CLK_ICG_ENABLE` is off. Keep it off.
+
+A new version with this fault does not stop the mower: after its first failed start, the bootloader starts the version before. Tested on the board on 2026-12-23 with 5173606 in the second place, written over USB.
 
 ## Internet connection
 

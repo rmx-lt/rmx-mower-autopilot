@@ -1,10 +1,14 @@
-"""Drives the mower over its own Wi-Fi and tells what works. It needs no internet.
+"""Drives the mower over one connection and tells what works.
 
 usage: python tools/link_test.py          the laptop is in the Wi-Fi network of the mower, and the mower is lifted
+       --usb COM5                         also runs the set of tests that is the same for every connection. It reads the motor
+                                          outputs over USB. Also compares the position with the one over USB
+       --power-off                        the motors have no power: only the common set, and a stall as the fault. Needs --usb
+       --through second                   the common set over another connection. Needs --usb
+       --other second                     the connection that takes part as the other side. Without it, those tests are left out
        --name mower-02.direct.rmx.lt      the name in the certificate of the mower
        --ca ca.pem                        for a test certificate. Without it, only a certificate of a public CA is accepted
        --cert new.pem                     also replaces the certificate of the mower: one file with the key, then the certificates
-       --usb COM5                         also compares the position with the one over USB
        --address 127.0.0.1:8000           another address
        --yes                              no question before the start
 
@@ -24,6 +28,9 @@ import sys
 import threading
 import time
 
+CONNECTIONS = {"wifi": ("/link", "link"), "second": ("/second", "server")}  # path, name in the state. Only the simulated mower has `second`
+TIMEOUT = 0.5  # seconds from the last setpoint until the mower stops by itself
+OFF = (0, 0, 0)  # the directions of the left wheel, the right wheel and the blade
 PART = 2048  # characters of a certificate in one message
 ADVICE = """The mower does not answer at {address}: {error}
 1. Is the mower on? Over USB, its log must say `network mower is open`.
@@ -50,14 +57,70 @@ def without_place(message):
     return {**message, "data": {**message["data"], "metrics": kept}}
 
 
+class Usb:
+    """The console of the mower. What it says is not logged, because it can hold the place."""
+
+    def __init__(self, name):
+        import serial
+        self.port = serial.serial_for_url(name, baudrate=115200, timeout=0.05, do_not_open=True)
+        self.port.dtr = self.port.rts = False  # both off: opening does not reset the board
+        self.port.open()
+        self.lines = []  # (time, text)
+        threading.Thread(target=self.listen, daemon=True).start()
+        self.type("")  # ends a line that noise on the cable began
+
+    def listen(self):
+        rest = b""
+        try:
+            while True:
+                rest += self.port.read(self.port.in_waiting or 1)
+                *lines, rest = rest.split(b"\n")
+                self.lines += [(time.monotonic(), line.decode("utf-8", "replace").strip()) for line in lines]
+        except Exception:
+            pass  # the port is closed. A test that waits for a line says so
+
+    def type(self, line):
+        self.port.write(line.encode() + b"\r\n")
+
+    def ask(self, line, pattern):
+        """The first answer that fits, as a match."""
+        asked = len(self.lines)
+        self.type(line)
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            for _, text in self.lines[asked:]:
+                if found := re.search(pattern, text):
+                    return found
+            time.sleep(0.005)
+        raise Failed(f"no answer to `{line}` over USB")
+
+    def outputs(self):
+        """(time, directions) of each change."""
+        found = ((when, re.search(r"outputs: left (\S+), right (\S+), blade (\S+)$", text)) for when, text in self.lines[:])
+        return [(when, tuple((float(v) > 0) - (float(v) < 0) for v in m.groups())) for when, m in found if m]
+
+    def wait_outputs(self, wanted, seconds, text):
+        """The time of the change to these directions."""
+        end = time.monotonic() + seconds
+        while True:
+            when, now = self.outputs()[-1]
+            if now == wanted:
+                return when
+            check(time.monotonic() < end, f"{text}: left, right, blade are {now}, expected {wanted} (waited {seconds} s)")
+            time.sleep(0.005)
+
+
 class Link:
-    def __init__(self, options, log):
-        self.usb = options.usb
-        self.name, self.new_certificate, self.log, self.start = options.name, options.cert, log, time.monotonic()
+    lock = threading.Lock()  # of the log, for all connections
+    start = time.monotonic()
+
+    def __init__(self, options, log, through="wifi"):
+        self.through, (self.path, self.side) = through, CONNECTIONS[through]
+        self.usb = None
+        self.name, self.new_certificate, self.log = options.name, options.cert, log
         host, _, port = options.address.partition(":")
         self.address = (host, int(port or 443))
         self.tls = ssl.create_default_context(cafile=options.ca)
-        self.lock = threading.Lock()
         self.sent = 0
         self.seq = 0
         self.delays = []
@@ -72,13 +135,13 @@ class Link:
 
     def connect(self, origin=None):
         from websockets.sync.client import connect
-        return connect(f"wss://{self.name}/link", sock=socket.create_connection(self.address, 5), ssl=self.tls, origin=origin,
+        return connect(f"wss://{self.name}{self.path}", sock=socket.create_connection(self.address, 5), ssl=self.tls, origin=origin,
                        open_timeout=5, close_timeout=1, ping_interval=None, proxy=None)
 
     def write(self, kind, data):
         with self.lock:
             if not self.log.closed:
-                self.log.write(json.dumps({"t": round(time.monotonic() - self.start, 3), kind: data}) + "\n")
+                self.log.write(json.dumps({"t": round(time.monotonic() - self.start, 3), "through": self.through, kind: data}) + "\n")
 
     def listen(self, ws):
         try:
@@ -284,7 +347,7 @@ def new_clients(link):
 
 def new_certificate(link):
     if not link.new_certificate:
-        return "left out, it needs --cert"
+        return "LEFT OUT: it needs --cert"
     text = pathlib.Path(link.new_certificate).read_text(encoding="ascii")
     boot, parts = link.last("state")["boot"], [text[i:i + PART] for i in range(0, len(text), PART)]
     for number, part in enumerate(parts, 1):
@@ -323,7 +386,7 @@ def silence(link):
     last = time.monotonic()
     link.setpoint(0.3, 0)
     when, _ = link.wait("event", lambda e: e["event"] == "drive_timeout", 2, "no drive_timeout: the mower did not stop by itself")
-    check(0.4 < when - last < 0.8, f"the mower stopped {when - last:.2f} s after the last setpoint, expected 0.5 s")
+    check(TIMEOUT - 0.1 < when - last < TIMEOUT + 0.3, f"the mower stopped {when - last:.2f} s after the last setpoint, expected {TIMEOUT} s")
     rest(link, "the wheels or the blade still run after the timeout")
     check(link.mode() == "manual", "the mode changed")
     return f"motors off {when - last:.2f} s after the last setpoint"
@@ -337,21 +400,11 @@ def again(link):
     rest(link, "the wheels or the blade still run after the link closed")
 
 
-def usb_place(name):
+def usb_place(usb):
     """What the command `position` says over USB: (latitude, longitude), or None without a position."""
-    import serial
-    port = serial.serial_for_url(name, baudrate=115200, timeout=1, do_not_open=True)
-    port.dtr = port.rts = False  # both off: opening does not reset the board
-    with port:
-        port.write(b"\r\n")  # ends a line that noise on the cable began
-        time.sleep(0.1)
-        port.reset_input_buffer()
-        port.write(b"position\r\n")
-        text, end = "", time.monotonic() + 3
-        while "position: " not in text and time.monotonic() < end:
-            text += port.readline().decode("utf-8", "replace")
-    check("position: " in text, "no answer to `position` over USB")
-    found = re.search(r"latitude (\S+), longitude (\S+),", text)
+    asked = len(usb.lines)
+    usb.ask("position", "position: ")
+    found = re.search(r"latitude (\S+), longitude (\S+),", "\n".join(text for _, text in usb.lines[asked:]))
     return found and (float(found[1]), float(found[2]))
 
 
@@ -376,33 +429,254 @@ def position(link):
     return text + f". USB and the link are {apart:.2f} m apart"
 
 
-STEPS = (("the mower answers", answers), ("wrong commands are refused", refused), ("manual mode", manual),
-         ("forward", lambda l: drive(l, 0.3)), ("backward", lambda l: drive(l, -0.3)), ("turn left on the spot", turn),
-         ("another connection opens meanwhile", second_connection),
-         ("blade at two speeds", blade), ("wheels and blade at full power", full), ("stop", stop),
-         ("six new clients", new_clients), ("a new certificate", new_certificate),
-         ("the setpoints stop", silence), ("close the link and open it again", again),
-         ("the position", position))
+class Bench:
+    """What the common set needs: the connection under test, perhaps another one, and the motor outputs over USB."""
+
+    def __init__(self, this, other, usb, power_off):
+        self.this, self.other, self.usb, self.power_off = this, other, usb, power_off
+
+    def drive(self, seconds, *setpoints):
+        """Each one is (connection, v, w). Returns the time of the last one."""
+        end = time.monotonic() + seconds
+        while True:
+            asked = time.monotonic()
+            for link, v, w in setpoints:
+                link.setpoint(v, w)
+            if asked + 0.1 >= end:
+                return asked
+            time.sleep(max(0, asked + 0.1 - time.monotonic()))
+
+    def start(self, link, blade=False):
+        """Slow and short, so that motors without power do not count as blocked."""
+        link.command("manual_start")
+        self.drive(0.3, (link, 0.05, 0))
+        if blade:
+            link.command("blade", on=True, rpm=60)
+            self.drive(0.3, (link, 0.05, 0))
+        self.usb.wait_outputs((1, 1, int(blade)), 0.3, "the mower does not drive")
+
+    def ignored(self, link, text):
+        self.drive(0.4, (link, 0.05, 0))
+        check(self.usb.outputs()[-1][1] == OFF, text)
+
+    def stopped(self, link, asked, text):
+        when = self.usb.wait_outputs(OFF, 1, text)
+        link.wait_mode("idle")
+        return when - asked
 
 
-def run(link):
-    passed = 0
-    for number, (name, step) in enumerate(STEPS, 1):
+def set_idle(b):
+    link = b.this
+    link.wait("state", lambda s: True, 5, "no state")
+    link.command("stop")
+    if link.mode() == "fault":
+        link.command("clear_fault")
+    link.wait_mode("idle")
+    link.command("stop")
+    for cmd, error, parameters in (
+            ("manual_stop", "wrong_mode", {}), ("clear_fault", "wrong_mode", {}), ("blade", "wrong_mode", {"on": False}),
+            ("blade", "wrong_mode", {"on": True, "rpm": 60}), ("blade", "bad_request", {}), ("blade", "bad_request", {"on": True}),
+            ("blade", "bad_request", {"on": True, "rpm": 3001}), ("speed_limit", "bad_request", {}),
+            ("speed_limit", "bad_request", {"limits": {"manual": -1}}), ("speed_limit", "bad_request", {"limits": {"other": 1}}),
+            ("dance", "unknown_cmd", {})):
+        link.command(cmd, error, **parameters)
+    check("lte" in link.command("network")["result"], "the answer to network has no lte")
+    before = link.last("state")["speed_limit"]["manual"]
+    for value in (0.4, before):
+        link.command("speed_limit", limits={"manual": value})
+        link.wait("state", lambda s: link.last("state")["speed_limit"]["manual"] == value, 1, "the state does not have the new limit")
+    try:
+        link.command("manual_start", "expired", expires_at=1)
+    except Failed:
+        link.command("manual_start", "no_clock", expires_at=1)
+    b.ignored(link, "the mower drives in the mode idle")
+
+
+def set_manual(b):
+    link = b.this
+    link.command("manual_start")
+    link.wait_mode("manual")
+    check(link.last("state")["control"] == link.side, f"the state says that {link.last('state')['control']} controls the mower")
+    for cmd in ("manual_start", "restart", "clear_fault"):
+        link.command(cmd, "wrong_mode")
+    link.command("blade", "bad_request", on=True)
+    link.command("blade", "failed", on=True, rpm=60)  # no setpoints
+    for v, w, wanted in ((0.05, 0, (1, 1, 0)), (-0.05, 0, (-1, -1, 0)), (0, 0.3, (-1, 1, 0)), (0, -0.3, (1, -1, 0))):
+        b.drive(0.6, (link, v, w))
+        b.usb.wait_outputs(wanted, 0.3, f"v {v}, w {w}")
+        b.drive(0.2, (link, 0, 0))
+    b.drive(0.3, (link, 0.05, 0))
+    link.command("blade", on=True, rpm=60)
+    b.drive(0.4, (link, 0.05, 0))
+    b.usb.wait_outputs((1, 1, 1), 0.3, "the blade is on")
+    link.command("blade", on=False)
+    b.drive(0.3, (link, 0.05, 0))
+    b.usb.wait_outputs((1, 1, 0), 0.3, "the blade is off")
+    link.command("manual_stop")
+    b.stopped(link, 0, "after manual_stop")
+
+
+def set_stop(b):
+    b.start(b.this, blade=True)
+    asked = time.monotonic()
+    b.this.command("stop")
+    took = b.stopped(b.this, asked, "after stop")
+    b.ignored(b.this, "the setpoints after stop drive the mower")
+    b.start(b.this, blade=True)
+    b.usb.type("stop")
+    b.stopped(b.this, 0, "after stop over USB")
+    return f"motors off after {took * 1000:.0f} ms"
+
+
+def set_silence(b):
+    took = []
+    for number in range(5):
+        b.start(b.this, blade=number == 0)
+        b.this.mark()
+        last = b.drive(0.2, (b.this, 0.05, 0))
+        for _ in range(2):  # an old setpoint does not count
+            time.sleep(0.1)
+            b.this.seq -= 1
+            b.this.setpoint(0.05, 0)
+        took.append(b.usb.wait_outputs(OFF, 2, "without setpoints") - last)
+        check(TIMEOUT - 0.05 < took[-1] < TIMEOUT + 0.3, f"the motors stopped {took[-1]:.2f} s after the last setpoint, expected {TIMEOUT} s")
+        b.this.wait("event", lambda e: e["event"] == "drive_timeout", 1, "no event drive_timeout")
+        check(b.this.mode() == "manual", "the mode changed")
+        b.this.command("stop")
+        b.this.wait_mode("idle")
+    return f"motors off {statistics.median(took) * 1000:.0f} ms after the last setpoint, longest {max(took) * 1000:.0f} ms, {len(took)} times"
+
+
+def set_control(b):
+    for one, two in ((b.this, b.other), (b.other, b.this)):
+        b.start(one)
+        since = time.monotonic()
+        for cmd, error, parameters in (("manual_start", "not_in_control", {}), ("manual_stop", "not_in_control", {}),
+                                       ("blade", "not_in_control", {"on": True, "rpm": 60}), ("restart", "not_in_control", {}),
+                                       ("clear_fault", "wrong_mode", {}), ("network", None, {})):
+            two.command(cmd, error, **parameters)
+            one.setpoint(0.05, 0)
+        b.drive(0.5, (one, 0.05, 0), (two, -0.05, 0))
+        check(not any(when > since and -1 in now for when, now in b.usb.outputs()), f"the setpoints of {two.through} drive the mower")
+        b.usb.wait_outputs((1, 1, 0), 0.3, "with setpoints of both sides")
+        two.command("stop")
+        b.stopped(one, 0, f"after stop from {two.through}")
+        b.ignored(one, "the setpoints after stop drive the mower")
+
+
+def set_same_moment(b):
+    won = {b.this: 0, b.other: 0}
+    for _ in range(10):
+        both, results = threading.Barrier(2), {}
+
+        def ask(link):
+            both.wait()
+            try:
+                link.command("manual_start")
+                results[link] = True
+            except Failed as e:
+                results[link] = str(e)
+        threads = [threading.Thread(target=ask, args=(link,)) for link in won]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        winners = [link for link in won if results[link] is True]
+        check(len(winners) == 1, f"{len(winners)} sides are in control: {list(results.values())}")
+        winner, = winners
+        loser = b.other if winner is b.this else b.this
+        check("not_in_control" in results[loser], results[loser])
+        won[winner] += 1
+        winner.wait_mode("manual")
+        check(winner.last("state")["control"] == winner.side, "the state names the wrong side")
+        since = time.monotonic()
+        b.drive(0.3, (loser, -0.05, 0), (winner, 0.05, 0))
+        b.usb.wait_outputs((1, 1, 0), 0.3, "after both sides started")
+        check(not any(when > since and -1 in now for when, now in b.usb.outputs()), f"{loser.through} drives without control")
+        loser.command("stop")
+        b.stopped(winner, 0, "after stop")
+    return ", ".join(f"{link.through} was first {count} times" for link, count in won.items())
+
+
+def set_drop(b):
+    b.start(b.this, blade=True)
+    asked = time.monotonic()
+    b.this.ws.close()
+    took = b.usb.wait_outputs(OFF, TIMEOUT + 0.5, "after the connection closed") - asked
+    b.this.open()
+    b.this.wait("state", lambda s: s["mode"] == "idle", 5, "the mower is not idle after the connection closed")
+    b.ignored(b.this, "the setpoints of the new connection drive the mower")
+    return f"motors off after {took * 1000:.0f} ms"
+
+
+def set_other_drops(b):
+    b.start(b.this)
+    b.drive(0.2, (b.this, 0.05, 0))
+    since = time.monotonic()
+    b.other.ws.close()
+    b.drive(0.5, (b.this, 0.05, 0))
+    b.other.open()
+    b.drive(0.3, (b.this, 0.05, 0))
+    check(not any(when > since and now == OFF for when, now in b.usb.outputs()), f"the mower stopped when {b.other.through} closed")
+    check(b.this.mode() == "manual", "the mode changed")
+    b.this.command("stop")
+    b.stopped(b.this, 0, "after stop")
+
+
+def set_fault(b):
+    link = b.this
+    link.command("manual_start")
+    end = time.monotonic() + 8
+    while link.mode() != "fault":
+        check(time.monotonic() < end, "no fault, although the motors have no power")
+        b.drive(0.1, (link, 0.3, 0))
+        time.sleep(0.1)
+    b.usb.wait_outputs(OFF, 0.5, "in the mode fault")
+    code = link.last("state")["fault"]["code"]
+    for cmd in ("manual_start", "manual_stop"):
+        link.command(cmd, "wrong_mode")
+    link.command("stop")
+    check(link.mode() == "fault", "stop ended the fault")
+    b.ignored(link, "the mower drives in the mode fault")
+    link.command("clear_fault")
+    link.wait_mode("idle")
+    return code
+
+
+def needs_other(step):
+    return lambda b: step(b) if b.other else "LEFT OUT: it needs --other"
+
+
+COMMON = (("each command, right and wrong, in idle", set_idle), ("each command and direction in manual", set_manual),
+          ("stop, also over USB", set_stop), ("the setpoints stop", set_silence),
+          ("one side in control", needs_other(set_control)), ("both sides start at the same moment", needs_other(set_same_moment)),
+          ("the connection drops", set_drop), ("the other connection drops", needs_other(set_other_drops)),
+          ("a fault", lambda b: set_fault(b) if b.power_off else "LEFT OUT: it needs --power-off"))
+WIFI = (("the mower answers", answers), ("wrong commands are refused", refused), ("manual mode", manual),
+        ("forward", lambda l: drive(l, 0.3)), ("backward", lambda l: drive(l, -0.3)), ("turn left on the spot", turn),
+        ("another connection opens meanwhile", second_connection),
+        ("blade at two speeds", blade), ("wheels and blade at full power", full), ("stop", stop),
+        ("six new clients", new_clients), ("a new certificate", new_certificate),
+        ("the setpoints stop with the blade", silence), ("close the link and open it again", again),
+        ("the position", position))
+
+
+def run(link, steps):
+    for number, (name, step, subject) in enumerate(steps, 1):
         link.write("step", name)
         link.mark()
         try:
-            text = step(link)
-            passed += 1
-            result = "PASS" + (f": {text}" if text else "")
+            text = step(subject)
+            result = text if text and text.startswith("LEFT OUT") else "PASS" + (f": {text}" if text else "")
         except Exception as e:
             if not isinstance(e, Failed):
                 e = f"{link.lost or e!r}"
             result = f"FAIL: {e}"
         link.write("result", result)
         print(f"{number:2} {name}: {result}", flush=True)
-        if "FAIL" in result:
-            break  # the next steps need this one
-    return passed == len(STEPS)
+        if result.startswith("FAIL"):
+            return False  # the next steps need this one
+    return True
 
 
 def main():
@@ -412,21 +686,39 @@ def main():
     parser.add_argument("--ca")
     parser.add_argument("--cert")
     parser.add_argument("--usb")
+    parser.add_argument("--through", choices=CONNECTIONS, default="wifi")
+    parser.add_argument("--other", choices=CONNECTIONS)
+    parser.add_argument("--power-off", action="store_true")
     parser.add_argument("--yes", action="store_true")
     options = parser.parse_args()
-    if not options.yes:
+    if not options.usb and (options.through != "wifi" or options.other or options.power_off):
+        parser.error("--through, --other and --power-off need --usb")
+    if options.other == options.through:
+        parser.error("--other must be another connection than --through")
+    if not options.yes and options.power_off:
+        input("Take the power from the motors: the test makes a stall. Then press Enter. ")
+    elif not options.yes:
         input("The wheels and the blade run at full power. Lift the mower, keep away from the blade, and press Enter. ")
     path = pathlib.Path("logs") / f"{time.strftime('%Y%m%d-%H%M%S')}-link.jsonl"
     path.parent.mkdir(exist_ok=True)
     good = False
     with path.open("w", encoding="utf-8") as log:
         try:
-            link = Link(options, log)
+            link = Link(options, log, options.through)
+            other = Link(options, log, options.other) if options.other else None
         except (OSError, TimeoutError) as e:
             print(ADVICE.format(address=options.address, error=e))
             return 1
+        steps = []
         try:
-            good = run(link)
+            if options.usb:
+                link.usb = Usb(options.usb)
+                link.usb.ask("outputs on", "outputs: ")
+                bench = Bench(link, other, link.usb, options.power_off)
+                steps += [(name, step, bench) for name, step in COMMON]
+            if options.through == "wifi" and not options.power_off:
+                steps += [(name, step, link) for name, step in WIFI]
+            good = run(link, steps)
         except KeyboardInterrupt:
             print("\nstopped by Ctrl+C")
         finally:
@@ -434,7 +726,9 @@ def main():
                 link.command("stop")
             except Exception as e:
                 good = False
-                print(f"`stop` got no answer ({e}). Without the link, the mower stops by itself after 0.5 s")
+                print(f"`stop` got no answer ({e}). Without the link, the mower stops by itself after {TIMEOUT} s")
+            if link.usb:
+                link.usb.type("outputs off")
             if link.delays:
                 ordered = sorted(link.delays)
                 print(f"delay of the link: middle {statistics.median(ordered):.0f} ms, 99 % below "

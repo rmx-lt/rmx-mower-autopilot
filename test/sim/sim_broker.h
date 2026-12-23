@@ -18,5 +18,6 @@ const char *sim_broker_state(void);  /* the kept message */
 
 /* Sends a command. kept: the broker has it from an earlier time. */
 void sim_broker_send(const char *json, bool kept);
+void sim_broker_drive(const char *json); /* a setpoint */
 const char *sim_broker_answers_text(void); /* since the last clear */
 void sim_broker_clear(void);

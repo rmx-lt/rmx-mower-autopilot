@@ -1,6 +1,6 @@
 #include "mower_mode.h"
 
-#define SETPOINT_LIFE_US 500000
+#define SETPOINT_LIFE_US 400000 /* with the way over LTE, the motors stop within 0.5 s after the last setpoint left */
 
 static void enter(mower_mode_t *m, mower_mode_kind_t mode, int side)
 {
@@ -56,10 +56,10 @@ bool mower_mode_expire(mower_mode_t *m, int64_t now_us)
 
 void mower_mode_fail(mower_mode_t *m) { enter(m, MOWER_MODE_FAULT, 0); }
 
-bool mower_mode_lose(mower_mode_t *m, int side)
+bool mower_mode_lose(mower_mode_t *m, int side, bool keep)
 {
     if (m->control != side) return false;
-    enter(m, MOWER_MODE_IDLE, 0);
+    enter(m, keep ? m->mode : MOWER_MODE_IDLE, keep ? side : 0);
     return true;
 }
 

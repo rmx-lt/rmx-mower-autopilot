@@ -461,13 +461,13 @@ static void link_tests(void)
     sim_run(0.1);
     CHECK(storage_settings_get(SETTING_LIMIT_MANUAL) == 0.2f);
 
-    /* The setpoints stop: everything is off after 0.5 s, the mode stays, and the blade does not come back. */
+    /* The setpoints stop: everything is off after 0.4 s, the mode stays, and the blade does not come back. */
     command("manual_start\"");
     steer(0.2, 0, 0.3);
     command("blade\",\"on\":true,\"rpm\":2400");
     steer(0.2, 0, 1.5);
     sim_clear();
-    sim_run(0.35); /* the last setpoint is 0.1 s old */
+    sim_run(0.25); /* the last setpoint is 0.1 s old */
     CHECK(sim_power(0) != 0 && sim_power(2) != 0);
     sim_run(0.1);
     CHECK(all_off());
@@ -1348,13 +1348,158 @@ static char *read_answer(const char *text)
     return plain;
 }
 
+/* age: of the setpoint, by the clock of the server */
+static void server_setpoint(int seq, double v, double age)
+{
+    char text[128];
+    double now;
+    CHECK(internet_clock_read(&now));
+    snprintf(text, sizeof text, "{\"seq\":%d,\"time\":%.3f,\"v\":%g,\"w\":0}", seq, now - age, v);
+    sim_broker_drive(text);
+}
+
 static void steer_from(control_side_t side)
 {
     static int seq;
     char text[64];
     snprintf(text, sizeof text, "{\"seq\":%d,\"v\":0.2,\"w\":0}", ++seq);
-    control_receive_message(side, "drive", text); /* the topic for it comes with issue 86 */
+    if (side == CONTROL_SERVER) server_setpoint(seq, 0.2, 0);
+    else control_receive_message(side, "drive", text);
     sim_run(0.05);
+}
+
+/* Setpoints ten times per second, from both sides if they are not 0 */
+static void steer_both(double from_link, double from_server, double seconds)
+{
+    static int seq = 1000;
+    for (int i = 0; i < seconds * 10; i++) {
+        char text[96];
+        snprintf(text, sizeof text, "{\"type\":\"drive\",\"data\":{\"seq\":%d,\"v\":%g,\"w\":0}}", ++seq, from_link);
+        if (from_server) server_setpoint(seq, from_server, 0.1);
+        if (from_link) sim_link_send(text);
+        sim_run(0.1);
+    }
+}
+
+static void ignore(const char *type, const char *json) {}
+
+static void server_drive_tests(void)
+{
+    /* Without a clock, the age of a setpoint is not known. The real server cannot reach the mower then. */
+    double now;
+    CHECK(!internet_clock_read(&now));
+    control_open(CONTROL_SERVER, ignore, NULL);
+    control_receive_message(CONTROL_SERVER, "cmd", "{\"id\":\"early\",\"cmd\":\"manual_start\"}");
+    for (int i = 0; i < 5; i++) {
+        char text[96];
+        snprintf(text, sizeof text, "{\"seq\":%d,\"time\":%lld,\"v\":0.2,\"w\":0}", i, (long long)time(NULL));
+        control_receive_message(CONTROL_SERVER, "drive", text);
+        sim_run(0.1);
+        CHECK(all_off());
+    }
+    control_receive_message(CONTROL_SERVER, "cmd", "{\"id\":\"early-2\",\"cmd\":\"stop\"}");
+    control_close(CONTROL_SERVER);
+    wait_online(30);
+    log_in();
+    CHECK(sim_link_open(NULL));
+
+    /* Through the server, with the blade. The setpoints stop: so do the motors, and the mode stays. */
+    order("manual_start\"");
+    CHECK(reported("\"mode\":\"manual\",\"control\":\"server\""));
+    steer_both(0, 0.2, 1);
+    order("blade\",\"on\":true,\"rpm\":2000");
+    ANSWERED("\"state\":\"done\"");
+    steer_both(0, 0.2, 1);
+    CHECK(sim_shaft[0].speed > 1 && sim_power(2) != 0);
+    sim_run(0.25); /* the last setpoint is 0.1 s old */
+    CHECK(!all_off());
+    sim_run(0.1);
+    CHECK(all_off() && reported("\"mode\":\"manual\""));
+
+    /* Old, repeated, from the future, without a time: none of them counts. */
+    static const char *const no_time[] = {"{\"seq\":5001,\"v\":0.2,\"w\":0}", "{\"seq\":5002,\"time\":null,\"v\":0.2,\"w\":0}",
+                                          "{\"seq\":5003,\"time\":\"now\",\"v\":0.2,\"w\":0}", "{\"seq\":5004,\"time\":0,\"v\":0.2,\"w\":0}", "{", ""};
+    for (size_t i = 0; i < sizeof no_time / sizeof *no_time; i++) sim_broker_drive(no_time[i]);
+    server_setpoint(5010, 0.2, 1.1);
+    server_setpoint(5011, 0.2, -1.2);
+    sim_run(0.2);
+    CHECK(all_off());
+    server_setpoint(100, 0.2, 0.8);
+    sim_run(0.1);
+    CHECK(!all_off());
+    for (int i = 0; i < 3; i++) {
+        server_setpoint(100 - i, 0.2, 0);
+        sim_run(0.1);
+    }
+    sim_run(0.1);
+    CHECK(all_off());
+
+    /* The phone cannot drive now, but it can stop. The setpoints that still come do nothing. */
+    steer_both(-0.2, 0.2, 1);
+    CHECK(sim_shaft[0].speed > 1);
+    command("stop\"");
+    steer_both(0, 0.2, 0.5);
+    CHECK(all_off() && reported("\"mode\":\"idle\""));
+
+    /* The phone drives, and the server can only stop it. */
+    command("manual_start\"");
+    steer_both(0.2, -0.2, 1);
+    CHECK(sim_shaft[0].speed > 1);
+    order("manual_start\"");
+    ANSWERED("not_in_control");
+    order("stop\"");
+    steer_both(0.2, 0, 0.5);
+    CHECK(all_off() && reported("\"mode\":\"idle\""));
+
+    /* Both start at the same moment: the first one gets it, and the setpoints of the other one do nothing. */
+    for (int first = CONTROL_SERVER; first <= CONTROL_LINK; first++) {
+        const control_side_t second = first == CONTROL_SERVER ? CONTROL_LINK : CONTROL_SERVER;
+        char id[64];
+        snprintf(id, sizeof id, "{\"id\":\"both-%d\",\"cmd\":\"manual_start\"}", first);
+        sim_clear();
+        sim_broker_clear();
+        control_receive_message(first, "cmd", id);
+        control_receive_message(second, "cmd", id);
+        sim_run(0.25);
+        CHECK(!!strstr(sim_broker_answers_text(), "not_in_control") == (first == CONTROL_LINK));
+        CHECK(!!heard("not_in_control") == (first == CONTROL_SERVER));
+        steer_both(first == CONTROL_LINK ? 0.2 : -0.2, first == CONTROL_SERVER ? 0.2 : -0.2, 1);
+        CHECK(sim_shaft[0].speed > 1);
+        command("stop\"");
+        steer_both(0.2, 0.2, 1);
+        CHECK(all_off());
+    }
+
+    /* The line to the server ends during a drive through it: the mower stops and stays in manual. The phone can stop it and drive. */
+    order("manual_start\"");
+    steer_both(0, 0.2, 1);
+    order("blade\",\"on\":true,\"rpm\":2000");
+    steer_both(0, 0.2, 0.5);
+    sim_clear();
+    sim_broker_answers = false;
+    sim_run(0.45);
+    CHECK(all_off());
+    sim_run(40);
+    SAID("lost");
+    HEARD("\"event\":\"drive_timeout\"");
+    CHECK(!heard("\"mode\":\"idle\""));
+    command("manual_start\"");
+    HEARD("not_in_control");
+    command("stop\"");
+    HEARD("\"mode\":\"idle\"");
+
+    /* The phone drives while the server comes back and is lost again. Nothing changes for it. */
+    command("manual_start\"");
+    sim_clear();
+    sim_broker_answers = true;
+    for (int i = 0; i < 900 && !sim_broker_has_mower(); i++) steer_both(0.2, 0, 0.1);
+    steer_both(0.2, 0, 1);
+    SAID("online");
+    sim_broker_answers = false;
+    steer_both(0.2, 0, 40);
+    SAID("lost");
+    CHECK(sim_shaft[0].speed > 1 && !heard("drive_timeout") && !heard("\"type\":\"state\""));
+    CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
 }
 
 /* The same commands from each side, in the same modes, with the same answers and the same state after each. */
@@ -1740,6 +1885,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "server") == 0) server_tests();
         else if (strcmp(only, "server_commands") == 0) server_command_tests();
         else if (strcmp(only, "same_commands") == 0) same_command_tests();
+        else if (strcmp(only, "server_drive") == 0) server_drive_tests();
         else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);
         else restart_tests();
         printf("%s: all passed\n", only);

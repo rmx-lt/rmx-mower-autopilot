@@ -18,7 +18,7 @@ CERTIFICATES = pathlib.Path(sys.argv[2])
 
 
 def run(mower_program, *faults, at_full_power=None, move_usb=False, options=()):
-    mower = subprocess.Popen([mower_program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
+    mower = subprocess.Popen(mower_program, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
     clients, consoles = {"/link": [], "/second": []}, []
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(CERTIFICATES / "mower.pem")
@@ -38,6 +38,8 @@ def run(mower_program, *faults, at_full_power=None, move_usb=False, options=()):
                 for console in consoles:
                     console.sendall(line.encode())
                 continue
+            if kind not in ("LINK", "SECOND"):
+                continue
             client = clients["/second" if kind == "SECOND" else "/link"]
             if line.startswith("CLOSE "):
                 _, code, reason = line.split()
@@ -48,7 +50,7 @@ def run(mower_program, *faults, at_full_power=None, move_usb=False, options=()):
                     path = pathlib.Path(folder, "new.pem")
                     path.write_text("".join(parts), encoding="ascii", newline="\n")
                     tls.load_cert_chain(path)
-            if client and line:
+            if client:
                 try:
                     client[-1].send(line.strip())
                 except Exception:
@@ -75,8 +77,11 @@ def run(mower_program, *faults, at_full_power=None, move_usb=False, options=()):
         connection, _ = usb.accept()
         consoles.append(connection)
         with connection, connection.makefile(encoding="utf-8") as lines:
-            for line in lines:
-                tell("USB " + line.strip())
+            try:
+                for line in lines:
+                    tell("USB " + line.strip())
+            except OSError:
+                pass  # the script left
 
     for fault in faults:
         tell(fault)
@@ -104,32 +109,33 @@ def run(mower_program, *faults, at_full_power=None, move_usb=False, options=()):
 
 USB = ["--usb", "socket://127.0.0.1:{port}"]
 DESK = ["BLOCK 0", "BLOCK 1", "BLOCK 2"]  # as motors without power
-with concurrent.futures.ThreadPoolExecutor() as pool:
-    whole = pool.submit(run, sys.argv[1], options=[*USB, "--other", "second"])
-    blocked = pool.submit(run, sys.argv[1], "BLOCK 1")
-    keeps = pool.submit(run, sys.argv[1], at_full_power="KEEP 2")
-    elsewhere = pool.submit(run, sys.argv[1], move_usb=True, options=USB)
-    over_wifi = pool.submit(run, sys.argv[1], *DESK, options=[*USB, "--power-off", "--other", "second"])
-    over_second = pool.submit(run, sys.argv[1], *DESK, options=[*USB, "--power-off", "--other", "wifi", "--through", "second"])
+if __name__ == "__main__":
+    with concurrent.futures.ThreadPoolExecutor() as pool:
+        whole = pool.submit(run, sys.argv[1], options=[*USB, "--other", "second"])
+        blocked = pool.submit(run, sys.argv[1], "BLOCK 1")
+        keeps = pool.submit(run, sys.argv[1], at_full_power="KEEP 2")
+        elsewhere = pool.submit(run, sys.argv[1], move_usb=True, options=USB)
+        over_wifi = pool.submit(run, sys.argv[1], *DESK, options=[*USB, "--power-off", "--other", "second"])
+        over_second = pool.submit(run, sys.argv[1], *DESK, options=[*USB, "--power-off", "--other", "wifi", "--through", "second"])
 
-code, text, log = whole.result()
-assert code == 0 and "RESULT: PASS" in text
-assert '"event": "drive_timeout"' in log and '"mode": "manual"' in log
-assert "until 2037-01-01" in text and "PRIVATE" not in log + text
-assert "USB and the link are 0.0" in text and '"gnss.fix": 1' in log
-assert "12.345" not in log + text and "45.678" not in log + text and "position.alt" not in log
+    code, text, log = whole.result()
+    assert code == 0 and "RESULT: PASS" in text
+    assert '"event": "drive_timeout"' in log and '"mode": "manual"' in log
+    assert "until 2037-01-01" in text and "PRIVATE" not in log + text
+    assert "USB and the link are 0.0" in text and '"gnss.fix": 1' in log
+    assert "12.345" not in log + text and "45.678" not in log + text and "position.alt" not in log
 
-for desk in (over_wifi, over_second):
-    code, text, log = desk.result()
-    assert code == 0 and "RESULT: PASS" in text and "LEFT OUT" not in text and "a fault: PASS: motor_stall" in text
+    for desk in (over_wifi, over_second):
+        code, text, log = desk.result()
+        assert code == 0 and "RESULT: PASS" in text and "LEFT OUT" not in text and "a fault: PASS: motor_stall" in text and "was first 0 times" not in text
 
-code, text, log = blocked.result()
-assert code == 1 and "forward: FAIL" in text and "motor_stall" in log
-assert '"cmd": "stop"' in log.splitlines()[-3] + log.splitlines()[-2] + log.splitlines()[-1] + "".join(log.splitlines()[-12:])
+    code, text, log = blocked.result()
+    assert code == 1 and "forward: FAIL" in text and "motor_stall" in log
+    assert '"cmd": "stop"' in log.splitlines()[-3] + log.splitlines()[-2] + log.splitlines()[-1] + "".join(log.splitlines()[-12:])
 
-code, text, log = keeps.result()
-assert code == 1 and "stop: FAIL: the wheels or the blade still run" in text
+    code, text, log = keeps.result()
+    assert code == 1 and "stop: FAIL: the wheels or the blade still run" in text
 
-code, text, log = elsewhere.result()
-assert code == 1 and "the position: FAIL: USB and the link are 11.1 m apart" in text
-print("link script: all passed")
+    code, text, log = elsewhere.result()
+    assert code == 1 and "the position: FAIL: USB and the link are 11.1 m apart" in text
+    print("link script: all passed")

@@ -63,6 +63,7 @@ typedef struct {
 
 typedef struct {
     double seq;
+    double time; /* 0: none */
     float forward, turn;
 } control_message_setpoint_t;
 

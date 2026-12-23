@@ -155,21 +155,23 @@ static void mode_tests(void)
     CHECK(mower_mode_allows(&m, SERVER, IDLE, false) == MOWER_MODE_NOT_IN_CONTROL); /* before the wrong mode */
     CHECK(mower_mode_allows(&m, SERVER, IDLE | MANUAL, true) == MOWER_MODE_DONE);
     CHECK(mower_mode_allows(&m, SERVER, FAULT, true) == MOWER_MODE_WRONG_MODE);
-    CHECK(!mower_mode_steer(&m, SERVER, 1, 1, 0, s) && !mower_mode_lose(&m, SERVER) && !mower_mode_lend(&m));
+    CHECK(!mower_mode_steer(&m, SERVER, 1, 1, 0, s) && !mower_mode_lose(&m, SERVER, true) && !mower_mode_lend(&m));
 
     /* Setpoints: in order, and the count starts again after a timeout. */
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_BLADE_ON) == MOWER_MODE_NO_SETPOINTS);
     CHECK(mower_mode_steer(&m, LINK, 7, 0.5f, 0, s) && !mower_mode_steer(&m, LINK, 7, 1, 0, s) && !mower_mode_steer(&m, LINK, 6, 1, 0, s));
     CHECK(m.forward == 0.5f);
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_BLADE_ON) == MOWER_MODE_DONE && m.blade);
-    CHECK(!mower_mode_expire(&m, s + 499999));
-    CHECK(mower_mode_expire(&m, s + 500000) && !mower_mode_expire(&m, s + 600000));
+    CHECK(!mower_mode_expire(&m, s + 399999));
+    CHECK(mower_mode_expire(&m, s + 400000) && !mower_mode_expire(&m, s + 600000));
     CHECK(m.mode == MOWER_MODE_MANUAL && m.control == LINK && !m.blade && !m.moving);
     CHECK(mower_mode_steer(&m, LINK, 1, 0.2f, 0, 2 * s) && !m.blade);
 
     CHECK(mower_mode_obey(&m, SERVER, MOWER_MODE_STOP) == MOWER_MODE_DONE && m.mode == MOWER_MODE_IDLE && !m.control && !m.moving);
     mower_mode_obey(&m, SERVER, MOWER_MODE_MANUAL_START);
-    CHECK(mower_mode_lose(&m, SERVER) && m.mode == MOWER_MODE_IDLE);
+    CHECK(mower_mode_steer(&m, SERVER, 1, 1, 0, s) && mower_mode_obey(&m, SERVER, MOWER_MODE_BLADE_ON) == MOWER_MODE_DONE);
+    CHECK(mower_mode_lose(&m, SERVER, true) && m.mode == MOWER_MODE_MANUAL && m.control == SERVER && !m.moving && !m.blade);
+    CHECK(mower_mode_lose(&m, SERVER, false) && m.mode == MOWER_MODE_IDLE && !m.control);
 
     /* A fault stays until it is cleared. */
     mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START);

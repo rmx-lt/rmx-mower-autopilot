@@ -23,7 +23,7 @@ int sim_broker_lost_answers;
 int sim_broker_restarts, sim_broker_logins, sim_broker_refusals, sim_broker_states;
 
 static char s_name[80], s_status[16], s_state[4097], s_answers[16384];
-static struct { char *text; bool kept; } s_commands[8];
+static struct { const char *end; char *text; bool kept; } s_messages[16];
 static int s_waiting;
 static TaskHandle_t s_task;
 
@@ -32,7 +32,7 @@ struct sim_mqtt_client {
     char name[80], will[112];
     void (*run)(void *, esp_event_base_t, int32_t, void *);
     enum { READY, LOGIN, CONNECTED, OVER } phase;
-    bool subscribed, told, server, reads_commands;
+    bool subscribed, told, server, reads_commands, reads_setpoints;
     int64_t since;
 };
 static esp_mqtt_client_handle_t s_client;
@@ -57,11 +57,11 @@ static void tell(int32_t id, int tls_error, const char *data)
     s_client->run(NULL, "MQTT_EVENTS", id, &event);
 }
 
-static void give_command(const char *text, bool kept)
+static void give(const char *end, const char *text, bool kept)
 {
     char topic[112];
     esp_mqtt_event_t event = {.client = s_client, .retain = kept, .data = text, .topic = topic};
-    event.topic_len = snprintf(topic, sizeof topic, "mower/%s/cmd", s_client->name);
+    event.topic_len = snprintf(topic, sizeof topic, "mower/%s/%s", s_client->name, end);
     event.total_data_len = strlen(text);
     /* a long message comes in pieces, and only the first one has the topic */
     for (int room = s_client->config.buffer.size - event.topic_len - 7, rest = event.total_data_len; rest > 0; rest -= event.data_len) {
@@ -73,12 +73,15 @@ static void give_command(const char *text, bool kept)
     }
 }
 
-void sim_broker_send(const char *json, bool kept)
+static void add(const char *end, const char *json, bool kept)
 {
-    CHECK(s_waiting < 8);
-    s_commands[s_waiting].text = strdup(json);
-    s_commands[s_waiting++].kept = kept;
+    CHECK(s_waiting < 16);
+    s_messages[s_waiting].end = end;
+    s_messages[s_waiting].text = strdup(json);
+    s_messages[s_waiting++].kept = kept;
 }
+void sim_broker_send(const char *json, bool kept) { add("cmd", json, kept); }
+void sim_broker_drive(const char *json) { add("drive", json, false); }
 const char *sim_broker_answers_text(void) { return s_answers; }
 void sim_broker_clear(void) { s_answers[0] = 0; }
 
@@ -134,7 +137,7 @@ static void login(void)
     sim_broker_logins++;
     sim_broker_kick = false;
     tell(MQTT_EVENT_CONNECTED, 0, NULL);
-    CHECK(s_client->subscribed && s_client->reads_commands && strcmp(s_status, "online") == 0);
+    CHECK(s_client->subscribed && s_client->reads_commands && s_client->reads_setpoints && strcmp(s_status, "online") == 0);
 }
 
 static void talk(void)
@@ -151,8 +154,8 @@ static void talk(void)
         if (!s_client->told || s_client->server != sim_broker_server) tell(MQTT_EVENT_DATA, 0, sim_broker_server ? "online" : "offline");
         s_client->told = true;
         for (int i = 0; i < s_waiting; i++) {
-            give_command(s_commands[i].text, s_commands[i].kept);
-            free(s_commands[i].text);
+            give(s_messages[i].end, s_messages[i].text, s_messages[i].kept);
+            free(s_messages[i].text);
         }
         s_waiting = 0;
         s_client->server = sim_broker_server;
@@ -213,8 +216,14 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
 
 int esp_mqtt_client_subscribe_single(esp_mqtt_client_handle_t client, const char *topic, int qos)
 {
-    char commands[112];
+    char commands[112], setpoints[112];
     snprintf(commands, sizeof commands, "mower/%s/cmd", client->name);
+    snprintf(setpoints, sizeof setpoints, "mower/%s/drive", client->name);
+    if (strcmp(topic, setpoints) == 0) {
+        CHECK(qos == 0 && !client->subscribed);
+        client->reads_setpoints = true;
+        return 1;
+    }
     CHECK(qos == 1);
     if (strcmp(topic, commands) == 0) {
         CHECK(!client->subscribed); /* the server can send at once after "online" */

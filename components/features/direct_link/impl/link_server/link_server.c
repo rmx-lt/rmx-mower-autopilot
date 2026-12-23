@@ -29,7 +29,7 @@
 #define SILENCE_US 5000000
 #define SOCKET_WAIT_S 1
 #define OPEN_WAIT_MS 3000
-#define OPEN_WAIT_BUSY_MS 300 /* the setpoints of the open link wait meanwhile, and after 500 ms the motors stop */
+#define OPEN_WAIT_BUSY_MS 200 /* the setpoints of the open link wait meanwhile, and after 400 ms the motors stop */
 #define PRESENT_US 1500000 /* a client answers each ping */
 #define ASK_AGAIN_US 1000000 /* the server has room for 6 requests, and a close must always fit */
 

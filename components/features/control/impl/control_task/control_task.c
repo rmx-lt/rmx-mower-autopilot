@@ -31,6 +31,7 @@
 #define TICK_MS 20
 #define TICKS_PER_TELEMETRY 10
 #define RESTART_US 1000000 /* the answer reaches the other side before the connections end */
+#define SETPOINT_AGE_S 1
 #define PI 3.14159265f
 #define REMEMBERED 64 /* shortcut: more commands than this in 2 minutes drop the oldest id. Raise it if a side sends that many */
 
@@ -462,9 +463,26 @@ void control_close(control_side_t side)
     lock();
     s_send[side] = NULL;
     s_wake[side] = NULL;
-    if (mower_mode_lose(&s_mode, side)) motion_stop();
+    if (mower_mode_lose(&s_mode, side, side == CONTROL_SERVER)) motion_stop();
     if (side == CONTROL_LINK) certificate_edit_drop(&s_new_cert);
     unlock();
+}
+
+/* The phone and the mower do not have the same clock, and nothing on the direct link comes late in a burst. */
+static bool is_fresh(control_side_t side, double time)
+{
+    if (side == CONTROL_LINK) return true;
+    const double now = clock_now();
+    return now && time && fabs(now - time) <= SETPOINT_AGE_S;
+}
+
+static void receive_setpoint(control_side_t side, const char *json)
+{
+    control_message_setpoint_t p;
+    const int64_t now = esp_timer_get_time();
+    expire(now);
+    if (!s_send[side] || !control_message_read_setpoint(json, &p) || !is_fresh(side, p.time)) return;
+    if (mower_mode_steer(&s_mode, side, p.seq, p.forward, p.turn, now)) drive();
 }
 
 void control_receive_message(control_side_t side, const char *type, const char *json)
@@ -474,10 +492,7 @@ void control_receive_message(control_side_t side, const char *type, const char *
         receive_command(side, json);
         send_changes();
     } else if (strcmp(type, "drive") == 0) {
-        control_message_setpoint_t p;
-        const int64_t now = esp_timer_get_time();
-        expire(now);
-        if (control_message_read_setpoint(json, &p) && mower_mode_steer(&s_mode, side, p.seq, p.forward, p.turn, now)) drive();
+        receive_setpoint(side, json);
     }
     unlock();
 }

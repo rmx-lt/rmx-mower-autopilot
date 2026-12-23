@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: broker_session
+subsystem: reporting
+feature: server_link
+layer: product_functions
+description: "One connection to the MQTT broker with esp-mqtt. It tells if the broker refused the login."
+idf_requires: [espressif/mqtt, esp_event, esp_system, log, mbedtls]
+interfaces: [{header: broker_session.h}]

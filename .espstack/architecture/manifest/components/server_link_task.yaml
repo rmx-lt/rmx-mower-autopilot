@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: server_link_task
+subsystem: reporting
+feature: server_link
+layer: product_functions
+description: "Opens a connection when internet, clock and certificate are there, and gives the state of the mower to the server."
+idf_requires: [freertos, esp_timer, log]
+uses: [server_state.h, broker_session.h, certificate_login.h, control.h, enrollment_login.h, internet.h, internet_clock.h]

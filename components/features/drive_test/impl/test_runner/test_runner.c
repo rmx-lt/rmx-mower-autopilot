@@ -20,12 +20,12 @@
 #include "gateway_link_power_key.h"
 #include "gateway_link_radio.h"
 #include "gateway_link_version.h"
-#include "enrollment_login.h"
 #include "internet.h"
 #include "internet_clock.h"
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
+#include "server_link.h"
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -309,8 +309,7 @@ static void print_help(void)
            "set <name> <value>\n"
            "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n"
            "modem                                    test the gateway board and the modem, 1 to 4 minutes. Driving still works\n"
-           "internet <radio_off|radio_on|modem_off>  break the internet connection, to test its repair\n"
-           "login <refused|worked>                   as if the server answered the login of the mower: three refusals ask for new certificates\n");
+           "internet <radio_off|radio_on|modem_off>  break the internet connection, to test its repair\n");
 }
 
 /* The status is without the place, because people copy it into public issues. */
@@ -349,6 +348,10 @@ static void print_status(void)
     printf("internet: %s for %" PRIu32 " s", internet.online ? "online" : "offline", internet.seconds);
     if (internet.error) printf(", %s", internet.error);
     if (internet.signal_dbm) printf(", signal %d dBm", internet.signal_dbm);
+    server_link_status_t server;
+    server_link_read(&server);
+    printf("\nserver: %s for %" PRIu32 " s", server.online ? "online" : "offline", server.seconds);
+    if (server.error) printf(", %s", server.error);
     double now;
     if (internet_clock_read(&now)) {
         char text[24];
@@ -458,17 +461,6 @@ static void break_internet(const char *how)
     printf("done\n");
 }
 
-static void answer_login(const char *how)
-{
-    if (strcmp(how, "refused") == 0) enrollment_login_refused();
-    else if (strcmp(how, "worked") == 0) enrollment_login_worked();
-    else {
-        printf("not understood. Type help\n");
-        return;
-    }
-    printf("done\n");
-}
-
 static void obey(const char *line)
 {
     const test_command_t c = test_command_parse(line);
@@ -500,7 +492,6 @@ static void obey(const char *line)
         modem_test_start();
         break;
     case TEST_COMMAND_INTERNET: break_internet(c.name); break;
-    case TEST_COMMAND_LOGIN: answer_login(c.name); break;
     case TEST_COMMAND_RUN:
         if ((sequence = find(c.name, &index))) begin(sequence);
         break;
@@ -583,7 +574,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = gateway_link_radio_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
-    if (err == ESP_OK) err = enrollment_login_init();
+    if (err == ESP_OK) err = server_link_init();
     if (err == ESP_OK) err = modem_test_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();

@@ -17,12 +17,10 @@ typedef void (*control_wake_t)(void);
 /* ESP_ERR_INVALID_STATE before control_start_init. */
 esp_err_t control_init(void);
 
+/* Sends the state at once, and then each change. wake can be NULL. */
 void control_open(control_side_t side, control_send_t send, control_wake_t wake);
 
 void control_close(control_side_t side);
-
-/* The types are the ones of wiki Mower-Protocol, for example "cmd". */
-void control_receive(control_side_t side, const char *type, const char *json);
 
 #ifdef __cplusplus
 }

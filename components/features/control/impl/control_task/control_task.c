@@ -8,6 +8,7 @@
 #include "control_borrow.h"
 #include "control_local.h"
 #include "control_message.h"
+#include "control_receive.h"
 #include "control_start.h"
 #include "esp_app_desc.h"
 #include "esp_ota_ops.h"
@@ -58,7 +59,7 @@ static mower_mode_t s_mode;
 static fault_t s_fault;
 static control_send_t s_send[CONTROL_SIDES];
 static control_wake_t s_wake[CONTROL_SIDES];
-static remembered_t s_remembered[REMEMBERED];
+static remembered_t *s_remembered; /* REMEMBERED of them. The driver of the Wi-Fi chip needs the static memory */
 static unsigned s_next_remembered;
 static float s_blade_rpm; /* counts while the blade is switched on */
 static float s_new_limit[CONTROL_MESSAGE_LIMITS]; /* not in flash yet, or negative */
@@ -383,13 +384,16 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
-    if (!s_mutex) return ESP_ERR_NO_MEM;
+    if (!s_remembered) s_remembered = calloc(REMEMBERED, sizeof *s_remembered);
+    if (!s_mutex || !s_remembered) return ESP_ERR_NO_MEM;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) s_new_limit[i] = -1;
     s_shown = show();
     return xTaskCreate(run, "control", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 esp_err_t control_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
+
+esp_err_t control_receive_init(void) { return control_init(); }
 
 void control_open(control_side_t side, control_send_t send_message, control_wake_t wake)
 {
@@ -410,7 +414,7 @@ void control_close(control_side_t side)
     unlock();
 }
 
-void control_receive(control_side_t side, const char *type, const char *json)
+void control_receive_message(control_side_t side, const char *type, const char *json)
 {
     lock();
     if (strcmp(type, "cmd") == 0) {

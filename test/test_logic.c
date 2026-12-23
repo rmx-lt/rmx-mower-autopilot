@@ -15,6 +15,7 @@
 #include "mower_mode.h"
 #include "name_answer.h"
 #include "psa/crypto.h"
+#include "server_state.h"
 #include "shaft_motion.h"
 #include "test_command.h"
 #include "test_sequence.h"
@@ -195,7 +196,6 @@ static void command_tests(void)
     c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
     CHECK(c.kind == TEST_COMMAND_WIFI && strlen(c.name) == 63);
     CHECK(test_command_parse("position").kind == TEST_COMMAND_POSITION);
-    CHECK(test_command_parse("login refused").kind == TEST_COMMAND_LOGIN && test_command_parse("login").kind == TEST_COMMAND_INVALID);
     const char *const bad[] = {"", "cert now", "run", "run steps now", "duty 1 2 3", "duty 1 2 3 x", "duty 1 2 3 nan", "duty 1 2 3 4 5",
                                "set kp", "stopp", "wifi", "wifi two words",
                                "wifi 0123456789012345678901234567890123456789012345678901234567890123"};
@@ -590,6 +590,57 @@ static void page_tests(void)
     free(text);
 }
 
+/* The s to the next login */
+static int wait_after(server_state_t *s, bool refused, int64_t now_s)
+{
+    server_state_end(s, refused, now_s * 1000000);
+    int wait = 0;
+    while (!server_state_is_due(s, (now_s + wait) * 1000000)) wait++;
+    CHECK(!server_state_is_up(s));
+    server_state_open(s);
+    return wait;
+}
+
+static void server_state_tests(void)
+{
+    server_state_t s = {0};
+    CHECK(server_state_is_due(&s, 0) && !server_state_is_up(&s));
+    server_state_end(&s, false, 0); /* nothing is open */
+    CHECK(server_state_is_due(&s, 0) && !s.tried);
+    server_state_open(&s);
+
+    /* Both the login and the server make the link. Each start counts, also at the same time. */
+    server_state_hear(&s, true, 0);
+    CHECK(s.links == 0);
+    server_state_connect(&s, 5);
+    CHECK(!server_state_is_up(&s));
+    server_state_hear(&s, true, 5);
+    server_state_hear(&s, true, 6); /* the same message again is no start */
+    CHECK(server_state_is_up(&s) && s.links == 1 && s.changed_us == 5);
+    server_state_hear(&s, false, 7);
+    server_state_hear(&s, true, 7);
+    CHECK(server_state_is_up(&s) && s.links == 2);
+
+    /* 10 s, and failed logins in between do not start them again */
+    server_state_end(&s, false, 1000000);
+    server_state_open(&s);
+    server_state_end(&s, false, 9000000);
+    CHECK(!server_state_is_lost(&s, 10999999) && server_state_is_lost(&s, 11000000));
+
+    static const int waits[] = {2, 4, 8, 16, 32, 60, 60}, refused[] = {60, 120, 240, 300, 300};
+    s = (server_state_t){.open = true};
+    for (int i = 0; i < 7; i++) CHECK(wait_after(&s, false, 100 * i) == waits[i]);
+    for (int i = 0; i < 5; i++) CHECK(wait_after(&s, true, 1000 + i) == refused[i]);
+    CHECK(s.refused);
+    CHECK(wait_after(&s, false, 2000) == 60 && !s.refused);
+    server_state_connect(&s, 3000000000);
+    CHECK(wait_after(&s, false, 3119) == 60); /* a short connection */
+    server_state_connect(&s, 4000000000);
+    CHECK(wait_after(&s, false, 4120) == 2);
+    server_state_hurry(&s);
+    CHECK(server_state_is_due(&s, 0));
+}
+
 int main(void)
 {
     CHECK(psa_crypto_init() == PSA_SUCCESS);
@@ -605,6 +656,7 @@ int main(void)
     request_tests();
     message_tests();
     code_state_tests();
+    server_state_tests();
     page_tests();
     name_tests();
     gnss_tests();

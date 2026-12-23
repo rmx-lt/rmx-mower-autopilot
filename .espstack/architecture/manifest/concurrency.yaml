@@ -10,5 +10,7 @@ tasks:
   - {id: gateway, component: bridge_channels, description: "Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version."}
   - {id: internet, component: internet_task, description: "Restarts the modem, opens the internet connection, checks it, and repairs it."}
   - {id: code, component: enrollment_task, description: "Asks the server for a code and for the certificates, and stores them."}
+  - {id: login, component: server_link_task, description: "Opens the connection to the server, sends the status and the state, and opens it again."}
+  - {id: mqtt, component: broker_session, description: "The task of esp-mqtt, while a connection is open. It reads and writes the MQTT messages."}
   - {id: page, component: page_server, description: "The web server of ESP-IDF for the page with the code."}
   - {id: modem, component: modem_session, description: "Gives the bytes of the modem to esp_modem, while a session is open."}

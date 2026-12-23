@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. It gets its certificates from the server after a person approved a one-time code. Later epics add the server link.
+The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. It gets its certificates from the server after a person approved a one-time code. It logs in to the server and reports its state there. Later epics add commands and measurements over the server.
 
 ## Scenarios
 
@@ -171,12 +171,34 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The person opens the page, gets a code and approves it, as in SC-12.
 3. The mower drives at that moment. It stores the new certificates only after it stands and nobody controls it.
 
+### SC-27 The server sees the mower
+
+1. The mower is online, knows the time and has its login certificate. It logs in to the server.
+2. The server sees the mower as online, with its firmware version and its state. Each change of the state goes to the server.
+3. The power of the mower ends. The server sees it as offline within 30 s.
+
+### SC-28 The server or the line is gone
+
+1. The server restarts. When it is back, the mower sends its state again, also after a break of a few milliseconds.
+2. The line is gone. The mower logs in again without help, with growing waiting times. After 10 s the link counts as lost.
+3. A person drives the mower over its Wi-Fi during all of this, and notices nothing.
+
+### SC-29 The server refuses the login
+
+1. The server ends the connection after the mower accepted its certificate. The mower tries again after growing waiting times.
+2. After three refusals in a row, the mower also wants new certificates, as in SC-26.
+3. New certificates are stored. The mower logs in with them at once, without a restart.
+
+### SC-30 Two mowers with the same name
+
+1. A second mower logs in with a certificate for the same name. The server ends the connection of the first one.
+2. Each of them waits longer after each short connection, up to 60 s.
+
 ## Out of scope
 
 - The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.
-- The login to the server, which tells the mower that its certificate is refused: https://github.com/rmx-lt/rmx-mower-autopilot/issues/78.
-- Server link, MQTT and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
+- NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
+- Commands, events and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/79, https://github.com/rmx-lt/rmx-mower-autopilot/issues/91 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.

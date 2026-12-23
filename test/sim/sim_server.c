@@ -10,6 +10,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "mbedtls/ssl.h"
 #include "mbedtls/x509_crt.h"
 #include "mbedtls/x509_csr.h"
 #include "modem_session.h"
@@ -36,7 +37,13 @@ struct sim_http_client {
 const char *sim_server_code(void) { return s_code; }
 const char *sim_server_secret(void) { return s_secret; }
 
-esp_err_t esp_crt_bundle_attach(void *config) { return ESP_OK; }
+static int trust(void *context, mbedtls_x509_crt *certificate, int depth, uint32_t *flags) { return 0; }
+
+esp_err_t esp_crt_bundle_attach(void *config)
+{
+    mbedtls_ssl_conf_verify(config, trust, NULL);
+    return ESP_OK;
+}
 
 /* The request must be whole, and its key must always be the same one. */
 static void check_request(const char *text)

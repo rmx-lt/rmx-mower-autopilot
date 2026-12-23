@@ -361,6 +361,15 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 
 The tests ran on a computer, with the real server and a real Mosquitto with the access rules of the server: login, refused login, restart of the server and of the broker, lost line, and a second mower with the same name. After a lost line, the server showed the mower as offline after 22 s.
 
+Losses at the same time, on a computer with a delay of 40 ms one way. These are not values of the real mower:
+
+| What | Online again, with the right state |
+|---|---|
+| The broker restarts and forgets all it kept, while a person drives over Wi-Fi | 2 to 4 s after the restart. The drive had no gap |
+| The broker and the server are gone for 15 s, while a person drives over Wi-Fi | 8 to 17 s after the server came back. The drive had no gap |
+| The server restarts while the line is lost, and the mode changes meanwhile | 7 to 8 s after the line came back, with the new mode |
+| The mower restarts with a command in hand | 1 s after the start. The server shows the command as failed with `mower_restarted`, and the mower does not run it later |
+
 The commands ran in the same way, with a copy of the firmware that reports version 0.5, because the server sends no command to version 0.4. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
 
 ### Driving through the server

@@ -263,13 +263,46 @@ After each start, the mower goes online by itself. `status` shows `internet: onl
 3. `esp_modem` opens CMUX. One channel carries the internet connection (PPP, APN `internet`), and the other one is free for AT commands.
 4. The mower finds `app.rmx.lt` by its name and opens a TCP connection to it. Only then it is online.
 
-If a step fails, or the connection ends, the log says why, and the mower starts again with step 1. A lost connection that still looks open is not found yet: [rmx-mower-autopilot#76](https://github.com/rmx-lt/rmx-mower-autopilot/issues/76).
-
 - The server of the direct link and the answer for the own name are open only to the Wi-Fi of the mower. A person who can send to the mower over the mobile network cannot reach them.
 - The log never shows the IP address of the mower or a text of the modem.
 - The bytes of the modem have a buffer for 350 ms. When the gateway board asks for a pause, the IP stack waits for 180 ms, and never more than 250 ms.
 
 Result on the real boards on 2026-12-23: ten restarts of the P4 in a row, and the mower was online each time after 47 s. The Wi-Fi network was open after 4 s. The restart of the modem was part of each start, but the supply of the boards stayed on.
+
+### Repair of the internet connection
+
+The log says why the mower is offline. Then the mower repairs the connection by itself. Driving does not wait for the repair, but a drive over Wi-Fi during a repair is not tested yet.
+
+1. The mower waits until the modem has a mobile network, and connects again in the same CMUX session. The modem does not restart.
+2. If there is no network for 130 s, or the new connection fails, the modem restarts.
+3. If this also fails, the mower tries again after 10 s, 20 s, 40 s and so on, up to 300 s, without an end. Without a mobile network, it waits for this time with the modem on, so it is online soon after the signal is back.
+
+The radio of the modem disturbs the I2C bus of the motor side when the modem joins the mobile network or leaves it, and such a failure stops the motors for safety ([measurement](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75#issuecomment-7973926404)). So the repair does not do this while a wheel or the blade runs:
+
+- It waits until all motors stand before it switches the modem off. The log says `the repair waits until the motors stand`. To connect again in the same session stays allowed at any time.
+- After a restart, the modem starts with its radio off. The mower switches the radio on when all motors stand. So a drive that starts during the restart does not meet the moment when the modem joins the network.
+
+Two cases stay open. A motor that starts in the few seconds after the mower switched the modem or its radio can still stop. The modem can also join the network again by itself, for example after a place without a signal.
+
+The mower notices a lost connection in three ways. The modem ends the connection, the gateway board says that the modem is off, or `app.rmx.lt` does not answer. The mower opens a TCP connection to that host each minute and sends nothing on it. Two tries without an answer mean that the connection carries no data. The estimated cost is 15 to 20 MB per month.
+
+To test the repair, use these commands. The antenna stays connected.
+
+| Command | What it does |
+|---|---|
+| `internet radio_off` | Switches the radio of the modem off, as a lost signal. It stays off after a restart of the modem |
+| `internet radio_on` | Switches it on again. A start of the mower or of the gateway board does the same |
+| `internet modem_off` | Switches the modem off with its power key |
+
+Results on the real boards on 2026-12-23, with the motors off:
+
+| Fault | Offline after | Online again |
+|---|---|---|
+| Radio off for less than 130 s | 4 to 8 s | 10 s after the radio was on again, in the same session of the modem |
+| Radio off for 215 s, with a restart of the modem in between | 4 s | 2.4 s after the radio was on again |
+| Modem switched off | 10 s | After 60 s more. The mower switched the modem on by itself |
+| Open connection without data (a test build pretended it) | About 100 s at most, by the limits in the firmware | After 1.4 s more, in the same session of the modem |
+| Gateway board restarted with its reset pin | Not offline | The connection stayed open, and the next check of the host passed |
 
 ## Check the GNSS module
 

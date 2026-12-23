@@ -16,6 +16,8 @@
 #include "freertos/task.h"
 #include "gnss.h"
 #include "gateway_link_power.h"
+#include "gateway_link_power_key.h"
+#include "gateway_link_radio.h"
 #include "gateway_link_version.h"
 #include "internet.h"
 #include "modem_test.h"
@@ -43,6 +45,7 @@
 #define BUTTON_MIN_US 1000000
 #define BUTTON_MAX_US 4000000
 #define CERTIFICATE_WAIT_US 5000000
+#define MODEM_OFF_MS 3000 /* wiki Mower-Gateway-SIM7600 */
 
 typedef struct {
     uint32_t ms;
@@ -305,7 +308,8 @@ static void print_help(void)
            "set <name> <value>\n"
            "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n"
            "cert                                     then the key and the certificates in PEM format, and the line end\n"
-           "modem                                    test the gateway board and the modem, 1 to 4 minutes. Driving still works\n");
+           "modem                                    test the gateway board and the modem, 1 to 4 minutes. Driving still works\n"
+           "internet <radio_off|radio_on|modem_off>  break the internet connection, to test its repair\n");
 }
 
 /* The status is without the place, because people copy it into public issues. */
@@ -455,6 +459,18 @@ static void take_certificate_line(const char *line, int64_t now)
     }
 }
 
+static void break_internet(const char *how)
+{
+    if (strcmp(how, "radio_off") == 0) gateway_link_radio_set(false);
+    else if (strcmp(how, "radio_on") == 0) gateway_link_radio_set(true);
+    else if (strcmp(how, "modem_off") == 0) gateway_link_power_key_press(MODEM_OFF_MS);
+    else {
+        printf("not understood. Type help\n");
+        return;
+    }
+    printf("done\n");
+}
+
 static void obey(const char *line)
 {
     const test_command_t c = test_command_parse(line);
@@ -489,6 +505,7 @@ static void obey(const char *line)
         s_state = MODEM;
         modem_test_start();
         break;
+    case TEST_COMMAND_INTERNET: break_internet(c.name); break;
     case TEST_COMMAND_RUN:
         if ((sequence = find(c.name, &index))) begin(sequence);
         break;
@@ -572,6 +589,8 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = gateway_link_version_init();
     if (err == ESP_OK) err = gateway_link_power_init();
+    if (err == ESP_OK) err = gateway_link_power_key_init();
+    if (err == ESP_OK) err = gateway_link_radio_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = modem_test_init();
     if (err == ESP_OK) err = console_driver_open();

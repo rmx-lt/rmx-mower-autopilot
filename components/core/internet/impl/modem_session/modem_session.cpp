@@ -109,7 +109,7 @@ private:
 
 esp_netif_t *s_netif;
 std::unique_ptr<esp_modem::DCE> s_dce;
-bool s_dialed;
+bool s_channels, s_dialed;
 
 } // namespace
 
@@ -161,14 +161,24 @@ bool modem_session_has_network(void)
     return s_dce->get_network_attachment_state(attached) == esp_modem::command_result::OK && attached == 1;
 }
 
-bool modem_session_connect(uint32_t timeout_ms)
+/* The manual modes keep CMUX open: a modem that left CMUX gives no connection in a second one. */
+static bool change(esp_modem::modem_mode mode)
 {
-    s_dialed = true;
     try {
-        if (!s_dce->set_mode(esp_modem::modem_mode::CMUX_MODE)) return false;
+        return s_dce->set_mode(mode);
     } catch (const std::exception &) {
         return false;
     }
+}
+
+bool modem_session_connect(uint32_t timeout_ms)
+{
+    if (!s_channels) s_channels = change(esp_modem::modem_mode::CMUX_MANUAL_MODE);
+    if (!s_channels) return false;
+    if (s_dialed && !change(esp_modem::modem_mode::CMUX_MANUAL_COMMAND)) ESP_LOGW(TAG, "the old connection does not end");
+    xEventGroupClearBits(s_events, UP | DOWN);
+    s_dialed = change(esp_modem::modem_mode::CMUX_MANUAL_DATA);
+    if (!s_dialed) return false;
     return xEventGroupWaitBits(s_events, UP | DOWN, pdFALSE, pdFALSE, pdMS_TO_TICKS(timeout_ms)) & UP;
 }
 
@@ -211,13 +221,14 @@ bool modem_session_close(void)
 {
     bool in_command_mode = true;
     if (s_dce) {
-        if (s_dialed) s_dce->set_mode(esp_modem::modem_mode::COMMAND_MODE);
+        if (s_dialed) change(esp_modem::modem_mode::CMUX_MANUAL_COMMAND);
+        if (s_channels) change(esp_modem::modem_mode::CMUX_MANUAL_EXIT);
         in_command_mode = modem_session_answers();
         s_dce.reset();
     }
     if (s_netif) esp_netif_destroy(s_netif);
     s_netif = nullptr;
-    s_dialed = false;
+    s_channels = s_dialed = false;
     xEventGroupClearBits(s_events, UP);
     return in_command_mode;
 }

@@ -7,7 +7,8 @@
 #include "sim_gateway.h"
 
 bool sim_internet = true;
-int sim_sessions;
+bool sim_internet_dead;
+int sim_sessions, sim_dials;
 static bool s_connected;
 
 esp_err_t modem_session_init(unsigned priority, uint32_t stack_size) { return ESP_OK; }
@@ -28,17 +29,19 @@ bool modem_session_answers(void)
     return strstr(text, "OK");
 }
 
-bool modem_session_has_network(void) { return modem_session_answers(); }
+bool modem_session_has_network(void) { return sim_radio_on && modem_session_answers(); }
 
 bool modem_session_connect(uint32_t timeout_ms)
 {
+    sim_dials++;
+    sim_internet_dead = false;
     vTaskDelay(300);
     return s_connected = sim_internet;
 }
 
-bool modem_session_is_connected(void) { return s_connected && sim_internet && sim_modem_on && sim_gateway_connected; }
+bool modem_session_is_connected(void) { return s_connected && sim_internet && sim_radio_on && sim_modem_on && sim_gateway_connected; }
 
-bool modem_session_reaches(const char *host, uint16_t port, uint32_t timeout_ms) { return modem_session_is_connected(); }
+bool modem_session_reaches(const char *host, uint16_t port, uint32_t timeout_ms) { return modem_session_is_connected() && !sim_internet_dead; }
 
 bool modem_session_close(void)
 {

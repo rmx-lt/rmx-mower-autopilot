@@ -5,7 +5,10 @@
 #include "freertos/task.h"
 #include "gateway_link_power.h"
 #include "gateway_link_power_key.h"
+#include "gateway_link_radio.h"
+#include "gateway_link_radio_state.h"
 #include "internet.h"
+#include "internet_motors.h"
 #include "internet_pause.h"
 #include "internet_start.h"
 #include "modem_session.h"
@@ -25,14 +28,24 @@
 #define CONNECT_MS 60000
 #define REACH_MS 20000
 #define REACH_TRIES 3
-#define AGAIN_S 10
+#define CHECK_S 60
+#define CHECK_TRIES 2
+#define AGAIN_S 10 /* doubles after each failure */
+#define AGAIN_MAX_S 300
 #define POLL_MS 100
 
 static const char *TAG = "internet";
 static TaskHandle_t s_task;
-static atomic_bool s_online;
+static atomic_bool s_online, s_motors_run;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_pause_wanted, s_paused;
+
+/* Of the task */
+static const char s_no_network[] = "no mobile network";
+static bool s_open; /* a session, that must be closed */
+static bool s_quiet; /* the modem starts with its radio off */
+static int s_failures;
+static gateway_link_power_t s_power;
 
 static bool pause_wanted(void)
 {
@@ -66,55 +79,137 @@ static bool wait_for(bool (*condition)(void), int seconds)
     return true;
 }
 
-/* Returns what failed, or NULL. A session from before a start of the mower cannot be used again, so the modem always restarts. */
+static void wait_for_motors(bool (*or_condition)(void))
+{
+    if (!s_motors_run || or_condition()) return;
+    ESP_LOGI(TAG, "the repair waits until the motors stand");
+    while (s_motors_run && !or_condition()) vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+}
+
+static bool is_on_and_free(void)
+{
+    wait_for_motors(is_off);
+    return is_on();
+}
+
+/* The radio disturbs the I2C bus of the motors when the modem joins the network or leaves it. So the modem starts with its radio
+ * off, and joins the network when the motors stand. A radio that a test switched off stays off.
+ * Returns what failed, or NULL. A session from before a start of the mower cannot be used again, so the modem always restarts. */
 static const char *restart_modem(void)
 {
     if (!wait_for(is_known, ON_S)) return "the gateway board does not answer";
-    for (int i = 0; i < OFF_TRIES && is_on(); i++) {
+    for (int i = 0; i < OFF_TRIES && is_on_and_free(); i++) {
         gateway_link_power_key_press(OFF_PRESS_MS);
         wait_for(is_off, OFF_S);
     }
     if (!is_off()) return "the modem does not switch off";
     vTaskDelay(pdMS_TO_TICKS(1000));
+    if (!s_quiet && gateway_link_radio_state_read()) {
+        s_quiet = true;
+        gateway_link_radio_set(false);
+    }
     gateway_link_power_key_press(ON_PRESS_MS);
     return wait_for(is_on, ON_S) ? NULL : "the modem does not switch on";
 }
 
-static bool has_network_or_pause(void) { return pause_wanted() || modem_session_has_network(); }
+static bool must_stop(void) { return pause_wanted() || is_off(); }
 
-static const char *go_online(void)
+/* After an early end, the modem restarts anyway. */
+static void join_network(void)
+{
+    wait_for_motors(must_stop);
+    if (!s_quiet || must_stop()) return;
+    gateway_link_radio_set(true);
+    s_quiet = false;
+}
+
+static bool has_network_or_must_stop(void) { return must_stop() || modem_session_has_network(); }
+
+static bool is_reached(int tries)
+{
+    while (tries-- > 0) {
+        if (modem_session_reaches(HOST, PORT, REACH_MS)) return true;
+        vTaskDelay(pdMS_TO_TICKS(1000)); /* a failure can come at once */
+    }
+    return false;
+}
+
+static int again_s(void) { return s_failures < 5 ? AGAIN_S << s_failures : AGAIN_MAX_S; }
+
+/* The growing time is spent with the modem on, so the mower is online soon after the signal is back. */
+static const char *connect(void)
+{
+    if (!wait_for(has_network_or_must_stop, NETWORK_S + again_s())) return s_no_network;
+    if (pause_wanted()) return "pause";
+    if (is_off()) return "the modem is off";
+    if (!modem_session_connect(CONNECT_MS)) return "no connection";
+    return is_reached(REACH_TRIES) ? NULL : "no public host answers";
+}
+
+static const char *start(void)
 {
     const char *failed = restart_modem();
     if (failed) return failed;
+    s_open = true;
     if (!modem_session_open()) return "no session";
     if (!wait_for(modem_session_answers, ANSWER_S)) return "the modem does not answer";
-    if (!wait_for(has_network_or_pause, NETWORK_S)) return "no mobile network";
-    if (pause_wanted()) return "pause";
-    if (!modem_session_connect(CONNECT_MS)) return "no connection";
-    for (int i = 0; i < REACH_TRIES; i++) {
-        if (modem_session_reaches(HOST, PORT, REACH_MS)) return NULL;
-    }
-    return "no public host answers";
+    join_network();
+    return connect();
 }
+
+/* Returns why the connection cannot be used any more. */
+static const char *watch(void)
+{
+    int64_t checked = esp_timer_get_time();
+    for (;;) {
+        if (pause_wanted()) return "pause";
+        if (is_off()) return "the modem is off";
+        if (!modem_session_is_connected()) return "the connection ended";
+        if (esp_timer_get_time() - checked >= CHECK_S * 1000000LL) {
+            if (!is_reached(CHECK_TRIES)) return "the connection carries no data";
+            checked = esp_timer_get_time();
+        }
+        vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+    }
+}
+
+/* The next user of the modem needs it in command mode. */
+static void close_session(void)
+{
+    const bool usable = !s_open || modem_session_close();
+    s_open = false;
+    if (!usable && pause_wanted()) restart_modem();
+}
+
+/* A gateway board or a modem that comes back ends the wait. */
+static bool has_changed(void) { return pause_wanted() || gateway_link_power_read() != s_power; }
 
 static void run(void *arg)
 {
+    int64_t offline = esp_timer_get_time();
+    if (wait_for(is_known, ON_S)) gateway_link_radio_set(true); /* a test before this start can leave it off */
     for (;;) {
         while (!leave_pause()) vTaskDelay(pdMS_TO_TICKS(POLL_MS));
-        const int64_t start = esp_timer_get_time();
-        const char *failed = go_online();
-        if (!failed) {
+        const bool again = s_open;
+        const char *failed = again ? connect() : start();
+        const bool was_online = !failed;
+        if (was_online) {
+            ESP_LOGI(TAG, "online after %d s, %s is reached by its name", (int)((esp_timer_get_time() - offline) / 1000000), HOST);
+            s_failures = 0;
             s_online = true;
-            ESP_LOGI(TAG, "online after %d s, %s is reached by its name", (int)((esp_timer_get_time() - start) / 1000000), HOST);
-            while (modem_session_is_connected() && !pause_wanted()) vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+            failed = watch();
             s_online = false;
+            offline = esp_timer_get_time();
         }
         const bool pause = pause_wanted();
         if (pause) ESP_LOGI(TAG, "pause");
-        else ESP_LOGW(TAG, "offline: %s", failed ? failed : "the connection ended");
-        /* The next user of the modem needs it in command mode. */
-        if (!modem_session_close() && pause) restart_modem();
-        if (failed && !pause) vTaskDelay(pdMS_TO_TICKS(AGAIN_S * 1000));
+        else ESP_LOGW(TAG, "offline: %s", failed);
+        if (was_online && !pause && !is_off()) continue; /* the same session first */
+        close_session();
+        if (was_online || again || pause) continue;
+        s_power = gateway_link_power_read();
+        if (failed != s_no_network) wait_for(has_changed, again_s());
+        s_failures++;
     }
 }
 
@@ -123,6 +218,8 @@ esp_err_t internet_start_init(unsigned priority, uint32_t stack_size, unsigned m
     if (s_task) return ESP_OK;
     esp_err_t err = gateway_link_power_init();
     if (err == ESP_OK) err = gateway_link_power_key_init();
+    if (err == ESP_OK) err = gateway_link_radio_init();
+    if (err == ESP_OK) err = gateway_link_radio_state_init();
     if (err == ESP_OK) err = modem_session_init(modem_priority, modem_stack_size);
     if (err != ESP_OK) return err;
     return xTaskCreate(run, "internet", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
@@ -131,6 +228,10 @@ esp_err_t internet_start_init(unsigned priority, uint32_t stack_size, unsigned m
 esp_err_t internet_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
 bool internet_is_online(void) { return s_online; }
+
+esp_err_t internet_motors_init(void) { return internet_init(); }
+
+void internet_motors_set(bool running) { s_motors_run = running; }
 
 esp_err_t internet_pause_init(void) { return internet_init(); }
 

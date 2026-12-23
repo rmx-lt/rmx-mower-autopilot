@@ -35,6 +35,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-023 | Stop command | A stop command or the button ends a sequence at once. |
 | F-REQ-024 | Start without USB | The button starts a selected sequence after 5 s. |
 | F-REQ-025 | Modem test | One command over USB tests the gateway board and the modem: the modem answers `AT`, and about 100 KB go to the modem and come back without a wrong or lost byte. A text of the modem is never shown, because it can hold its identity. The internet connection pauses during the test and comes back by itself. |
+| F-REQ-026 | Break the internet connection | Commands over USB switch the radio of the modem off and on, and switch the modem off, so that the repair can be tested without touching the antenna. |
 
 ## Storage
 
@@ -91,13 +92,16 @@ The agent wrote these requirements on 2026-12-22 from wiki Mower-Protocol §14 a
 
 ## Internet connection
 
-The agent wrote these requirements and F-REQ-046 on 2026-12-23 from https://github.com/rmx-lt/rmx-mower-autopilot/issues/75, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+The agent wrote these requirements, F-REQ-026 and F-REQ-046 on 2026-12-23 from https://github.com/rmx-lt/rmx-mower-autopilot/issues/75 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/76, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
 
 | ID | Title | Requirement |
 |---|---|---|
 | F-REQ-070 | Connection after the start | After each start, the mower restarts the modem and opens the internet connection without help. If a try fails, it tries again. |
 | F-REQ-071 | A host by name | The mower finds a public host by its name and reaches it. Only then it is online. USB shows if it is online. |
 | F-REQ-072 | Nothing waits for the internet | The Wi-Fi network of the mower, driving and the tests work before, during and without the internet connection. |
+| F-REQ-073 | Repair | A lost connection comes back without help: first in the same session of the modem, then with a restart of the modem, then again with growing waiting times up to 5 minutes and without an end. |
+| F-REQ-074 | Dead connection | A connection that looks open and carries no data is found within 2 minutes. |
+| F-REQ-077 | The repair does not stop a drive | While a wheel or the blade runs, the repair does not switch the modem off and does not let it join the network. It waits until all motors stand. It can still connect again without a restart of the modem. |
 
 ## Quality
 

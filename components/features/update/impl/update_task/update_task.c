@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "esp_app_desc.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -42,7 +43,7 @@ static result_t s_result;
 static update_link_send_t s_send;
 static char s_request[24]; /* the id that waits for its answer, or empty */
 static answer_t s_answer;
-static uint8_t s_message[FIRMWARE_FILE_MESSAGE];
+static uint8_t *s_message; /* of FIRMWARE_FILE_MESSAGE bytes, and kept. Not fixed data: see main/start_memory.ld */
 static firmware_file_part_t s_part;
 
 static void lock(void) { xSemaphoreTake(s_mutex, portMAX_DELAY); }
@@ -135,6 +136,7 @@ static result_t install(void)
 {
     static firmware_file_t file;
     file = (firmware_file_t){0};
+    if (!s_message) return (result_t){"failed", "The mower has no memory for updates"};
     if (!s_key[0]) return (result_t){"failed", "This firmware has no key for updates"};
     if (storage_firmware_begin() != ESP_OK) return (result_t){"failed", "The flash cannot be written"};
     result_t result = download(&file);
@@ -245,6 +247,8 @@ esp_err_t update_start_init(const char *key_sha256, unsigned priority, uint32_t 
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
     if (!s_mutex) return ESP_ERR_NO_MEM;
+    s_message = heap_caps_malloc(FIRMWARE_FILE_MESSAGE, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_message) ESP_LOGE(TAG, "no memory for updates"); /* the mower still drives */
     storage_update_get(&s_open);
     if (storage_firmware_is_on_trial()) s_phase = ON_TRIAL;
     return xTaskCreate(run, "update", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
@@ -312,7 +316,7 @@ void update_link_close(void) { update_link_open(NULL); }
 void update_link_receive_chunk(const void *message, size_t size)
 {
     lock();
-    if (s_request[0] && s_answer == NOTHING && size <= sizeof s_message) {
+    if (s_request[0] && s_answer == NOTHING && size <= FIRMWARE_FILE_MESSAGE) {
         memcpy(s_message, message, size);
         if (firmware_file_read_part(s_message, size, s_request, &s_part)) s_answer = PART;
     }

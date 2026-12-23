@@ -9,6 +9,7 @@
 #include "control_connection.h"
 #include "control_receive.h"
 #include "direct_link.h"
+#include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -49,7 +50,7 @@ static atomic_uint s_address; /* of the client, IPv4 */
 /* Only the server task uses these. */
 static int s_client = -1;
 static int64_t s_heard_us, s_ping_us;
-static char s_frame[MAX_MESSAGE + 1];
+static char *s_frame; /* of MAX_MESSAGE + 1 bytes, and kept. Not fixed data: see main/start_memory.ld */
 
 static void empty_queue(void)
 {
@@ -262,7 +263,11 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     if (err != ESP_OK) return err;
 
     if (!s_queue) s_queue = xQueueCreate(QUEUED, sizeof(char *));
-    if (!s_queue) return ESP_ERR_NO_MEM;
+    if (!s_frame) s_frame = heap_caps_malloc(MAX_MESSAGE + 1, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (!s_queue || !s_frame) {
+        ESP_LOGE(TAG, "the link does not start: no memory");
+        return ESP_ERR_NO_MEM;
+    }
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.task_priority = priority;
     config.stack_size = stack_size;

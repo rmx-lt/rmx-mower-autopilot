@@ -810,6 +810,9 @@ esp_err_t temperature_sensor_get_celsius(temperature_sensor_handle_t sensor, flo
 }
 
 /* As on the board: the firmware does not use the external memory. */
+bool sim_no_buffers;
+void *heap_caps_malloc(size_t size, uint32_t kind) { return sim_no_buffers ? NULL : malloc(size); }
+size_t heap_caps_get_free_size(uint32_t kind) { return 10000; }
 size_t heap_caps_get_total_size(uint32_t kind) { return kind & MALLOC_CAP_INTERNAL ? 440000 : 0; }
 void heap_caps_get_info(multi_heap_info_t *out, uint32_t kind)
 {

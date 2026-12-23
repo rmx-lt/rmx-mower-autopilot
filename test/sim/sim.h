@@ -71,6 +71,7 @@ int sim_page(int method, const char *path);
 const char *sim_page_text(void);
 
 void sim_boot(void); /* runs app_main */
+extern bool sim_no_buffers; /* before sim_boot: no memory for the buffers that the parts take at the start */
 void sim_run(double seconds);
 void sim_type(const char *line);
 const char *sim_output(void); /* since the last sim_clear */

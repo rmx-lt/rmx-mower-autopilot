@@ -83,10 +83,10 @@ flowchart TD
     subgraph n_control["control"]
       n_control_message["control message"]
       n_control_task["control task"]
+      n_metric_table["metric table"]
       n_mower_mode["mower mode"]
-      p_n_control_message[" "]
-      n_control_message ~~~ n_mower_mode
-      n_control_task ~~~ p_n_control_message
+      n_control_message ~~~ n_metric_table
+      n_control_task ~~~ n_mower_mode
     end
     subgraph n_link["link"]
       n_link_encryption["link encryption"]
@@ -215,5 +215,5 @@ flowchart TD
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_control_message,p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_broker_session,p_n_internet_task pad
+  class p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_broker_session,p_n_internet_task pad
 ```

@@ -4,7 +4,7 @@ id: modem_session
 subsystem: online
 feature: internet
 layer: product_functions
-description: One session with the modem over esp_modem, with CMUX and PPP on the bytes of the bridge link. The only component in C++.
+description: One session with the modem over esp_modem, with CMUX and PPP on the bytes of the bridge link. Counts the bytes of the connection. The only component in C++.
 idf_requires: [espressif/esp_modem, esp_netif, esp_event, freertos, log, lwip]
 interfaces: [{header: modem_session.h}]
 uses: [gateway_link_data.h]

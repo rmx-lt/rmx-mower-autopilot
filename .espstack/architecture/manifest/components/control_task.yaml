@@ -9,6 +9,7 @@ idf_requires: [freertos, esp_timer, esp_app_format, esp_system, app_update, log]
 uses:
   - mower_mode.h
   - control_message.h
+  - metric_table.h
   - system_meter.h
   - motion.h
   - battery_last.h

@@ -38,6 +38,7 @@ flowchart TD
   subgraph n_control["control"]
     n_control_message["control message"]
     n_control_task["control task"]
+    n_metric_table["metric table"]
     n_mower_mode["mower mode"]
   end
   subgraph n_link["link"]
@@ -94,6 +95,7 @@ flowchart TD
   n_certificate_keeper --> n_flash_store
   n_control_task --> n_mower_mode
   n_control_task --> n_control_message
+  n_control_task --> n_metric_table
   n_control_task --> n_system_meter
   n_control_task --> n_motion_control
   n_control_task --> n_battery_monitor

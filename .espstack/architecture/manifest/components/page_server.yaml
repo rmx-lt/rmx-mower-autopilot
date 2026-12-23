@@ -4,7 +4,7 @@ id: page_server
 subsystem: link
 feature: direct_link
 layer: product_functions
-description: "The web server for the one page on port 80 of the mower's network."
+description: "The web server for the one page on port 80 of the mower's network. Its task also does slow work for the link server."
 idf_requires: [esp_http_server, lwip]
 interfaces: [{header: page_server.h}]
 uses: [enrollment_page.h]

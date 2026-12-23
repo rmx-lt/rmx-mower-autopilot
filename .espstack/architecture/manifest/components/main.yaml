@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: main
+subsystem: app
+layer: product_functions
+description: Starts the motion, control, GNSS, gateway, internet, corrections, update, enrollment, server and test tasks and the direct link with their priorities and stacks.
+uses: [logbook_start.h, crash_report_start.h, motion_start.h, control_start.h, gnss_start.h, gateway_link_start.h, internet_start.h, corrections_start.h, update_start.h, enrollment_start.h, server_link_start.h, drive_test.h, direct_link.h]

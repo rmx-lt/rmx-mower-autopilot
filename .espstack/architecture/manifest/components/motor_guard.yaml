@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: motor_guard
+subsystem: drive
+feature: motion
+layer: algorithms
+description: Limits how fast a value changes, and detects a shaft that gets power but does not turn.
+interfaces: [{header: motor_guard.h}]

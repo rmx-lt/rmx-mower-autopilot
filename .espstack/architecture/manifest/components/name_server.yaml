@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: name_server
+subsystem: link
+feature: direct_link
+layer: product_functions
+description: Answers the DNS questions on the mower's network. It runs in the task of the IP stack.
+idf_requires: [lwip, log]
+interfaces: [{header: name_server.h}]
+uses: [name_answer.h, certificate_name.h]

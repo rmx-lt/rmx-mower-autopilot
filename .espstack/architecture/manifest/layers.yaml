@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/layers.schema.json
+version: 1
+allow_sideways: true
+layers:
+  - {id: product_functions, description: "What the mower does: motion, battery, the tests and control."}
+  - {id: algorithms, description: "Pure logic without ESP-IDF drivers, with host tests."}
+  - {id: drivers, drivers: true, description: "One driver per device, and the owner of the motor I2C bus."}
+  - {id: communication, description: The buses and pins that go off the processor.}

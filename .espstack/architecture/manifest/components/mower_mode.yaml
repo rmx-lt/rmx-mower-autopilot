@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: mower_mode
+subsystem: control
+feature: control
+layer: algorithms
+description: "The state machine: modes, who is in control, which commands that allows, and when the setpoints stopped."
+interfaces: [{header: mower_mode.h}]

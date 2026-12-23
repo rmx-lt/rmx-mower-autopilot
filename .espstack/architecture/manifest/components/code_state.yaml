@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: code_state
+subsystem: enrollment
+feature: enrollment
+layer: algorithms
+description: "When the mower asks the server, and when it waits or stops."
+interfaces: [{header: code_state.h}]

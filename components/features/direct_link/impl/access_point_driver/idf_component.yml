@@ -1,0 +1,3 @@
+# The firmware of the Wi-Fi chip must have the same version. Wiki Mower-Autopilot says how to update it.
+dependencies:
+  espressif/esp_hosted: "==2.13.1"

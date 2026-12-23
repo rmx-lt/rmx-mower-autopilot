@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: wheel_control
+subsystem: drive
+feature: motion
+layer: algorithms
+description: Converts forward speed and turn rate into shaft speeds, and controls the speed of one shaft.
+interfaces: [{header: wheel_control.h}]

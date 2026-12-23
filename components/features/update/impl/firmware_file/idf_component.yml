@@ -1,0 +1,3 @@
+# test/CMakeLists.txt uses the same version
+dependencies:
+  espressif/cjson: "~1.7.19"

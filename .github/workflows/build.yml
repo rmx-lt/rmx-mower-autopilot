@@ -1,0 +1,48 @@
+# Builds the firmware with ESP-IDF and runs the host tests: the pure logic, and the whole firmware on a simulated mower.
+name: build
+
+on:
+  pull_request:
+  push:
+    branches: [development]
+
+permissions:
+  contents: read
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v6.1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py build
+  host-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Test
+        run: |
+          pip install websockets cryptography pyserial
+          cmake -S test -B build/test -DCMAKE_C_COMPILER=gcc
+          cmake --build build/test -j
+          ctest --test-dir build/test --output-on-failure -j 4
+  # A merge to production publishes the version in the file VERSION, except a merge that changes only the wiki.
+  new-version:
+    if: github.base_ref == 'production'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: git diff --quiet HEAD^1 HEAD -- . ':!wiki' || python3 tools/release.py check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

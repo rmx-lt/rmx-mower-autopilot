@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/concurrency.schema.json
+# Priorities and stack sizes are in main/tasks_config.h.
+version: 1
+tasks:
+  - {id: motion, component: motion_control, description: "Reads the encoders, controls the motors and stops them on a fault. The only task that uses the motor bus. It is on the task watchdog."}
+  - {id: test, component: test_runner, description: "Reads commands and the button, runs the sequences, updates the battery level, and writes the settings and the record."}
+  - {id: gnss, component: gnss_receiver, description: "Tells the GNSS module to send, and reads its messages."}
+  - {id: control, component: control_task, description: "Stops the motors when the setpoints stop, watches for faults, and sends the state and the telemetry."}
+  - {id: monitor, component: monitor_task, description: "Takes the samples of the streams. It exists only while a stream runs."}
+  - {id: link, component: link_server, description: "The web server of ESP-IDF. It receives and sends the messages of the direct link."}
+  - {id: gateway, component: bridge_channels, description: "Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version."}
+  - {id: internet, component: internet_task, description: "Restarts the modem, opens the internet connection, checks it, and repairs it."}
+  - {id: update, component: update_task, description: "Downloads and checks a new version, restarts into it, and starts the old one again if the new one does not reach the server."}
+  - {id: code, component: enrollment_task, description: "Asks the server for a code and for the certificates, and stores them."}
+  - {id: login, component: server_link_task, description: "Opens the connection to the server, sends the status, the state and the answers, and opens it again."}
+  - {id: mqtt, component: broker_session, description: "The task of esp-mqtt, while a connection is open. It reads and writes the MQTT messages, and gives each command to control at once."}
+  - {id: corrections, component: corrections_task, description: "Opens the connection to the NTRIP caster, sends the position, and gives the corrections to the GNSS module."}
+  - {id: page, component: page_server, description: "The web server of ESP-IDF for the page with the code."}
+  - {id: modem, component: modem_session, description: "Gives the bytes of the modem to esp_modem, while a session is open."}

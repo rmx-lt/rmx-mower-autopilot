@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: gnss_message
+subsystem: positioning
+feature: gnss
+layer: algorithms
+description: Finds the whole and undamaged position messages and GGA sentences in the bytes of the module.
+interfaces: [{header: gnss_message.h}]

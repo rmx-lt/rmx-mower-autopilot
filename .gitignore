@@ -1,0 +1,11 @@
+# ESP-IDF and PlatformIO build output
+build/
+managed_components/
+sdkconfig
+sdkconfig.*
+!sdkconfig.defaults
+.pio/
+__pycache__/
+.vscode/
+*.log
+logs/

@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: bridge_channels
+subsystem: modem_link
+feature: gateway_link
+layer: product_functions
+description: Shares the link between modem bytes and control messages, obeys the pause, and keeps the state and the version.
+idf_requires: [freertos, esp_timer, log]
+uses: [bridge_frame.h, bridge_uart_driver.h]

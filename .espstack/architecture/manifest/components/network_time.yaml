@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: network_time
+subsystem: online
+feature: internet
+layer: product_functions
+description: Sets the clock from a time server on the internet, and tells the time.
+idf_requires: [esp_netif, log]
+interfaces: [{header: network_time.h}]

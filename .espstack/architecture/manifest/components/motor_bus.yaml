@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: motor_bus
+subsystem: motor_link
+feature: motion
+layer: drivers
+description: The one owner of the motor I2C bus and of the hub. Each transfer selects its hub channel first.
+hardware: [motor_i2c]
+idf_requires: [esp_driver_i2c, esp_driver_gpio, log]
+interfaces: [{header: motor_bus.h}, {header: motor_bus_out.h}, {header: motor_bus_close.h}]
+uses: [storage_settings.h]

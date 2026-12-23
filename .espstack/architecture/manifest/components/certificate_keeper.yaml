@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: certificate_keeper
+subsystem: certificates
+feature: certificate
+layer: product_functions
+description: Makes the key of the mower at the first start, checks new certificates, and replaces the stored ones.
+idf_requires: [bootloader_support, freertos, log]
+uses: [certificate_check.h, certificate_request.h, storage_certificate.h, storage_identity.h]

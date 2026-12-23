@@ -1,0 +1,11 @@
+# Each start is fixed: a move loses the data on the boards, and a new layout needs USB.
+# Free: 0x950000 to 0x1000000. A new partition goes there, and nothing else moves.
+# Name,    Type, SubType,  Offset,   Size
+nvs,       data, nvs,      0x9000,   0x6000
+phy_init,  data, phy,      0xf000,   0x1000
+otadata,   data, ota,      0x10000,  0x2000
+ota_0,     app,  ota_0,    0x20000,  0x3F0000
+test_log,  data, 0x40,     0x410000, 1M
+ota_1,     app,  ota_1,    0x510000, 0x3F0000
+coredump,  data, coredump, 0x900000, 256K
+identity,  data, nvs,      0x940000, 64K

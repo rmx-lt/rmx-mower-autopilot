@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: corrections_task
+subsystem: rtk
+feature: corrections
+layer: product_functions
+description: "Connects when the login, the internet and a position are there, and carries the position to the caster and the corrections to the module."
+idf_requires: [freertos, esp_timer, log]
+uses: [caster_state.h, caster_message.h, caster_session.h, gnss_gga.h, gnss_correction.h, internet.h, storage_caster.h, logbook_secret.h]

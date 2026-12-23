@@ -1,0 +1,72 @@
+# Guition JC-ESP32P4-M3-DEV
+CONFIG_IDF_TARGET="esp32p4"
+# The board's chip is revision v1.3
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_0=y
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+# 1 ms ticks: the motion task runs every 3 ms
+CONFIG_FREERTOS_HZ=1000
+# A hanging task restarts the chip, and a restart switches the motor outputs off
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=3
+# A write to the flash stops the code in flash. The bridge link goes on, or bytes of the modem are lost
+CONFIG_UART_ISR_IN_IRAM=y
+# The program never sleeps. The Wi-Fi driver fills the memory that this needs, and then the chip restarts without end
+CONFIG_PM_SLEEP_CLK_ICG_ENABLE=n
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+# The start reads the certificate of the link
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
+# The driver takes 1.5 KB for each buffer before most of the memory is free, see main/start_memory.ld. A phone sends only small messages
+CONFIG_ESP_HOSTED_SDIO_RX_Q_SIZE=5
+# A failure of the Wi-Fi chip ends the Wi-Fi, not the program
+CONFIG_ESP_HOSTED_TRANSPORT_RESTART_ON_FAILURE=n
+# The direct link is a WebSocket
+CONFIG_HTTPD_WS_SUPPORT=y
+CONFIG_HTTPD_WS_PRE_HANDSHAKE_CB_SUPPORT=y
+CONFIG_HTTPD_WS_POST_HANDSHAKE_CB_SUPPORT=y
+# The link frees the memory of a lost client at once
+CONFIG_LWIP_SO_LINGER=y
+# The chip computes the curve P-256 in hardware, and X25519 would take most of the time of a new connection
+CONFIG_MBEDTLS_ECP_DP_CURVE25519_ENABLED=n
+# The certificates go out in one message. A text of 8192 bytes holds less than 6000 bytes of them
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=6144
+# The internet connection over the modem
+CONFIG_LWIP_PPP_SUPPORT=y
+CONFIG_LWIP_PPP_ENABLE_IPV6=n
+
+# The clock stays within 0.1 s: this board gained 22 ms in 7.5 minutes.
+CONFIG_LWIP_SNTP_UPDATE_DELAY=600000
+CONFIG_LWIP_SNTP_STARTUP_DELAY=n
+# esp_modem tells with an exception that memory is short. Without them the program restarts
+CONFIG_COMPILER_CXX_EXCEPTIONS=y
+# A new version that does not confirm itself is replaced by the one before at the next restart
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# The mower makes its own certificate request
+CONFIG_MBEDTLS_X509_CREATE_C=y
+CONFIG_MBEDTLS_X509_CSR_WRITE_C=y
+# Two web servers take 11, and the internet connection needs more
+CONFIG_LWIP_MAX_SOCKETS=16
+# A certificate that ended is not valid. The firmware opens no connection before it knows the time
+CONFIG_MBEDTLS_HAVE_TIME_DATE=y
+# The server uses only Let's Encrypt, so no other issuer can make a certificate for a false server
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_NONE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CUSTOM_CERTIFICATE_BUNDLE_PATH="certs/rmx-ca-bundle.pem"
+CONFIG_MQTT_TRANSPORT_WEBSOCKET=n
+# The JSON reader calls itself for each level, and the stacks are small
+CONFIG_CJSON_NESTING_LIMIT=16
+# The commands tasks and status tell the load of each task and each core
+CONFIG_FREERTOS_USE_TRACE_FACILITY=y
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y
+CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
+# A crash leaves a report in the partition coredump, with the stacks of the tasks and not with the other memory, which holds secrets
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_CAPTURE_DRAM=n
+# Its texts would take 5 KB of the internal memory
+CONFIG_ESP_COREDUMP_LOGS=n
+# The firmware makes this check itself
+CONFIG_ESP_COREDUMP_CHECK_BOOT=n
+# A stack that is full is a frequent reason of a crash, so the report needs one of its own
+CONFIG_ESP_COREDUMP_STACK_SIZE=1792

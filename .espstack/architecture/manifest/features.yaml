@@ -1,0 +1,154 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/features.schema.json
+version: 1
+core:
+  - id: storage
+    description: The settings, the Wi-Fi password, the login of the caster, the certificates, the last test record and the firmware in flash. Only its components write of this data.
+    requirements: [F-REQ-030]
+    api:
+      - {header: storage_settings.h, implemented_by: flash_store}
+      - {header: storage_edit.h, implemented_by: flash_store}
+      - {header: storage_list.h, implemented_by: flash_store}
+      - {header: storage_log.h, implemented_by: flash_store}
+      - {header: storage_password.h, implemented_by: flash_store}
+      - {header: storage_password_edit.h, implemented_by: flash_store}
+      - {header: storage_boot.h, implemented_by: flash_store}
+      - {header: storage_fill.h, implemented_by: flash_store}
+      - {header: storage_certificate.h, implemented_by: flash_store}
+      - {header: storage_update.h, implemented_by: flash_store}
+      - {header: storage_firmware.h, implemented_by: firmware_place}
+      - {header: storage_identity.h, implemented_by: flash_store}
+      - {header: storage_caster.h, implemented_by: flash_store}
+      - {header: storage_caster_edit.h, implemented_by: flash_store}
+  - id: certificate
+    description: "The key of the mower, its login certificate and the certificate of the direct link: it checks new ones, keeps them, and gives them to their users."
+    requirements: [F-REQ-044, F-REQ-090, F-REQ-095, F-REQ-098]
+    api:
+      - {header: certificate.h, implemented_by: certificate_keeper}
+      - {header: certificate_edit.h, implemented_by: certificate_keeper}
+      - {header: certificate_name.h, implemented_by: certificate_keeper}
+      - {header: certificate_new.h, implemented_by: certificate_keeper}
+      - {header: certificate_text.h, implemented_by: certificate_keeper}
+      - {header: certificate_login.h, implemented_by: certificate_keeper}
+  - id: gnss
+    description: "The position of the antenna from the GNSS module, with its quality and the direction of movement. It also gives the corrections to the module."
+    requirements: [F-REQ-080, F-REQ-081, F-REQ-082, F-REQ-083, F-REQ-084, F-REQ-085, F-REQ-086, F-REQ-087, F-REQ-136]
+    api:
+      - {header: gnss_start.h, implemented_by: gnss_receiver}
+      - {header: gnss.h, implemented_by: gnss_receiver}
+      - {header: gnss_gga.h, implemented_by: gnss_receiver}
+      - {header: gnss_correction.h, implemented_by: gnss_receiver}
+  - id: gateway_link
+    description: "The link to the gateway board: the bytes of the modem, its power and radio, and the version of the gateway firmware."
+    requirements: [F-REQ-060, F-REQ-061, F-REQ-062, F-REQ-063]
+    api:
+      - {header: gateway_link_start.h, implemented_by: bridge_channels}
+      - {header: gateway_link_data.h, implemented_by: bridge_channels}
+      - {header: gateway_link_power.h, implemented_by: bridge_channels}
+      - {header: gateway_link_power_key.h, implemented_by: bridge_channels}
+      - {header: gateway_link_radio.h, implemented_by: bridge_channels}
+      - {header: gateway_link_radio_state.h, implemented_by: bridge_channels}
+      - {header: gateway_link_version.h, implemented_by: bridge_channels}
+  - id: internet
+    description: "The internet connection over the modem: it opens after the start, repairs itself, sets the clock, and pauses for the test of the modem."
+    requirements: [F-REQ-070, F-REQ-071, F-REQ-072, F-REQ-073, F-REQ-074, F-REQ-075, F-REQ-076, F-REQ-077]
+    api:
+      - {header: internet_start.h, implemented_by: internet_task}
+      - {header: internet.h, implemented_by: internet_task}
+      - {header: internet_clock.h, implemented_by: network_time}
+      - {header: internet_pause.h, implemented_by: internet_task}
+      - {header: internet_motors.h, implemented_by: internet_task}
+  - id: corrections
+    description: "The connection to the NTRIP caster: it sends the position, and gives the corrections to the GNSS module."
+    requirements: [F-REQ-132, F-REQ-133, F-REQ-134, F-REQ-135, F-REQ-137, F-REQ-138]
+    api:
+      - {header: corrections_start.h, implemented_by: corrections_task}
+      - {header: corrections.h, implemented_by: corrections_task}
+  - id: geometry
+    description: "The sizes of the mower: its body, wheels, blade and antenna. One set of constants for all users."
+    requirements: [F-REQ-058]
+    api:
+      - {header: geometry.h, implemented_by: geometry_table}
+  - id: connection_memory
+    description: "Shares out the free memory between the connections that start."
+    requirements: [NF-REQ-004]
+    api:
+      - {header: connection_memory.h, implemented_by: memory_share}
+      - {header: connection_memory_login.h, implemented_by: memory_share}
+  - id: kept_text
+    description: "Texts that wait for the server, in memory that keeps its content over a restart."
+    requirements: [F-REQ-119]
+    api:
+      - {header: kept_text.h, implemented_by: kept_text_ring}
+  - id: logbook
+    description: "The log lines of the program for the server, without secrets."
+    requirements: [F-REQ-122, F-REQ-123, F-REQ-124]
+    api:
+      - {header: logbook_start.h, implemented_by: log_keeper}
+      - {header: logbook_send.h, implemented_by: log_keeper}
+      - {header: logbook_level.h, implemented_by: log_keeper}
+      - {header: logbook_secret.h, implemented_by: log_keeper}
+      - {header: logbook_count.h, implemented_by: log_keeper}
+  - id: crash_report
+    description: "The report of the last crash in its own part of the flash, until the server has it."
+    requirements: [F-REQ-125, F-REQ-128]
+    api:
+      - {header: crash_report_start.h, implemented_by: crash_store}
+      - {header: crash_report.h, implemented_by: crash_store}
+      - {header: crash_report_send.h, implemented_by: crash_store}
+features:
+  - id: motion
+    description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.
+    requirements: [F-REQ-001, F-REQ-002, F-REQ-003, F-REQ-004, F-REQ-005, F-REQ-006, F-REQ-007, F-REQ-008, F-REQ-126]
+    api:
+      - {header: motion_start.h, implemented_by: motion_control}
+      - {header: motion.h, implemented_by: motion_control}
+      - {header: motion_duty.h, implemented_by: motion_control}
+  - id: battery
+    description: Battery voltage and level at rest.
+    requirements: [F-REQ-010, F-REQ-011, F-REQ-012]
+    api:
+      - {header: battery.h, includes: [battery_last.h], implemented_by: battery_monitor}
+      - {header: battery_last.h, implemented_by: battery_monitor}
+      - {header: battery_now.h, implemented_by: battery_monitor}
+  - id: drive_test
+    description: Self-test and test sequences, started over USB or with the button, with a record. Also the test of the modem.
+    requirements: [F-REQ-020, F-REQ-021, F-REQ-022, F-REQ-023, F-REQ-024, F-REQ-025, F-REQ-026, F-REQ-027, F-REQ-129]
+    api:
+      - {header: drive_test.h, implemented_by: test_runner}
+  - id: update
+    description: "Replaces the firmware: it downloads a version in parts, checks it, restarts into it, and keeps it only if it reaches the server."
+    requirements: [F-REQ-140, F-REQ-141, F-REQ-142, F-REQ-143, F-REQ-144, F-REQ-145, F-REQ-146]
+    api:
+      - {header: update_start.h, implemented_by: update_task}
+      - {header: update.h, implemented_by: update_task}
+      - {header: update_link.h, implemented_by: update_task}
+  - id: control
+    description: The modes and commands of the mower, the same for each side that controls it.
+    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057, F-REQ-059, F-REQ-117, F-REQ-118, F-REQ-121, F-REQ-088, F-REQ-089, F-REQ-130, F-REQ-131]
+    api:
+      - {header: control_start.h, implemented_by: control_task}
+      - {header: control.h, implemented_by: control_task}
+      - {header: control_receive.h, includes: [control.h], implemented_by: control_task}
+      - {header: control_local.h, implemented_by: control_task}
+      - {header: control_borrow.h, implemented_by: control_task}
+      - {header: control_connection.h, implemented_by: control_task}
+      - {header: control_catalogue.h, implemented_by: control_task}
+      - {header: control_event.h, implemented_by: control_task}
+  - id: enrollment
+    description: "Gets the certificates from the server with a one-time code, and writes the page that shows the code."
+    requirements: [F-REQ-091, F-REQ-092, F-REQ-093, F-REQ-094, F-REQ-096, F-REQ-097]
+    api:
+      - {header: enrollment_start.h, implemented_by: enrollment_task}
+      - {header: enrollment_page.h, implemented_by: enrollment_task}
+      - {header: enrollment_login.h, implemented_by: enrollment_task}
+  - id: server_link
+    description: "The connection to the server over MQTT: the login with the certificate of the mower, its status and its state."
+    requirements: [F-REQ-100, F-REQ-101, F-REQ-102, F-REQ-103, F-REQ-104, F-REQ-105, F-REQ-106, F-REQ-107, F-REQ-108, F-REQ-109, F-REQ-110, F-REQ-111, F-REQ-112, F-REQ-113, F-REQ-114, F-REQ-115, F-REQ-116, F-REQ-120, F-REQ-127]
+    api:
+      - {header: server_link_start.h, implemented_by: server_link_task}
+      - {header: server_link.h, implemented_by: server_link_task}
+  - id: direct_link
+    description: The mower's own Wi-Fi network and the link over it for a phone or a laptop.
+    requirements: [F-REQ-040, F-REQ-041, F-REQ-042, F-REQ-043, F-REQ-045, F-REQ-046]
+    api:
+      - {header: direct_link.h, implemented_by: link_server}

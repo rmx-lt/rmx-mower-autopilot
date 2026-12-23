@@ -1,0 +1,118 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/world.schema.json
+# The wiring, pins and channels are on wiki Mower-Hardware, "Motor and sensor wiring".
+version: 1
+system:
+  name: rmx-mower-autopilot
+  description: The firmware of the mower's autopilot board. It drives the wheels and the blade, measures the battery, and opens an internet connection over the LTE modem of the gateway board.
+context:
+  actors:
+    - {id: tester, kind: person, description: The person who runs the tests on the mower.}
+    - {id: phone, kind: device, description: The phone or laptop on the mower's Wi-Fi.}
+    - {id: computer, kind: device, description: The computer on the USB port. It sends commands and saves the log.}
+    - {id: satellites, kind: system, description: The navigation satellites.}
+    - {id: mower, kind: device, description: "The mower itself: wheels, blade and battery."}
+    - {id: gateway, kind: device, description: The gateway board with the LTE modem.}
+    - {id: server, kind: system, description: "The server at app.rmx.lt and mqtt.rmx.lt, over the internet connection."}
+    - {id: caster, kind: system, description: "The NTRIP caster, a server that gives RTK corrections for a place. The mower reaches it over the internet connection."}
+  flows:
+    - {from: tester, to: computer, data: commands}
+    - {from: computer, to: system, data: commands}
+    - {from: system, to: computer, data: "live values, test results"}
+    - {from: tester, to: system, data: start button}
+    - {from: phone, to: system, data: "driving commands, new certificate"}
+    - {from: system, to: phone, data: "state, wheel speeds, battery, page with the code"}
+    - {from: satellites, to: system, data: navigation signals}
+    - {from: system, to: mower, data: motor power}
+    - {from: mower, to: system, data: "shaft angles, battery voltage"}
+    - {from: system, to: gateway, data: "modem bytes, power key, questions"}
+    - {from: gateway, to: system, data: "modem bytes, modem state, pause, version"}
+    - {from: system, to: server, data: "certificate request, question for the certificates, status, state"}
+    - {from: server, to: system, data: "one-time code, certificates, server status, login of the caster"}
+    - {from: system, to: caster, data: "login, position"}
+    - {from: caster, to: system, data: corrections}
+hardware:
+  processor: ESP32-P4
+  description: >-
+    Guition JC-ESP32P4-M3-DEV, chip revision v1.3, 16 MB flash, 32 MB PSRAM. See
+    https://github.com/jRmx0/esp-knowledge/blob/main/boards/jc-esp32p4-m3-dev.md#what-it-is
+  buses:
+    - {id: motor_i2c, kind: i2c, peripheral: I2C0, description: "SDA GPIO1, SCL GPIO2. Everything on the motor side sits behind the hub."}
+    - {id: board_gpio, kind: gpio, description: "Output enable of the PWM board on GPIO3, high = off. BOOT button on GPIO35, low = pressed."}
+    - {id: battery_adc, kind: adc, peripheral: ADC1, description: GPIO20.}
+    - {id: console_uart, kind: uart, peripheral: UART0, description: "115200 baud through the CH340C of USB1."}
+    - {id: wifi_sdio, kind: sdio, peripheral: SDMMC slot 1, description: "GPIO14 to GPIO19 to the Wi-Fi chip, its reset on GPIO54."}
+    - {id: gnss_uart, kind: uart, peripheral: UART2, description: "115200 baud, 8N1, to COM2 of the module. TX GPIO5, RX GPIO4."}
+    - {id: bridge_uart, kind: uart, peripheral: UART1, description: "921600 baud, 8N1, no flow control. TX GPIO32, RX GPIO33."}
+    - {id: flash_spi, kind: spi, peripheral: SPI0/1, description: The flash of the module.}
+  devices:
+    - id: i2c_hub
+      name: I2C hub
+      bus: motor_i2c
+      description: "TCA9548A at https://github.com/jRmx0/esp-knowledge/blob/main/modules/tca9548a.md#address-and-reset. Channel 1 PWM board, 5 blade encoder, 6 left encoder, 7 right encoder."
+    - id: pwm_board
+      name: PWM board
+      bus: [motor_i2c, board_gpio]
+      description: "PCA9685, its outputs drive the three motor drivers. ALLCALL must be off: https://github.com/jRmx0/esp-knowledge/blob/main/modules/pca9685.md#allcall-address-0x70"
+    - id: shaft_encoders
+      name: shaft encoders
+      bus: motor_i2c
+      description: "Three AS5600, one on each motor shaft: https://github.com/jRmx0/esp-knowledge/blob/main/modules/as5600.md#registers"
+    - {id: battery_sensor, name: battery sensor, bus: battery_adc, description: Resistor divider. Battery voltage divided by 5.01.}
+    - {id: start_button, name: start button, bus: board_gpio, description: The BOOT button of the board.}
+    - {id: usb_bridge, name: USB-UART bridge, bus: console_uart, description: CH340C to the computer.}
+    - id: wifi_chip
+      name: Wi-Fi chip
+      bus: wifi_sdio
+      description: "ESP32-C6 on the module, with ESP-Hosted firmware: https://github.com/jRmx0/esp-knowledge/blob/main/boards/jc-esp32p4-m3-dev.md#what-it-is"
+    - id: gnss_module
+      name: GNSS module
+      bus: gnss_uart
+      description: "WTRTK-980 with a UM980 receiver. It sends nothing until it is told to: https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#commands-for-the-position"
+    - {id: flash_memory, name: flash, bus: flash_spi, description: "Holds the firmware in two places, the settings, the certificates with their keys and the last test record."}
+    - id: gateway_board
+      name: gateway board
+      bus: bridge_uart
+      description: "The modem bridge with the SIM7600G-H, wiki Mower-Hardware, The bridge link."
+interfaces:
+  - id: test_console
+    name: Test console
+    change: evolving
+    owner: rmx-mower-autopilot
+    other_side: [tools/mower_test.py]
+    between: [computer]
+    description: "Text lines over USB: commands in, live values, results and the record as CSV out."
+  - id: direct_link
+    name: Direct Wi-Fi link
+    change: evolving
+    owner: blade-of-grass
+    other_side: [the laptop script, the app]
+    between: [phone]
+    description: "Wiki Mower-Protocol, Direct link (Wi-Fi)."
+  - id: bridge_link
+    name: Bridge link
+    change: evolving
+    owner: blade-of-grass
+    other_side: [rmx-mower-gateway]
+    between: [gateway]
+    description: "Wiki Mower-Protocol §14."
+  - id: certificate_service
+    name: Certificates by one-time code
+    change: evolving
+    owner: blade-of-grass
+    other_side: [rmx-server-app]
+    between: [server]
+    description: "Wiki Mower-Protocol §18."
+  - id: server_link
+    name: Server link
+    change: evolving
+    owner: blade-of-grass
+    other_side: [rmx-server-app]
+    between: [server]
+    description: "MQTT over TLS on port 8884, wiki Mower-Protocol §2 to §7."
+  - id: correction_service
+    name: Corrections
+    change: fixed
+    owner: the operator of the caster
+    other_side: [the NTRIP caster]
+    between: [caster]
+    description: "NTRIP version 1 over TCP without encryption, with RTCM 3 messages, wiki Mower-Protocol §13."

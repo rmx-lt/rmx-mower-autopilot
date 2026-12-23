@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: certificate_check
+subsystem: certificates
+feature: certificate
+layer: algorithms
+description: "Reads a key with its certificates, of the link or for the login, and tells the name and the end date, or what is wrong."
+idf_requires: [mbedtls]
+interfaces: [{header: certificate_check.h}]

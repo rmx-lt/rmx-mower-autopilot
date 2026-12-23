@@ -1,0 +1,62 @@
+# Builds a firmware version and makes the GitHub release v<version> with it. The server takes the image from there.
+# Two jobs, because the build runs a lot of code from others: only the job "release" can write to the repo.
+# After a failure, "Re-run failed jobs" is safe.
+name: Publish firmware
+
+on:
+  push:
+    branches: [production]
+    paths-ignore: ['wiki/**']
+
+permissions: {}
+
+# One version at a time, and never stop one halfway.
+concurrency:
+  group: publish-firmware
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'rmx-lt/rmx-mower-autopilot' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    container: espressif/idf:v6.1@sha256:81893c71bb5e570088901f21def8684c25cd2a9020281bd01b843a7655edb18c
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build
+        shell: bash
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          . "$IDF_PATH/export.sh"
+          idf.py -D PROJECT_VER="$(cat VERSION)" build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: firmware
+          path: |
+            build/rmx_mower_autopilot.bin
+            build/rmx_mower_autopilot.elf
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: firmware
+          path: firmware
+      - run: python3 tools/release.py publish firmware/rmx_mower_autopilot.bin firmware/rmx_mower_autopilot.elf
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

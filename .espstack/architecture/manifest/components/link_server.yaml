@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: link_server
+subsystem: link
+feature: direct_link
+layer: product_functions
+description: Opens the network and serves the link on it. One client at a time.
+idf_requires: [esp_http_server, esp_timer, freertos, log, lwip, espressif/cjson]
+uses: [access_point_driver.h, link_encryption.h, name_server.h, page_server.h, storage_password.h, logbook_secret.h, control.h, control_receive.h, control_connection.h]

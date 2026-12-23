@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/aspects.schema.json
+version: 1
+aspects:
+  - {device: i2c_hub, bus: motor_i2c, names: [channel selection]}
+  - {device: pwm_board, bus: motor_i2c, names: [motor duties]}
+  - {device: pwm_board, bus: board_gpio, names: [output enable]}
+  - {device: shaft_encoders, bus: motor_i2c, names: [shaft angles]}
+  - {device: battery_sensor, bus: battery_adc, names: [battery voltage]}
+  - {device: start_button, bus: board_gpio, names: [button state]}
+  - {device: usb_bridge, bus: console_uart, names: [console text]}
+  - {device: wifi_chip, bus: wifi_sdio, names: [access point]}
+  - {device: gnss_module, bus: gnss_uart, title: position data, names: [position messages, corrections]}
+  - {device: gateway_board, bus: bridge_uart, names: [bridge frames]}
+  - {device: flash_memory, bus: flash_spi, title: stored data, names: [settings, Wi-Fi password, login of the caster, certificates, boot counter, test record, crash report, firmware, open update]}

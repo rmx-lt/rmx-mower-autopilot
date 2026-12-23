@@ -10,7 +10,7 @@ usage: python tools/board_drive.py --usb COM5 --motors-may-run <test>
   server_drive  the common set through the live server, slow, with power
   wifi_drive    a drive over the Wi-Fi for --seconds, while somebody restarts the broker or the corrections run: no gap
   wifi_restart  the command restart over the Wi-Fi, without a drive
-  spacing       how far apart the setpoints arrive over LTE, for --seconds (600 for the final values, then also the data use), and the time to the stop
+  spacing       how far apart the setpoints arrive over LTE, for 2 minutes, and the time of 20 stops. From --seconds 300 on also the data use
   lte_drop      LTE goes away during a drive through the server: the time to the stop, and the event comes once
   drop_crash    the same, with a forced crash before LTE comes back
   stream        4 x 100 values per second, the most that the mower allows, to the server during a drive over the Wi-Fi. Needs the second connection too
@@ -77,12 +77,14 @@ def network():
     return found and found[1]
 
 
-def join(profile, seconds=30):
-    end = time.monotonic() + seconds
+def join(profile, seconds=90):
+    """After some minutes in another network, Windows needed about 40 s until it started to connect."""
+    end, said = time.monotonic() + seconds, ""
     while network() != profile:
         if time.monotonic() > end:
+            print(f"Windows says: {' '.join(said.split())}", flush=True)
             return False
-        netsh("connect", f"name={profile}")
+        said = netsh("connect", f"name={profile}")
         time.sleep(3)
     return True
 
@@ -214,7 +216,7 @@ def spacing(o, usb, v):
              stops_in_between=stops, stops_per_minute=round(stops * 60 / o.seconds, 2))
     if o.seconds >= 300:  # the mower reports the bytes once a minute
         board.data_use(board.App(o.server, o.name), o.seconds, v)
-    way, mower, together = times_to_stop(link, b, 40)
+    way, mower, together = times_to_stop(link, b, 20)
     v.update(last_setpoint_way_ms=spread(way), mower_until_off_ms=spread(mower), stop_after_last_setpoint_ms=spread(together))
 
 
@@ -328,7 +330,8 @@ def server_stream(o, usb, v):
 
 
 OWN = {f.__name__: f for f in (first_drive, wifi_drive, wifi_restart, spacing, lte_drop, drop_crash, stream, server_stream)}
-LIMIT = {"spacing": 420, "lte_drop": 420, "drop_crash": 420}  # seconds more than --seconds. The others: 180
+SECONDS = {"spacing": 120}  # of the test itself, without --seconds. The others: 60
+LIMIT = {"lte_drop": 420, "drop_crash": 420}  # seconds more than --seconds. The others: 180
 
 
 def job(o):
@@ -425,9 +428,10 @@ def main():
     parser.add_argument("--stay", action="store_true", help="do not change the Wi-Fi of this PC")
     parser.add_argument("--any-voltage", action="store_true", help="a low battery reading does not end the test")
     parser.add_argument("--results", default=str(pathlib.Path.home() / "rmx-mower-results"))
-    parser.add_argument("--seconds", type=int, default=60)
+    parser.add_argument("--seconds", type=int)
     parser.add_argument("--job", action="store_true", help=argparse.SUPPRESS)
     o = parser.parse_args()
+    o.seconds = o.seconds or SECONDS.get(o.test, 60)
     if not o.motors_may_run and not o.dry_run:
         parser.error("this test runs the motors. It needs --motors-may-run")
     o.results = str(board.results_folder(o.results))

@@ -435,6 +435,20 @@ static void link_tests(void)
 
     blade_tests();
 
+    /* USB shows the outputs only when a motor starts, stops or turns the other way. */
+    type("outputs on", 0.05);
+    SAID("outputs: left ");
+    sim_clear();
+    steer(0.2, 0, 0.5);
+    CHECK(!said("outputs"));
+    steer(-0.2, 0, 1);
+    SAID("outputs: left -");
+    type("outputs maybe", 0.1);
+    SAID("not understood");
+    sim_clear();
+    steer(0.2, 0, 1);
+    CHECK(!said("outputs"));
+
     /* USB cannot start a test or write the flash now, but it can stop. */
     type("run long", 0.1);
     SAID("driven over the link");

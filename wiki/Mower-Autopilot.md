@@ -28,7 +28,7 @@ cmake --build build/test
 ctest --test-dir build/test --output-on-failure -j 4
 ```
 
-`test_firmware` runs the whole firmware against a simulated mower. `first_code`, `lost_answer`, `enrollment` and `restart` run it against a simulated server that gives certificates. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
+`test_firmware` runs the whole firmware against a simulated mower. `first_code`, `lost_answer`, `enrollment` and `restart` run it against a simulated server that gives certificates. `link_script` runs `tools/link_test.py` against the same simulated mower, also over a simulated second connection. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
 
 ## Flash layout
 
@@ -190,7 +190,7 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 
 ### Test from a laptop
 
-`tools/link_test.py` drives the mower over the link and tells what works. It needs no internet. Run it in the same PowerShell as `idf.py`, because it uses the Python of ESP-IDF.
+`tools/link_test.py` drives the mower over one connection and tells what works. Over the Wi-Fi of the mower it needs no internet. Run it in the same PowerShell as `idf.py`, because it uses the Python of ESP-IDF.
 
 1. Lift the mower. The wheels and the blade run at full power.
 2. Join the Wi-Fi network `mower` with the laptop.
@@ -201,10 +201,27 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 | `--name mower-02.direct.rmx.lt` | The certificate is for another name than `mower-01.direct.rmx.lt` |
 | `--ca <folder>/ca.pem` | The mower has a test certificate. Without this option, only a certificate of a public issuer is accepted |
 | `--cert <folder>/next.pem` | The test also replaces the certificate of the mower |
-| `--usb COM5` | The test also compares the position with the one over USB. It shows only the distance between the two |
+| `--usb COM5` | The test first runs the common set below. It also compares the position with the one over USB, and shows only the distance between the two |
+| `--power-off` | The motors have no power, for example on a desk. Only the common set runs. Needs `--usb` |
+| `--through <connection>` | The common set runs over another connection than `wifi`. Needs `--usb` |
+| `--other <connection>` | This connection takes part as the other side. Without it, the steps with two sides are left out. Needs `--usb` |
 | `--yes` | No question before the start |
 
-It tests the answer of the mower, refused commands, forward, backward, a turn, the blade at two speeds, everything at full power, `stop`, setpoints that stop arriving, a closed link, and the position. It also opens other connections while the mower drives, and six new clients one after the other. It takes about 45 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+Without `--usb`, it tests the answer of the mower, refused commands, forward, backward, a turn, the blade at two speeds, everything at full power, `stop`, setpoints that stop arriving, a closed link, and the position. It also opens other connections while the mower drives, and six new clients one after the other. This takes about 45 seconds. The test ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+
+#### The common set
+
+These tests are the same for every connection. A new connection is ready when it passes them. The set takes about 30 seconds and reads the motor outputs over USB, so it needs no power on the motors.
+
+- Each command with a right and a wrong value, in the modes `idle`, `manual` and `fault`. Only the right `restart` is left out, because it ends the test
+- Each direction of the wheels, and the blade
+- `stop` from both sides and over USB
+- One side in control: the other side gets `not_in_control`, and its setpoints do nothing
+- Both sides start at the same moment, ten times
+- The setpoints stop, five times. The test shows the time from the last setpoint until the outputs are off
+- The connection drops, and the other connection drops
+
+Over USB, `outputs on` shows the outputs that the firmware commands at each start, stop and change of direction, also without power on the motors. `outputs off` ends it. The connection `second` exists only on the simulated mower.
 
 Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it. The text of a certificate is not in it either.
 

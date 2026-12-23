@@ -24,7 +24,9 @@ typedef enum {
     CONTROL_MESSAGE_MEMORY,
     CONTROL_MESSAGE_NETWORK,
     CONTROL_MESSAGE_GEOMETRY,
-    CONTROL_MESSAGE_RESTART
+    CONTROL_MESSAGE_RESTART,
+    CONTROL_MESSAGE_NTRIP_SET,
+    CONTROL_MESSAGE_NTRIP_CLEAR
 } control_message_kind_t;
 
 enum { CONTROL_MESSAGE_IN_IDLE = 1, CONTROL_MESSAGE_IN_MANUAL = 2, CONTROL_MESSAGE_IN_FAULT = 4 };
@@ -35,6 +37,13 @@ typedef struct {
     unsigned modes;       /* of CONTROL_MESSAGE_IN_... */
     bool without_control; /* also from the side that is not in control */
 } control_message_rule_t;
+
+#define CONTROL_MESSAGE_CASTER_TEXT 65 /* with the zero at the end */
+
+typedef struct {
+    char host[CONTROL_MESSAGE_CASTER_TEXT], mountpoint[CONTROL_MESSAGE_CASTER_TEXT], user[CONTROL_MESSAGE_CASTER_TEXT], password[CONTROL_MESSAGE_CASTER_TEXT];
+    unsigned port;
+} control_message_caster_t;
 
 typedef struct {
     control_message_kind_t kind;
@@ -47,7 +56,9 @@ typedef struct {
     enum { CONTROL_MESSAGE_KEEP, CONTROL_MESSAGE_SET, CONTROL_MESSAGE_DEFAULT } change[CONTROL_MESSAGE_LIMITS];
     float limit[CONTROL_MESSAGE_LIMITS];
     int part, parts;
-    char *data; /* of cert, or NULL. The caller frees it. It can hold a private key: never print it */
+    /* The next two can hold a secret: never print them. control_message_free_command wipes them */
+    char *data;                       /* of cert, or NULL */
+    control_message_caster_t *caster; /* of ntrip_set, or NULL */
 } control_message_command_t;
 
 /* limits, or a key with its number, or JSON, or nothing */
@@ -116,6 +127,8 @@ typedef struct {
 } control_message_state_t;
 
 void control_message_read_command(const char *json, control_message_command_t *out);
+
+void control_message_free_command(control_message_command_t *command);
 
 bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out);
 

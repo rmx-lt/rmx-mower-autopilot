@@ -63,6 +63,28 @@ static bool read_blade(const cJSON *root, control_message_command_t *out)
     return true;
 }
 
+/* The request to the caster is lines of text with user:password in it. first, last: the characters that it can carry here */
+static bool read_text(const cJSON *root, const char *key, char out[CONTROL_MESSAGE_CASTER_TEXT], unsigned char first, unsigned char last, char never)
+{
+    const char *text = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, key));
+    if (!text || strlen(text) >= CONTROL_MESSAGE_CASTER_TEXT) return false;
+    for (const char *c = text; *c; c++) {
+        if ((unsigned char)*c < first || (unsigned char)*c > last || *c == 127 || *c == never) return false;
+    }
+    strcpy(out, text);
+    return true;
+}
+
+static bool read_caster(const cJSON *root, control_message_command_t *out)
+{
+    out->caster = calloc(1, sizeof *out->caster);
+    if (!out->caster) return false;
+    control_message_caster_t *c = out->caster;
+    c->port = read_count(cJSON_GetObjectItemCaseSensitive(root, "port"), 65535);
+    return c->port && read_text(root, "host", c->host, '!', '~', 0) && c->host[0] && read_text(root, "mountpoint", c->mountpoint, '!', '~', 0) &&
+           c->mountpoint[0] && read_text(root, "user", c->user, ' ', 255, ':') && read_text(root, "password", c->password, ' ', 255, 0);
+}
+
 static const struct {
     const char *name;
     control_message_kind_t kind;
@@ -81,6 +103,8 @@ static const struct {
     {"memory", CONTROL_MESSAGE_MEMORY, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
     {"network", CONTROL_MESSAGE_NETWORK, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
     {"geometry", CONTROL_MESSAGE_GEOMETRY, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
+    {"ntrip_set", CONTROL_MESSAGE_NTRIP_SET, {CONTROL_MESSAGE_ONLY_SERVER, ANY, true}, read_caster},
+    {"ntrip_clear", CONTROL_MESSAGE_NTRIP_CLEAR, {CONTROL_MESSAGE_ONLY_SERVER, ANY, true}, NULL},
     {"restart", CONTROL_MESSAGE_RESTART, {CONTROL_MESSAGE_EACH_SIDE, IDLE | FAULT, false}, NULL},
 };
 
@@ -110,6 +134,21 @@ void control_message_read_command(const char *json, control_message_command_t *o
     cJSON *root = cJSON_Parse(json);
     out->kind = read_kind(root, out);
     cJSON_Delete(root);
+}
+
+static void wipe(void *secret, size_t size)
+{
+    for (size_t i = 0; i < size; i++) ((volatile char *)secret)[i] = 0;
+}
+
+void control_message_free_command(control_message_command_t *command)
+{
+    if (command->data) wipe(command->data, strlen(command->data));
+    if (command->caster) wipe(command->caster, sizeof *command->caster);
+    free(command->data);
+    free(command->caster);
+    command->data = NULL;
+    command->caster = NULL;
 }
 
 bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out)
@@ -245,7 +284,7 @@ char *control_message_write_network(const control_message_network_t *network)
     add_text(lte, "error", network->lte.error);
     if (network->server.known) add_text(add_connection(root, "server", &network->server), "error", network->server.error);
     else cJSON_AddNullToObject(root, "server");
-    cJSON_AddNullToObject(root, "ntrip"); /* shortcut: this firmware has no connection to a caster, until issue 81 */
+    cJSON_AddNullToObject(root, "ntrip"); /* shortcut: this firmware has no connection to a caster, until issue 82 */
     if (network->wifi.known) {
         cJSON *wifi = cJSON_AddObjectToObject(root, "wifi");
         cJSON_AddBoolToObject(wifi, "up", network->wifi.up);

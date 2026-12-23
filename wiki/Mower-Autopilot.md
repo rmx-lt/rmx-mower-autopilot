@@ -36,7 +36,7 @@ The flash has 16 MB. The layout is in [`partitions.csv`](https://github.com/rmx-
 
 | Partition | Start | Size | Content |
 |---|---|---|---|
-| `nvs` | 0x9000 | 24 KB | The settings and the Wi-Fi password. Also the certificate of the direct link and its key, if an older firmware stored them |
+| `nvs` | 0x9000 | 24 KB | The settings, the Wi-Fi password and the login of the NTRIP server. Also the certificate of the direct link and its key, if an older firmware stored them |
 | `phy_init` | 0xF000 | 4 KB | Not used |
 | `otadata` | 0x10000 | 8 KB | Which firmware starts. Empty: `ota_0` |
 | `ota_0` | 0x20000 | 4032 KB | Firmware |
@@ -369,6 +369,8 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - The mower reports protocol version 0.7. The server sends commands to each version from 0.5 on. A command that this firmware does not have yet gets `unknown_cmd`, for example `ota`.
 - The server asks once for the sizes of the mower with `geometry`, and again after a new firmware. The sizes are constants in `geometry_table.c`, and the mower drives with the same values.
 - The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)). No events yet.
+- The server sends the address and the login of the NTRIP server with `ntrip_set`, once for each mower and again after a change ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)). The mower answers `done` only after they are in flash. While a motor runs, it answers `failed`, and the server sends them again when the next state comes. The phone cannot set them. `status` over USB shows only if a login is stored.
+- The password of the NTRIP server is in no log, answer or state. It is in the flash without encryption, as the Wi-Fi password is. So a saved copy of the flash holds it.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
 - With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
@@ -415,7 +417,7 @@ The commands `status`, `tasks`, `memory` and `network` ([Mower-Protocol §8.1](M
 - The first answer after a start holds the load since the start. Each later one holds the load of the last 10 s.
 - `count` is the number of all tasks. The list holds the 32 with the least free stack.
 - `psram` is 0 in each field, because this firmware does not use the external memory.
-- `ntrip` is `null` until [rmx-mower-autopilot#81](https://github.com/rmx-lt/rmx-mower-autopilot/issues/81), and `crash_report` is `false` until [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95), because the firmware has neither of them yet.
+- `ntrip` is `null` until [rmx-mower-autopilot#82](https://github.com/rmx-lt/rmx-mower-autopilot/issues/82), and `crash_report` is `false` until [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95), because the firmware has neither of them yet.
 - The mower does not keep these answers for a repeated question, because 64 of them would fill the memory. A question that comes twice gets a new answer.
 
 To read the tasks, ESP-IDF stops the scheduler of both cores while it looks through the unused part of each stack. The estimate is 1 ms, once in 10 s. The motion task runs every 3 ms and measures its own time step, so a step that is 1 ms late changes nothing. The log says how long it took (`meter: reading 30 tasks took ... us`), and `longest cycle` in `status` over USB shows the longest step of the motion task. The measurement on the board is a step of [rmx-mower-autopilot#115](https://github.com/rmx-lt/rmx-mower-autopilot/issues/115).

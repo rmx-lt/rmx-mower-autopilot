@@ -48,6 +48,8 @@
 #include "sim_gateway.h"
 #include "sim_server.h"
 #include "storage_boot.h"
+#include "storage_caster.h"
+#include "storage_caster_edit.h"
 #include "storage_certificate.h"
 #include "storage_edit.h"
 #include "storage_identity.h"
@@ -1192,6 +1194,7 @@ static void enrollment_tests(void)
     refused_login_tests();
     ended_certificate_tests();
     CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
+    CHECK(storage_caster_edit_set("caster.example", 2101, "MOUNT", "u", "p") == ESP_OK);
     sim_flash_file(CERTIFICATES "/flash.bin", true);
 }
 
@@ -1225,6 +1228,82 @@ static void log_in(void)
     sim_run(10);
     wait_login(5);
     sim_run(0.5);
+}
+
+#define CASTER(host, port, mountpoint, user, password) "ntrip_set\",\"host\":\"" host "\",\"port\":" port ",\"mountpoint\":\"" mountpoint "\",\"user\":\"" user "\",\"password\":\"" password "\""
+
+/* Nothing that leaves the mower holds the password. The values are invented. */
+static bool leaked(const char *password)
+{
+    return said(password) || heard(password) || strstr(sim_broker_answers_text(), password) || reported(password);
+}
+
+static void ntrip_settings_tests(void)
+{
+    storage_caster_t c;
+    char long_text[66] = {0};
+    memset(long_text, 'x', 65);
+    CHECK(storage_caster_init() == ESP_OK && storage_caster_edit_init() == ESP_OK && !storage_caster_get(&c));
+    wait_online(30);
+    log_in();
+    order("ntrip_clear\"");
+    ANSWERED("\"cmd\":\"ntrip_clear\",\"ok\":true"); /* nothing to forget */
+
+    order(CASTER("caster.example", "2101", "MOUNT", "some user", "pass:word \\\"1"));
+    ANSWERED("\"cmd\":\"ntrip_set\",\"ok\":true,\"state\":\"done\",\"time\"");
+    CHECK(!leaked("pass:word"));
+    CHECK(storage_caster_get(&c) && c.port == 2101 && strcmp(c.host, "caster.example") == 0 && strcmp(c.mountpoint, "MOUNT") == 0);
+    CHECK(strcmp(c.user, "some user") == 0 && strcmp(c.password, "pass:word \"1") == 0);
+
+    /* A wrong value changes nothing: one that is missing, too long or out of range, or that would add a line to the request. */
+    char too_long[200];
+    snprintf(too_long, sizeof too_long, "ntrip_set\",\"host\":\"h\",\"port\":1,\"mountpoint\":\"m\",\"user\":\"u\",\"password\":\"%s\"", long_text);
+    const char *const wrong[] = {
+        "ntrip_set\"", CASTER("", "2101", "m", "u", "secret-2"), CASTER("h", "0", "m", "u", "secret-2"), CASTER("h", "65536", "m", "u", "secret-2"),
+        CASTER("h", "\"2101\"", "m", "u", "secret-2"), CASTER("h", "2.5", "m", "u", "secret-2"), CASTER("h", "2101", "", "u", "secret-2"),
+        CASTER("h h", "2101", "m", "u", "secret-2"), CASTER("h", "2101", "m\\r\\nX: y", "u", "secret-2"), CASTER("h", "2101", "m", "u:v", "secret-2"),
+        CASTER("h", "2101", "m", "u", "secret-2\\n"), "ntrip_set\",\"host\":\"h\",\"port\":2101,\"mountpoint\":\"m\",\"user\":\"secret-2\"", too_long};
+    for (size_t i = 0; i < sizeof wrong / sizeof *wrong; i++) {
+        order(wrong[i]);
+        ANSWERED("\"error\":\"bad_request\"");
+        CHECK(!leaked("secret-2") && !leaked("xxxxxxxx") && storage_caster_get(&c) && strcmp(c.host, "caster.example") == 0);
+    }
+
+    /* The flash is full, and then a motor runs. The server sends the settings again later. */
+    sim_flash_full = true;
+    order(CASTER("other.example", "2102", "M2", "", "secret-3"));
+    ANSWERED("\"error\":\"failed\"");
+    sim_flash_full = false;
+    CHECK(!leaked("secret-3") && storage_caster_get(&c) && c.port == 2101);
+    CHECK(sim_link_open(NULL));
+    command(CASTER("other.example", "2102", "M2", "", "secret-3")); /* only the server can do this */
+    HEARD("unknown_cmd");
+    command("manual_start\"");
+    steer(0.2, 0, 1);
+    order(CASTER("other.example", "2102", "M2", "", "secret-3"));
+    ANSWERED("the motors are not off yet");
+    CHECK(!leaked("secret-3") && storage_caster_get(&c) && c.port == 2101 && sim_saves_while_moving == 0);
+    steer(0, 0, 3);
+    command("manual_stop\"");
+    sim_run(2);
+    order(CASTER("other.example", "2102", "M2", "", "secret-3"));
+    ANSWERED("\"ok\":true");
+    CHECK(!leaked("secret-3") && storage_caster_get(&c) && c.port == 2102 && !c.user[0]);
+    type("status", 1);
+    SAID("corrections: the login of the NTRIP server is stored");
+    CHECK(!leaked("secret-3") && !said("other.example"));
+
+    /* The same settings again do not write to the flash. */
+    sim_flash_full = true;
+    order(CASTER("other.example", "2102", "M2", "", "secret-3"));
+    ANSWERED("\"ok\":true");
+    sim_flash_full = false;
+
+    order("ntrip_clear\"");
+    ANSWERED("\"ok\":true");
+    CHECK(!storage_caster_get(&c));
+    CHECK(storage_caster_edit_set(long_text, 1, "m", "", "") == ESP_ERR_INVALID_ARG && !storage_caster_get(&c));
+    CHECK(sim_mutex_errors == 0);
 }
 
 static void server_command_tests(void)
@@ -2113,6 +2192,8 @@ static void server_tests(void)
 /* After a restart, the keys and the certificates of the test before are there. */
 static void restart_tests(void)
 {
+    storage_caster_t c;
+    CHECK(storage_caster_get(&c) && c.port == 2101 && strcmp(c.host, "caster.example") == 0 && strcmp(c.password, "p") == 0);
     expect_login("mower", 2087901296);
     wait_online(30);
     watch(30);
@@ -2265,6 +2346,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "enrollment") == 0) enrollment_tests();
         else if (strcmp(only, "server") == 0) server_tests();
         else if (strcmp(only, "server_commands") == 0) server_command_tests();
+        else if (strcmp(only, "ntrip_settings") == 0) ntrip_settings_tests();
         else if (strcmp(only, "same_commands") == 0) same_command_tests();
         else if (strcmp(only, "server_drive") == 0) server_drive_tests();
         else if (strcmp(only, "condition") == 0) condition_tests();

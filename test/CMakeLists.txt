@@ -107,6 +107,7 @@ if(no_websockets)
 else()
     add_test(NAME link_script COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_link_script.py $<TARGET_FILE:sim_mower> ${CERTIFICATES})
     add_test(NAME board_scripts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_board_scripts.py $<TARGET_FILE:sim_mower> ${CERTIFICATES})
+    add_test(NAME flash_script COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_flash.py ${FIRMWARE})
 endif()
 
 add_test(NAME release COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_release.py ${FIRMWARE})

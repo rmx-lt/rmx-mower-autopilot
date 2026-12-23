@@ -12,12 +12,25 @@
 
 ## Build and flash
 
-Run in PowerShell, in the repository folder. `COM5` is the port of USB1 on the board.
+Run this in the repository folder, in any terminal:
+
+```
+python tools/flash.py
+```
+
+It builds the firmware and puts it on the mower. When the P4 board is connected over USB, it flashes over USB. Else, it uploads the build to the server, starts the update and shows the progress, until the new version runs or the old one is back ([Update through the server](#update-through-the-server)). `--usb` and `--ota` force one way.
+
+- It works from any commit, also with changes that are not committed. Each build gets its own version, for example `dev-1de8419-20261223-193012`.
+- It finds the P4 board by the USB chip CH340. The gateway board has another USB chip (CH9102), so its port is never opened. `esptool` also refuses a chip that is not an ESP32-P4.
+- It never erases the flash, so the settings and the certificates of the mower stay.
+- The motors stop during a flash or an update. Lift the mower or keep it still.
+- The way through the server needs an upload token once, in `%LOCALAPPDATA%\rmx-flash\upload-token`. Without it, the script says how to make one. The token is only for this file: never put it into the repo.
+
+To build without a flash, run this in PowerShell:
 
 ```powershell
 . C:/Espressif/tools/Microsoft.v6.1.PowerShell_profile.ps1
 idf.py build
-idf.py -p COM5 flash
 ```
 
 The host tests need no board:
@@ -663,7 +676,7 @@ A merge to `production` builds the firmware and makes the GitHub release `v<vers
 2. Merge `development` into `production`. The check `new-version` of this PR fails if the version is published already. A PR that changes only the wiki does not need a new version.
 3. The workflow [`publish.yml`](https://github.com/rmx-lt/rmx-mower-autopilot/blob/development/.github/workflows/publish.yml) runs. Crash reports need the ELF file of the release.
 
-Builds on a PC and the test builds of CI have the name that git gives them, for example `53092c6`, so they never look like a published version.
+The builds of `tools/flash.py` start with `dev-`, and the test builds of CI have the name that git gives them, for example `53092c6`. So they never look like a published version.
 
 If the workflow fails, its last line says why. "Re-run failed jobs" is always safe: the release is a draft until both files are in it, and a new run replaces the draft. After `published already`, put a new version into `VERSION`.
 
@@ -674,7 +687,7 @@ If the workflow fails, its last line says why. "Re-run failed jobs" is always sa
 1. Build and flash it: `idf.py -C tools/gnss_check -p COM5 flash`. The settings of the mower stay on the board. The motors stay off.
 2. Run `python tools/mower_test.py COM5 LOG GNGGA ONCE`.
 3. Read the answer. A line that starts with `$GNGGA` means that both wires work. The sixth value after `$GNGGA` is the quality: 0 is no position, 1 is a position without corrections.
-4. Flash the mower firmware again: `idf.py -p COM5 flash`.
+4. Flash the mower firmware again: `python tools/flash.py --usb`.
 
 If there is no answer, check TX and RX, then the supply, then the baud rate. The other commands are in the [hub](https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#commands-for-the-position). The answers contain the place of the mower and the serial number of the module, so do not publish them.
 

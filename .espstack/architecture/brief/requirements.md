@@ -104,6 +104,7 @@ The agent wrote these requirements, F-REQ-026 and F-REQ-046 on 2026-12-23 from h
 | F-REQ-074 | Dead connection | A connection that looks open and carries no data is found within 2 minutes. |
 | F-REQ-075 | Clock | Within one minute after the mower is online, its clock is set from the internet. It stays within 0.1 s while the mower is online. |
 | F-REQ-076 | Report | USB and the link show if the mower is online, since when, why not, and the signal in dBm. The signal is read once a minute and never stops the data. The messages of the link hold the time. |
+| F-REQ-077 | The repair does not stop a drive | While a wheel or the blade runs, the repair does not switch the modem off and does not let it join the network. It waits until all motors stand. It can still connect again without a restart of the modem. |
 
 ## Certificates by one-time code
 

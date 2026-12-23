@@ -38,15 +38,17 @@ core:
       - {header: gateway_link_power.h, implemented_by: bridge_channels}
       - {header: gateway_link_power_key.h, implemented_by: bridge_channels}
       - {header: gateway_link_radio.h, implemented_by: bridge_channels}
+      - {header: gateway_link_radio_state.h, implemented_by: bridge_channels}
       - {header: gateway_link_version.h, implemented_by: bridge_channels}
   - id: internet
     description: "The internet connection over the modem: it opens after the start, repairs itself, sets the clock, and pauses for the test of the modem."
-    requirements: [F-REQ-070, F-REQ-071, F-REQ-072, F-REQ-073, F-REQ-074, F-REQ-075, F-REQ-076]
+    requirements: [F-REQ-070, F-REQ-071, F-REQ-072, F-REQ-073, F-REQ-074, F-REQ-075, F-REQ-076, F-REQ-077]
     api:
       - {header: internet_start.h, implemented_by: internet_task}
       - {header: internet.h, implemented_by: internet_task}
       - {header: internet_clock.h, implemented_by: network_time}
       - {header: internet_pause.h, implemented_by: internet_task}
+      - {header: internet_motors.h, implemented_by: internet_task}
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.

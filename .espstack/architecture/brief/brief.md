@@ -135,6 +135,7 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 1. The signal is lost, or the connection looks open and carries no data. The mower notices it and is offline. A phone can still drive.
 2. The mower waits for the network and connects again without a restart of the modem.
 3. If this does not work, the mower restarts the modem. It tries again without an end, with growing waiting times.
+4. While a motor runs, the mower does not restart the modem. The restart waits until all motors stand.
 
 ### SC-19 The modem or the gateway board fails
 

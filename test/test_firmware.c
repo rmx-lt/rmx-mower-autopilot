@@ -822,6 +822,31 @@ static void internet_tests(void)
     type("internet nonsense", 1);
     SAID("not understood");
 
+    /* The connection is lost while the motors run: it dials again, and the modem does not restart until they stand. */
+    int sessions = sim_sessions, steps = sim_radio_steps;
+    type("duty 0 0 30 100", 1);
+    sim_internet = false;
+    sim_run(40);
+    SAID("the repair waits until the motors stand");
+    CHECK(sim_power(2) != 0 && sim_dials == dials + 1 && sim_sessions == sessions && sim_radio_steps == steps);
+    internet_status_t status;
+    internet_read(&status);
+    CHECK(strcmp(status.error, "waits until the motors stand") == 0);
+    sim_internet = true;
+    type("stop", 1);
+    CHECK(sim_power(2) == 0);
+
+    /* The motors start again during the restart: the modem starts, and joins the network when they stand. */
+    sim_run(5);
+    CHECK(!sim_modem_on);
+    steps = sim_radio_steps;
+    type("duty 30 30 0 100", 20);
+    CHECK(sim_power(0) != 0 && sim_modem_on && !sim_radio_on && sim_sessions == sessions + 1);
+    CHECK(sim_radio_steps == steps && !is_online());
+    type("stop", 0);
+    wait_online(3);
+    CHECK(sim_radio_on && sim_sessions == sessions + 1);
+
     /* A pause during a start of the modem waits until the modem answers. Then the modem stays free. */
     sim_internet = false;
     sim_run(1);
@@ -830,7 +855,7 @@ static void internet_tests(void)
     CHECK(!internet_pause_ready());
     for (int i = 0; i < 300 && !internet_pause_ready(); i++) sim_run(0.1);
     CHECK(internet_pause_ready() && sim_modem_on);
-    const int sessions = sim_sessions;
+    sessions = sim_sessions;
     sim_run(30);
     CHECK(sim_sessions == sessions && !is_online());
     /* An end and a new begin at once: not ready with the modem in use */

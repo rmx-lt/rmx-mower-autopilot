@@ -6,6 +6,7 @@
 extern bool sim_gateway_connected;
 extern const char *sim_gateway_version; /* NULL: a firmware from before the question */
 extern bool sim_modem_on;
+extern int sim_radio_steps;       /* times that the modem joined or left the network */
 extern bool sim_radio_on;         /* false: no mobile network */
 extern int sim_gateway_questions; /* for the version */
 extern int sim_gateway_pauses;

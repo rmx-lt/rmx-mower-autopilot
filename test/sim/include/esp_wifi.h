@@ -19,3 +19,7 @@ esp_err_t esp_wifi_set_storage(int storage);
 esp_err_t esp_wifi_set_mode(int mode);
 esp_err_t esp_wifi_set_config(int interface, wifi_config_t *config);
 esp_err_t esp_wifi_start(void);
+#define ESP_WIFI_MAX_CONN_NUM 15
+typedef struct { uint8_t mac[6]; int8_t rssi; } wifi_sta_info_t;
+typedef struct { wifi_sta_info_t sta[ESP_WIFI_MAX_CONN_NUM]; int num; } wifi_sta_list_t;
+esp_err_t esp_wifi_ap_get_sta_list(wifi_sta_list_t *out);

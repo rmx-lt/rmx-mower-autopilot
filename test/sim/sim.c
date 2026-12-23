@@ -15,9 +15,13 @@
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_ota_ops.h"
+#include "driver/temperature_sensor.h"
+#include "esp_heap_caps.h"
+#include "esp_core_dump.h"
 #include "esp_partition.h"
 #include "esp_hosted.h"
 #include "esp_http_server.h"
+#include "esp_log.h"
 #include "esp_netif.h"
 #include "lwip/netif.h"
 #include "esp_system.h"
@@ -29,6 +33,7 @@
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
 #include "lwip/sockets.h"
+#include "sim_caster.h"
 #include "lwip/udp.h"
 #include "nvs.h"
 #include "nvs_flash.h"
@@ -74,7 +79,7 @@ static void physics(double dt)
 struct sim_timer { esp_timer_create_args_t args; int64_t at; } s_timer[4];
 static int s_timers;
 
-static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[16];
+static struct { const char *name; void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[20];
 static int s_gateway_reader = -1; /* the task that waits for a byte of the gateway board */
 static int s_tasks, s_turn = -1; /* -1: the test itself */
 static __thread int s_me = -1;
@@ -106,7 +111,11 @@ static void *thread_main(void *arg)
 
 int xTaskCreatePinnedToCore(void (*run)(void *), const char *name, uint32_t stack, void *arg, unsigned priority, TaskHandle_t *out, int core)
 {
-    const int i = s_tasks++;
+    int i = 0;
+    while (i < s_tasks && s_task[i].run) i++;
+    CHECK(i < 20);
+    if (i == s_tasks) s_tasks++;
+    s_task[i].name = name;
     s_task[i].run = run;
     s_task[i].arg = arg;
     s_task[i].priority = priority;
@@ -114,6 +123,45 @@ int xTaskCreatePinnedToCore(void (*run)(void *), const char *name, uint32_t stac
     pthread_create(&s_task[i].thread, NULL, thread_main, (void *)(intptr_t)i);
     *out = &s_task[i];
     return pdPASS;
+}
+
+void vTaskDelete(TaskHandle_t task)
+{
+    CHECK(!task);
+    pthread_detach(pthread_self());
+    pthread_mutex_lock(&s_mutex);
+    s_task[s_me].run = NULL;
+    s_task[s_me].wake = INT64_MAX;
+    s_turn = -1;
+    pthread_cond_broadcast(&s_changed);
+    pthread_mutex_unlock(&s_mutex);
+    pthread_exit(NULL);
+}
+
+int sim_running(const char *task)
+{
+    int count = 0;
+    for (int i = 0; i < s_tasks; i++) count += s_task[i].run && strcmp(s_task[i].name, task) == 0;
+    return count;
+}
+
+/* Forty tasks: the ones of ESP-IDF fill up the list. The first two are the idle tasks, busy for 12 % and 30 %. */
+int sim_measurements;
+unsigned uxTaskGetNumberOfTasks(void) { return 40; }
+TaskHandle_t xTaskGetIdleTaskHandleForCore(int core) { return (void *)(intptr_t)(core + 1); }
+unsigned uxTaskGetSystemState(TaskStatus_t *out, unsigned room, uint32_t *us)
+{
+    if (room < 40) return 0;
+    sim_measurements++;
+    *us = s_us;
+    for (int i = 0; i < 40; i++) {
+        static const char *const idle[] = {"IDLE0", "IDLE1"};
+        const char *name = i < 2 ? idle[i] : i - 2 < s_tasks ? s_task[i - 2].name : "sixteen letters"; /* 15 is the most */
+        out[i] = (TaskStatus_t){.xHandle = (void *)(intptr_t)(i + 1), .pcTaskName = name, .xTaskNumber = i + 1, .uxBasePriority = i ? 10 : 0,
+                                .ulRunTimeCounter = i == 0 ? s_us * 0.88 : i == 1 ? s_us * 0.7 : s_us / 1000, .usStackHighWaterMark = 100000 - i,
+                                .xCoreID = i < 2 ? i : 0x7FFFFFFF};
+    }
+    return 40;
 }
 
 TickType_t xTaskGetTickCount(void) { return s_us / 1000; }
@@ -170,7 +218,14 @@ void sim_boot(void)
     if (psa_crypto_init() != PSA_SUCCESS) abort();
     app_main();
 }
-int64_t esp_timer_get_time(void) { return s_us + 1; }
+void (*sim_time_asked)(void);
+int64_t esp_timer_get_time(void)
+{
+    void (*asked)(void) = sim_time_asked;
+    sim_time_asked = NULL;
+    if (asked) asked();
+    return s_us + 1;
+}
 
 esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle_t *out)
 {
@@ -196,14 +251,34 @@ esp_err_t esp_timer_stop(esp_timer_handle_t timer)
 static char s_out[1 << 20], s_in[16384];
 static size_t s_out_size, s_in_at;
 
+int sim_vprintf(const char *format, va_list args)
+{
+    const int n = vsnprintf(s_out + s_out_size, sizeof s_out - s_out_size, format, args);
+    if (s_out_size + n < sizeof s_out) s_out_size += n;
+    return n;
+}
 int sim_printf(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    const int n = vsnprintf(s_out + s_out_size, sizeof s_out - s_out_size, format, args);
+    const int n = sim_vprintf(format, args);
     va_end(args);
-    if (s_out_size + n < sizeof s_out) s_out_size += n;
     return n;
+}
+static vprintf_like_t s_log_print = sim_vprintf;
+vprintf_like_t esp_log_set_vprintf(vprintf_like_t function)
+{
+    const vprintf_like_t old = s_log_print;
+    s_log_print = function;
+    return old;
+}
+unsigned long sim_log_time(void) { return s_us / 1000; }
+void sim_log(const char *tag, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    s_log_print(format, args);
+    va_end(args);
 }
 size_t sim_strlcpy(char *to, const char *from, size_t size) { return snprintf(to, size, "%s", from); }
 const char *sim_output(void) { return s_out; }
@@ -374,7 +449,8 @@ esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv) { *mv =
 
 static struct { char key[16]; uint32_t value; char text[64]; } s_nvs[40];
 static uint8_t s_log[1 << 20];
-static const esp_partition_t s_partition = {sizeof s_log, "test_log"};
+uint8_t sim_report[1 << 18];
+static const esp_partition_t s_partition = {sizeof s_log, "test_log"}, s_report = {sizeof sim_report, "coredump"};
 
 void sim_saving(void)
 {
@@ -391,6 +467,11 @@ esp_err_t nvs_open_from_partition(const char *partition, const char *space, int 
     return ESP_OK;
 }
 esp_err_t nvs_commit(nvs_handle_t nvs) { sim_saving(); return ESP_OK; }
+esp_err_t nvs_get_stats(const char *partition, nvs_stats_t *out)
+{
+    *out = strcmp(partition, "identity") == 0 ? (nvs_stats_t){360, 2016} : (nvs_stats_t){150, 756};
+    return ESP_OK;
+}
 static int slot(const char *key)
 {
     int i = 0;
@@ -428,10 +509,19 @@ esp_err_t nvs_set_str(nvs_handle_t nvs, const char *key, const char *value)
     return ESP_OK;
 }
 bool sim_flash_full;
-static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[4];
+void (*sim_crash)(const char *details);
+void esp_system_abort(const char *details)
+{
+    CHECK(sim_crash && sim_power(0) == 0 && sim_power(1) == 0 && sim_power(2) == 0);
+    sim_crash(details);
+    abort();
+}
+int GPIO;
+void __real_esp_panic_handler(void *info) {}
+static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[8];
 static int find_blob(nvs_handle_t nvs, const char *key)
 {
-    for (int i = 0; i < 4; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
+    for (int i = 0; i < 8; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
     return -1;
 }
 esp_err_t nvs_get_blob(nvs_handle_t nvs, const char *key, void *out, size_t *size)
@@ -471,7 +561,27 @@ void sim_flash_file(const char *path, bool save)
     if (!file || (save ? fwrite(s_blob, sizeof s_blob, 1, file) : fread(s_blob, sizeof s_blob, 1, file)) != 1) abort();
     fclose(file);
 }
-const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return &s_partition; }
+
+#ifdef _WIN32
+static __attribute__((section("kept$a"))) uint32_t s_kept_start[1] = {0};
+static __attribute__((section("kept$z"))) uint32_t s_kept_end[1] = {0};
+#else
+extern uint32_t s_kept_start[] __asm__("__start_kept"), s_kept_end[] __asm__("__stop_kept");
+#endif
+void sim_memory_file(const char *path, bool save)
+{
+    FILE *file = fopen(path, save ? "wb" : "rb");
+    uint32_t boot = 0;
+    nvs_get_u32(NVS, "boot", &boot);
+    if (!file || (save ? fwrite(&boot, sizeof boot, 1, file) : fread(&boot, sizeof boot, 1, file)) != 1) abort();
+    nvs_set_u32(NVS, "boot", boot);
+    uint32_t *volatile start = s_kept_start; /* two arrays for the compiler, and one memory */
+    const size_t size = (char *)s_kept_end - (char *)start;
+    CHECK(size > 1000);
+    if ((save ? fwrite(start, 1, size, file) : fread(start, 1, size, file)) != size) abort();
+    fclose(file);
+}
+const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return subtype == ESP_PARTITION_SUBTYPE_DATA_COREDUMP ? &s_report : &s_partition; }
 esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t offset, size_t size)
 {
     if (offset % 4096 || size % 4096 || offset + size > p->size) return ESP_ERR_INVALID_ARG;
@@ -487,7 +597,56 @@ esp_err_t esp_partition_write(const esp_partition_t *p, size_t offset, const voi
 }
 esp_err_t esp_partition_read(const esp_partition_t *p, size_t offset, void *data, size_t size)
 {
-    memcpy(data, s_log + offset, size);
+    if (offset + size > p->size) return ESP_ERR_INVALID_SIZE;
+    memcpy(data, (p == &s_report ? sim_report : s_log) + offset, size);
+    return ESP_OK;
+}
+
+static const char *s_reason;
+static uint8_t add_report(size_t size)
+{
+    uint8_t sum = 0;
+    for (size_t i = 0; i < size; i++) sum += sim_report[i];
+    return sum;
+}
+void sim_report_write(size_t size, const char *reason)
+{
+    s_reason = reason;
+    for (size_t i = 0; i < size; i++) sim_report[i] = i * 7 + i / 251;
+    const uint32_t stored = size;
+    memcpy(sim_report, &stored, sizeof stored);
+    sim_report[size - 1] = add_report(size - 1);
+}
+esp_err_t esp_core_dump_image_get(size_t *address, size_t *size)
+{
+    uint32_t stored;
+    memcpy(&stored, sim_report, sizeof stored);
+    if (stored == 0 || stored == UINT32_MAX) return ESP_ERR_NOT_FOUND; /* the first one is a flash without a report in the simulator */
+    if (stored > sizeof sim_report) return ESP_ERR_INVALID_SIZE;
+    *address = 0x900000;
+    *size = stored;
+    return ESP_OK;
+}
+esp_err_t esp_core_dump_image_check(void)
+{
+    size_t address, size;
+    const esp_err_t err = esp_core_dump_image_get(&address, &size);
+    return err != ESP_OK ? err : add_report(size - 1) == sim_report[size - 1] ? ESP_OK : ESP_ERR_INVALID_CRC;
+}
+esp_err_t esp_core_dump_image_erase(void)
+{
+    sim_saving();
+    memset(sim_report, 0xFF, sizeof sim_report);
+    return ESP_OK;
+}
+esp_err_t esp_core_dump_get_panic_reason(char *reason, size_t size)
+{
+    if (s_reason) snprintf(reason, size, "%s", s_reason);
+    return s_reason ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+esp_err_t esp_core_dump_get_summary(esp_core_dump_summary_t *out)
+{
+    *out = (esp_core_dump_summary_t){.exc_task = "motion", .exc_pc = 0x4ff0abcd, .app_elf_sha256 = "14d02ee5a", .ex_info.mcause = 7};
     return ESP_OK;
 }
 
@@ -516,7 +675,45 @@ esp_err_t esp_netif_dhcps_option(esp_netif_t *network, int mode, int option, voi
     return ESP_OK;
 }
 esp_err_t esp_event_loop_create_default(void) { return ESP_OK; }
-esp_err_t esp_event_handler_register(esp_event_base_t base, int32_t id, void (*run)(void *, esp_event_base_t, int32_t, void *), void *arg) { return ESP_OK; }
+static void (*s_wifi_event)(void *, esp_event_base_t, int32_t, void *);
+esp_err_t esp_event_handler_register(esp_event_base_t base, int32_t id, void (*run)(void *, esp_event_base_t, int32_t, void *), void *arg)
+{
+    if (strcmp(base, WIFI_EVENT) == 0) s_wifi_event = run;
+    return ESP_OK;
+}
+static int s_wifi_devices;
+void sim_wifi_client(bool joins)
+{
+    s_wifi_devices += joins ? 1 : -1;
+    s_wifi_event(NULL, WIFI_EVENT, joins ? WIFI_EVENT_AP_STACONNECTED : WIFI_EVENT_AP_STADISCONNECTED, NULL);
+}
+/* Device n has the signal -40 - n. esp_hosted 2.13.1 reads the answer without a look at it. */
+bool sim_wifi_silent;
+void *__wrap_rpc_slaveif_wifi_ap_get_sta_list(void *request);
+void *__real_rpc_slaveif_wifi_ap_get_sta_list(void *request) { return sim_wifi_silent ? NULL : calloc(1, 400); }
+esp_err_t esp_wifi_ap_get_sta_list(wifi_sta_list_t *out)
+{
+    char *answer = __wrap_rpc_slaveif_wifi_ap_get_sta_list(NULL);
+    if (answer[399]) abort();
+    free(answer);
+    out->num = sim_wifi_silent ? 0 : s_wifi_devices;
+    for (int i = 0; i < out->num; i++) out->sta[i] = (wifi_sta_info_t){{i}, -40 - i};
+    return sim_wifi_silent ? ESP_FAIL : ESP_OK;
+}
+/* Device n has the address 192.168.4.(2 + n). */
+esp_err_t esp_netif_dhcps_get_clients_by_mac(esp_netif_t *network, int count, esp_netif_pair_mac_ip_t *pair)
+{
+    for (int i = 0; i < count; i++) pair[i].ip.addr = __builtin_bswap32(0xC0A80402 + pair[i].mac[0]);
+    return ESP_OK;
+}
+/* The phone is always the second device. */
+int sim_getpeername(int fd, struct sockaddr *out, socklen_t *size)
+{
+    const uint32_t mapped[4] = {0, 0, __builtin_bswap32(0xFFFF), __builtin_bswap32(0xC0A80403)};
+    ((struct sockaddr_in6 *)out)->sin6_family = AF_INET6;
+    memcpy(&((struct sockaddr_in6 *)out)->sin6_addr, mapped, sizeof mapped);
+    return 0;
+}
 int esp_hosted_get_coprocessor_fwversion(esp_hosted_coprocessor_fwver_t *out)
 {
     *out = (esp_hosted_coprocessor_fwver_t){2, 13, 1};
@@ -596,6 +793,29 @@ int xSemaphoreGive(SemaphoreHandle_t m) { sim_mutex_errors += !m->taken; m->take
 
 /* ---- memory, DNS and encryption */
 
+int sim_reset_reason = ESP_RST_POWERON;
+esp_reset_reason_t esp_reset_reason(void) { return sim_reset_reason; }
+
+esp_err_t temperature_sensor_install(const temperature_sensor_config_t *config, temperature_sensor_handle_t *out)
+{
+    *out = (void *)config;
+    return ESP_OK;
+}
+esp_err_t temperature_sensor_uninstall(temperature_sensor_handle_t sensor) { return ESP_OK; }
+esp_err_t temperature_sensor_enable(temperature_sensor_handle_t sensor) { return ESP_OK; }
+esp_err_t temperature_sensor_get_celsius(temperature_sensor_handle_t sensor, float *out)
+{
+    *out = 48.54f;
+    return ESP_OK;
+}
+
+/* As on the board: the firmware does not use the external memory. */
+size_t heap_caps_get_total_size(uint32_t kind) { return kind & MALLOC_CAP_INTERNAL ? 440000 : 0; }
+void heap_caps_get_info(multi_heap_info_t *out, uint32_t kind)
+{
+    *out = kind & MALLOC_CAP_INTERNAL ? (multi_heap_info_t){sim_free_memory, 114688, 60000} : (multi_heap_info_t){0};
+}
+
 uint32_t sim_free_memory = 200000;
 uint32_t esp_get_free_heap_size(void) { return sim_free_memory; }
 
@@ -659,6 +879,7 @@ ssize_t esp_tls_conn_write(esp_tls_t *tls, const void *data, size_t size) { retu
 ssize_t esp_tls_get_bytes_avail(esp_tls_t *tls) { return 0; }
 int sim_select(int count, sim_fd_set *read, sim_fd_set *write, sim_fd_set *except, struct timeval *wait)
 {
+    if (write && *write == SIM_CASTER_SOCKET) return sim_caster_select(wait->tv_sec);
     stand_still(0.01);
     return 1;
 }

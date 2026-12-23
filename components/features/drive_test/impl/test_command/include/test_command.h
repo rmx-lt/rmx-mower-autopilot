@@ -21,7 +21,9 @@ typedef enum {
     TEST_COMMAND_LOG,
     TEST_COMMAND_WIFI,     /* name: the password */
     TEST_COMMAND_MODEM,
-    TEST_COMMAND_INTERNET  /* name: the fault to make */
+    TEST_COMMAND_INTERNET, /* name: the fault to make */
+    TEST_COMMAND_OUTPUTS,  /* name: on or off */
+    TEST_COMMAND_CRASH
 } test_command_kind_t;
 
 typedef struct {

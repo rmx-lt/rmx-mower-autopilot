@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: axle_position
+subsystem: control
+feature: control
+layer: algorithms
+description: "Keeps the heading of the mower from the movement of the antenna and from the wheels, and finds the middle of the drive axle."
+interfaces: [{header: axle_position.h}]

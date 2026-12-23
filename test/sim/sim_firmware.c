@@ -39,6 +39,15 @@ void sim_firmware_start_with(const uint8_t *image, size_t size)
     s_flash.place[0].size = size;
 }
 
+void sim_firmware_save(const char *path)
+{
+    FILE *file = path ? fopen(path, "wb") : NULL;
+    if (!file) abort();
+    fwrite(&s_flash, sizeof s_flash, 1, file);
+    sim_nvs_write(file);
+    fclose(file);
+}
+
 void (*sim_restart)(void);
 void esp_restart(void)
 {
@@ -47,11 +56,7 @@ void esp_restart(void)
         sim_restart();
         abort();
     }
-    FILE *file = sim_restart_file ? fopen(sim_restart_file, "wb") : NULL;
-    if (!file) abort();
-    fwrite(&s_flash, sizeof s_flash, 1, file);
-    sim_nvs_write(file);
-    fclose(file);
+    sim_firmware_save(sim_restart_file);
     fflush(stdout);
     _Exit(SIM_RESTART);
 }

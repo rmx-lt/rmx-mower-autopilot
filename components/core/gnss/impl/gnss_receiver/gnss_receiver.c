@@ -1,9 +1,13 @@
 #include <math.h>
+#include <stdio.h>
+#include <string.h>
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gnss.h"
+#include "gnss_correction.h"
+#include "gnss_gga.h"
 #include "gnss_message.h"
 #include "gnss_start.h"
 #include "gnss_uart_driver.h"
@@ -17,16 +21,17 @@
 #define MOVES_DEVIATIONS 3
 
 /* The empty line ends a byte that the start of the UART can send. Without it, the module refuses the first command.
- * UNLOG stops what an earlier program asked for. */
-static const char s_setup[] = "\r\nUNLOG\r\nBESTNAVA 0.1\r\n";
+ * UNLOG stops what an earlier program asked for. The GGA is for the NTRIP server. */
+static const char s_setup[] = "\r\nUNLOG\r\nBESTNAVA 0.1\r\nGNGGA 1\r\n";
 
 static const gnss_position_t s_unknown = {
     .latitude = NAN, .longitude = NAN, .height = NAN, .accuracy = NAN, .correction_age = NAN, .speed = NAN, .direction = NAN};
 
 static TaskHandle_t s_task;
-static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next two */
+static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next three */
 static gnss_position_t s_position;
 static int64_t s_position_us;
+static char s_gga[GNSS_GGA_SIZE]; /* empty: none yet */
 
 static gnss_position_t position_of(const gnss_message_t *m)
 {
@@ -48,12 +53,22 @@ static gnss_position_t position_of(const gnss_message_t *m)
     return p;
 }
 
+static void keep_gga(const char *sentence)
+{
+    char gga[GNSS_GGA_SIZE];
+    if (snprintf(gga, sizeof gga, "$%s\r\n", sentence) >= (int)sizeof gga) return;
+    portENTER_CRITICAL(&s_lock);
+    memcpy(s_gga, gga, sizeof gga);
+    portEXIT_CRITICAL(&s_lock);
+}
+
 static void run(void *arg)
 {
-    static gnss_message_reader_t reader;
+    static gnss_message_reader_t reader, sentence_reader;
     static char data[256];
     int64_t setup_us = 0;
     bool silent = false;
+    unsigned readings = 0;
     while (true) {
         const int64_t now = esp_timer_get_time();
         if (!setup_us || (now - s_position_us >= TRY_US && now - setup_us >= TRY_US)) {
@@ -66,11 +81,18 @@ static void run(void *arg)
         }
         const size_t size = gnss_uart_driver_read(data, sizeof data, READ_MS);
         for (size_t i = 0; i < size; i++) {
+            const gnss_message_sentence_t sentence = gnss_message_read_sentence(&sentence_reader, data[i]);
+            if (sentence == GNSS_MESSAGE_GGA) keep_gga(sentence_reader.line);
+            if (sentence == GNSS_MESSAGE_START) {
+                ESP_LOGW(TAG, "the module started again");
+                setup_us = 0; /* the next round sends the setup */
+            }
             gnss_message_t message;
             if (!gnss_message_read(&reader, data[i], &message)) continue;
             if (silent) ESP_LOGI(TAG, "the module answers again");
             silent = false;
-            const gnss_position_t position = position_of(&message);
+            gnss_position_t position = position_of(&message);
+            position.reading = ++readings;
             portENTER_CRITICAL(&s_lock);
             s_position = position;
             s_position_us = esp_timer_get_time();
@@ -98,3 +120,17 @@ void gnss_read(gnss_position_t *out)
     portEXIT_CRITICAL(&s_lock);
     if (!at || esp_timer_get_time() - at > TOO_OLD_US) *out = s_unknown;
 }
+
+esp_err_t gnss_gga_init(void) { return gnss_init(); }
+
+bool gnss_gga_read(char out[GNSS_GGA_SIZE])
+{
+    portENTER_CRITICAL(&s_lock);
+    memcpy(out, s_gga, GNSS_GGA_SIZE);
+    portEXIT_CRITICAL(&s_lock);
+    return out[0];
+}
+
+esp_err_t gnss_correction_init(void) { return gnss_init(); }
+
+void gnss_correction_write(const uint8_t *data, size_t size) { gnss_uart_driver_write((const char *)data, size); }

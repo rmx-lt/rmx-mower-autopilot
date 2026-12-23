@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: caster_message
+subsystem: rtk
+feature: corrections
+layer: algorithms
+description: "Writes the request to the caster, reads its answer, and finds the whole and undamaged corrections in its bytes."
+interfaces: [{header: caster_message.h}]

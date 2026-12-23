@@ -28,7 +28,7 @@ cmake --build build/test
 ctest --test-dir build/test --output-on-failure -j 4
 ```
 
-`test_firmware` runs the whole firmware against a simulated mower. `first_code`, `lost_answer`, `enrollment` and `restart` run it against a simulated server that gives certificates. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
+`test_firmware` runs the whole firmware against a simulated mower. `first_code`, `lost_answer`, `enrollment` and `restart` run it against a simulated server that gives certificates. `link_script` runs `tools/link_test.py` against the same simulated mower, also over a simulated second connection. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
 
 ## Flash layout
 
@@ -36,13 +36,13 @@ The flash has 16 MB. The layout is in [`partitions.csv`](https://github.com/rmx-
 
 | Partition | Start | Size | Content |
 |---|---|---|---|
-| `nvs` | 0x9000 | 24 KB | The settings and the Wi-Fi password. Also the certificate of the direct link and its key, if an older firmware stored them |
+| `nvs` | 0x9000 | 24 KB | The settings, the Wi-Fi password and the login of the NTRIP server. Also the certificate of the direct link and its key, if an older firmware stored them |
 | `phy_init` | 0xF000 | 4 KB | Not used |
 | `otadata` | 0x10000 | 8 KB | Which firmware starts. Empty: `ota_0` |
 | `ota_0` | 0x20000 | 4032 KB | Firmware |
 | `test_log` | 0x410000 | 1 MB | The last test record |
 | `ota_1` | 0x510000 | 4032 KB | Firmware, from the first update without USB on |
-| `coredump` | 0x900000 | 256 KB | Crash report. Not written yet: [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95) |
+| `coredump` | 0x900000 | 256 KB | The report of the last crash, until the server has it ([Crash reports](#crash-reports)) |
 | `identity` | 0x940000 | 64 KB | NVS (key-value storage) for the private key of the mower, its login certificate, and the certificate of the direct link with its key |
 | free | 0x950000 | 6848 KB | |
 
@@ -173,7 +173,7 @@ The range outdoors is not measured yet.
 
 The link is at `wss://<name in the certificate>/link`, port 443. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:
 
-- It supports the modes `idle`, `manual` and `fault`. Only the direct link and the tests over USB can drive. Setpoints from the server follow in [rmx-mower-autopilot#86](https://github.com/rmx-lt/rmx-mower-autopilot/issues/86).
+- It supports the modes `idle`, `manual` and `fault`. The direct link, the server and the tests over USB can drive, one at a time ([driving through the server](#driving-through-the-server)).
 - While a test runs over USB, the button counts down, or `log` prints, `manual_start` fails with `failed`. `stop` over the link ends the test and the countdown.
 - While the link drives, `run`, `set` and `log` over USB answer `busy`. `stop` over USB and the BOOT button end the mode `manual`.
 - `blade` with `on: true` fails with `failed` while no setpoints arrive, because the blade runs only together with them.
@@ -184,13 +184,13 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 - At most three connections are open at a time, because each one takes about 35 KB of memory. With less than 80 KB free, the mower refuses a new one.
 - A connection without a sign of life for 5 s ends. The mower then drops the messages that the lost client did not confirm. Without that, TCP keeps 25 KB for each lost client and repeats them for many minutes, and after about ten losses the mower refuses every connection.
 - A new client closes the older one with the WebSocket code 4001 and the reason `replaced`. A client that gets it must not connect again by itself.
-- While a client drives, another one has 0.3 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.5 s without a setpoint, and the setpoints wait while a connection opens.
+- While a client drives, another one has 0.2 s to finish the encryption. Without a client it has 3 s. The motors stop after 0.4 s without a setpoint, and the setpoints wait while a connection opens.
 - `restart` works in `idle` and in `fault`. The mower answers, waits one second, stops what started in that second, stores changed speed limits, and restarts. While a test runs over USB, it fails with `failed`.
 - `cert` fails with `failed` while a test runs over USB or the motors are not off yet. Send all parts again later.
 
 ### Test from a laptop
 
-`tools/link_test.py` drives the mower over the link and tells what works. It needs no internet. Run it in the same PowerShell as `idf.py`, because it uses the Python of ESP-IDF.
+`tools/link_test.py` drives the mower over one connection and tells what works. Over the Wi-Fi of the mower it needs no internet. Run it in the same PowerShell as `idf.py`, because it uses the Python of ESP-IDF.
 
 1. Lift the mower. The wheels and the blade run at full power.
 2. Join the Wi-Fi network `mower` with the laptop.
@@ -201,10 +201,28 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 | `--name mower-02.direct.rmx.lt` | The certificate is for another name than `mower-01.direct.rmx.lt` |
 | `--ca <folder>/ca.pem` | The mower has a test certificate. Without this option, only a certificate of a public issuer is accepted |
 | `--cert <folder>/next.pem` | The test also replaces the certificate of the mower |
-| `--usb COM5` | The test also compares the position with the one over USB. It shows only the distance between the two |
+| `--usb COM5` | The test first runs the common set below. It also compares the position with the one over USB, and shows only the distance between the two |
+| `--power-off` | The motors have no power, for example on a desk. Only the common set runs. Needs `--usb` |
+| `--through <connection>` | The common set runs over another connection than `wifi`. Needs `--usb` |
+| `--other <connection>` | This connection takes part as the other side. Without it, the steps with two sides are left out. Needs `--usb` |
+| `--server <address>` | With the connection `server`: another server than `https://app.rmx.lt`. The script asks for your login of the app, or reads it from `RMX_USER` and `RMX_PASSWORD` |
 | `--yes` | No question before the start |
 
-It tests the answer of the mower, refused commands, forward, backward, a turn, the blade at two speeds, everything at full power, `stop`, setpoints that stop arriving, a closed link, and the position. It also opens other connections while the mower drives, and six new clients one after the other. It takes about 45 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+Without `--usb`, it tests the answer of the mower, refused commands, forward, backward, a turn, the blade at two speeds, everything at full power, `stop`, setpoints that stop arriving, a closed link, and the position. It also opens other connections while the mower drives, and six new clients one after the other. This takes about 45 seconds. The test ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+
+#### The common set
+
+These tests are the same for every connection. A new connection is ready when it passes them. The set takes about 30 seconds and reads the motor outputs over USB, so it needs no power on the motors.
+
+- Each command with a right and a wrong value, in the modes `idle`, `manual` and `fault`. Only the right `restart` is left out, because it ends the test
+- Each direction of the wheels, and the blade
+- `stop` from both sides and over USB
+- One side in control: the other side gets `not_in_control`, and its setpoints do nothing
+- Both sides start at the same moment, twelve times
+- The setpoints stop, five times. The test shows the time from the last setpoint until the outputs are off
+- The connection drops, and the other connection drops
+
+Over USB, `outputs on` shows the outputs that the firmware commands at each start, stop and change of direction, also without power on the motors. `outputs off` ends it. The connections are `wifi` and `server`. A third one, `second`, exists only on the simulated mower: it goes through the simulated broker, without the server.
 
 Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it. The text of a certificate is not in it either.
 
@@ -235,15 +253,46 @@ position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
 |---|---|
 | Quality | `none`, `single` (satellites only), `dgps`, `rtk_float` or `rtk_fixed` (about 2 cm). The names are the ones of [Mower-Protocol §16.4](Mower-Protocol#164-keys) |
 | Accuracy | One standard deviation of the horizontal error, as the module estimates it |
-| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, and below 3 times the error of the speed that the module estimates, because then it is only noise. A still antenna with weak reception showed up to 0.6 m/s (2026-12-23). When the mower drives backward, it points backward. The telemetry has the heading instead, where the front of the mower points |
+| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, and below 3 times the error of the speed that the module estimates, because then it is only noise. A still antenna with weak reception showed up to 0.6 m/s (2026-12-23). When the mower drives backward, it points backward. The telemetry has the heading instead ([below](#the-place-and-the-heading-of-the-mower)) |
 | Corrections | The age of the RTK corrections. It is not shown without corrections |
 
 - `status` does not show the latitude and the longitude, because people copy it into public issues. The log and the file of `tools/link_test.py` do not have them either. Do not publish what `position` shows.
 - All values come from one message of the module, `BESTNAVA`. Its checksum has 32 bits, and a damaged message is ignored.
 - After 1 s without a good message, the position is unknown. The last known position is never kept longer.
-- After 3 s without a good message, the firmware tells the module again to send. So a module that starts later, or restarts, needs no help.
+- When the module says that it started, the firmware tells it at once what to send, and the log says `the module started again`. After 3 s without a good message, the firmware does the same. So a module that starts later, or restarts, needs no help.
 - When the module does not answer, `status` and `position` say `the GNSS module does not answer`, the log says it once, and the telemetry has `null` for the quality and the satellites. Everything else works. With an antenna that sees no satellites, the quality is `none`.
-- It is the place of the antenna, not of the drive axle.
+- `position` and `status` over USB show the place of the antenna. The telemetry shows the middle of the drive axle.
+
+### The place and the heading of the mower
+
+The mower turns about the middle of its drive axle, and the antenna is 0.18 m in front of it ([Mower-Hardware](Mower-Hardware#geometry)). So each position in the telemetry is corrected to the middle of the axle.
+
+- While the mower drives forward or backward, the heading follows the direction in which the antenna moves, within about 1 s. In a curve the antenna also moves to the side, and the wheel speeds correct this.
+- While the mower stands or turns on the spot, the wheel encoders keep the heading up to date.
+- After a start, the heading is unknown until the mower drives forward or backward for about half a second. Until then, `position.heading` is `null`, the position is the one of the antenna, and `gnss.accuracy` includes the 0.18 m.
+- When somebody lifts the mower and turns it, the heading is wrong until it drives again for some seconds.
+- The height is still the one of the antenna, because its height above the ground is not measured yet.
+
+In the simulation, a turn on the spot of more than 360 degrees moved the reported place by at most 7 mm, and the heading was less than 3 degrees wrong after each drive. The real module can be later than the simulated one, so the real mower must show the true values.
+
+## Corrections
+
+With corrections from an NTRIP server, the quality of the position goes from `single` to `rtk_float` and then to `rtk_fixed`. The mower gets them over its own connection, so they also arrive while our server is down. The rules are in [Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip).
+
+`status` over USB shows if corrections arrive, since when, and why not. The answer to `network` has the same values. For example:
+
+```
+corrections: off for 42 s, the NTRIP server refused the login
+```
+
+- The mower connects when it has the login of the NTRIP server, the internet and a first position. It sends the position (the GGA sentence of the module) with the request and then every 10 s, because the NTRIP server stops without it.
+- The module gets only whole RTCM 3 messages with the right checksum, without a change. The mower drops all other bytes, because the connection has no encryption, and the module obeys text commands on the same wire.
+- The commands for the module go over the same wire. The mower writes each correction and each group of commands in one step, so they never mix.
+- After a lost connection, no answer within 15 s, or 30 s without a correction, the mower waits 10 s, 20 s, 40 s and so on, up to 5 minutes. The waiting time starts again from 10 s only after 2 minutes of corrections. An NTRIP server can block a mower that connects too often.
+- After a refused login or an unknown mount point, the mower waits 10 minutes, and then longer, up to 60 minutes. A new login from the server is used at once. The same login again changes nothing.
+- The log has no position, no address of the NTRIP server and no login.
+
+The tests ran on a computer with a simulated NTRIP server. Nobody tested the corrections on the real mower yet: https://github.com/rmx-lt/rmx-mower-autopilot/issues/133.
 
 ## Link to the gateway board
 
@@ -251,6 +300,7 @@ The mower reaches its LTE modem through the gateway board ([Mower-Protocol §14]
 
 - After a start, and after each restart of the gateway board, the mower asks for the state of the modem and for the firmware version of the gateway board. It asks three times, one second apart. The answer is in the log and in `status`: `gateway board: rmx-mower-gateway,1.0.0,14d02ee, modem: on`.
 - Without an answer, the version is unknown and everything else works.
+- When nothing comes from the gateway board for 10 s, the mower asks again, once per second. After 3 more seconds without an answer, its state and its version are unknown. The mower goes on asking, so a gateway board that comes back needs no help.
 - When the gateway board asks for a pause, the mower stops the modem bytes until the board allows them again. Control messages go on.
 
 ### Test the modem
@@ -288,7 +338,7 @@ Result on the real boards on 2026-12-23: ten restarts of the P4 in a row, and th
 - After a restart, the time is not known until the first answer. Then the messages of the link have `time: null`, and a command with `expires_at` fails with `no_clock`. When the clock is set, a command that is too old fails with `expired`.
 - lwIP does not correct the travel time of the answer by default, so the clock was 44 ms late over LTE. The build of the component `network_time` switches the correction on.
 - The mower asks the modem for the signal once a minute with `AT+CSQ`. The question uses the second CMUX channel, so the internet connection never pauses for it. A person can drive over LTE at the same time.
-- Over Wi-Fi, the command `network` ([Mower-Protocol §8.1](Mower-Protocol#81-commands-that-read-the-condition)) answers with `lte`. The parts `server`, `ntrip` and `wifi` are `null` until [rmx-mower-autopilot#87](https://github.com/rmx-lt/rmx-mower-autopilot/issues/87). The telemetry holds `signal.rssi`.
+- Over Wi-Fi, the command `network` ([Mower-Protocol §8.1](Mower-Protocol#81-commands-that-read-the-condition)) answers with the state of each connection ([below](#the-condition-of-the-mower)). The telemetry holds `signal.rssi`.
 
 Results on the real boards on 2026-12-23: the clock was set 0.13 s after the mower was online, and 12 ms behind the time server. During 12 minutes online, the clock was between 21 ms behind and 13 ms ahead of the time server (8 readings, 100 s apart). It gains about 2.4 ms per minute until the next correction. The signal was between -55 and -71 dBm.
 
@@ -335,15 +385,156 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - After a failed or lost login, it waits 2 s, 4 s, 8 s and so on, up to 60 s, and up to 5 minutes after a refused login. The waiting time starts again from 2 s only after a connection of 2 minutes. So two mowers with the same name do not push each other out without a pause. When the internet comes back, or a new certificate is stored, the next login comes at once.
 - While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
-- The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, not even `stop`.
-- The mower reads `cmd`, `fw/chunk` and `fw/res`. It answers on `cmd/ack` and asks for the parts of a firmware on `fw/req`. The status, the state and these answers go to the server, but no telemetry and no events yet.
+- The mower reports protocol version 0.7. The server sends commands to each version from 0.5 on. A command that this firmware does not have yet gets `unknown_cmd`.
+- The server asks once for the sizes of the mower with `geometry`, and again after a new firmware. The sizes are constants in `geometry_table.c`, and the mower drives with the same values.
+- The mower reads `cmd`, `drive`, `fw/chunk`, `fw/res`, `crash/req` and `crash/done`. It answers commands on `cmd/ack` and asks for the parts of a firmware on `fw/req`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)) and the [events](#events).
+- The server sends the address and the login of the NTRIP server with `ntrip_set`, once for each mower and again after a change ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)). The mower answers `done` only after they are in flash. While a motor runs, it answers `failed`. While an update runs, it answers `busy`. [Mower-Protocol §8](Mower-Protocol#8-autopilot-commands) describes when the server sends them again. The phone cannot set them. What the mower does with them is in [Corrections](#corrections).
+- The password of the NTRIP server is in no log, answer or state. It is in the flash without encryption, as the Wi-Fi password is. So a saved copy of the flash holds it.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
 - With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
 
 The tests ran on a computer, with the real server and a real Mosquitto with the access rules of the server: login, refused login, restart of the server and of the broker, lost line, and a second mower with the same name. After a lost line, the server showed the mower as offline after 22 s.
 
-The commands ran in the same way, with a copy of the firmware that reports version 0.5, because the server sends no command to version 0.4. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
+Losses at the same time, on a computer with a delay of 40 ms one way. These are not values of the real mower:
+
+| What | Online again, with the right state |
+|---|---|
+| The broker restarts and forgets all it kept, while a person drives over Wi-Fi | 2 to 4 s after the restart. The drive had no gap |
+| The broker and the server are gone for 15 s, while a person drives over Wi-Fi | 8 to 17 s after the server came back. The drive had no gap |
+| The server restarts while the line is lost, and the mode changes meanwhile | 7 to 8 s after the line came back, with the new mode |
+| The mower restarts with a command in hand | 1 s after the start. The server shows the command as failed with `mower_restarted`, and the mower does not run it later |
+
+The commands ran in the same way, at first with a copy of the firmware that reported version 0.5. Since the mower reports 0.7, they run without a change. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
+
+### Driving through the server
+
+The rules are in [Mower-Protocol §9](Mower-Protocol#9-live-driving). The mower drives through the server only when the server supports its protocol version (see above).
+
+- The motors and the blade stop 0.4 s after the last setpoint that arrived. The mode stays `manual`.
+- The mower drops a setpoint from the server that is more than 1 s old, that has no time, or that has a time more than 1 s in the future. Without a set clock, it drops all of them. It also does not log in then.
+- When the connection to the server is lost, the mower stays in `manual`, and the server stays in control. A phone sends `stop` first and can drive after that.
+- The loss of the server changes nothing for a drive over the Wi-Fi of the mower.
+
+The [common set](#the-common-set) ran on a computer with the real server and a real Mosquitto. A relay made the delay of the line, in both directions between the mower and the broker. These are not values of the real mower:
+
+| Line, one way | Motors off after the last setpoint | Stops during a drive of 50 s |
+|---|---|---|
+| No delay | 428 ms, longest 430 ms | Not measured |
+| 40 ms, jitter 20 ms | Not measured | 0 |
+| 80 ms, jitter 20 ms for the stop and 40 ms for the drive | 500 ms, longest 525 ms | 0 |
+| 80 ms, jitter 40 ms, 1 % of the packets lost | Not measured | 5 |
+| 150 ms, jitter 80 ms | Not measured | 0 |
+
+A lost packet holds up the setpoints after it until the sender repeats it. In the relay this took 360 ms more, so the mower stopped for a moment. The measurement on the real mower ([rmx-mower-autopilot#123](https://github.com/rmx-lt/rmx-mower-autopilot/issues/123)) decides if 0.4 s stays.
+
+### The condition of the mower
+
+The commands `status`, `tasks`, `memory` and `network` ([Mower-Protocol §8.1](Mower-Protocol#81-commands-that-read-the-condition)) work over Wi-Fi and through the server, also while the other side drives. What this firmware adds:
+
+- The task `control` measures the load, the tasks, the memory and the temperature every 10 s, also when nobody asks. A question reads the last measurement. So any number of questions costs the motors nothing.
+- The first answer after a start holds the load since the start. Each later one holds the load of the last 10 s.
+- `count` is the number of all tasks. The list holds the 32 with the least free stack.
+- `psram` is 0 in each field, because this firmware does not use the external memory.
+- `ntrip` is `null` until [rmx-mower-autopilot#82](https://github.com/rmx-lt/rmx-mower-autopilot/issues/82), because the firmware does not have it yet.
+- The mower does not keep these answers for a repeated question, because 64 of them would fill the memory. A question that comes twice gets a new answer.
+
+To read the tasks, ESP-IDF stops the scheduler of both cores while it looks through the unused part of each stack. The estimate is 1 ms, once in 10 s. The motion task runs every 3 ms and measures its own time step, so a step that is 1 ms late changes nothing. The log says how long it took (`meter: reading 30 tasks took ... us`), and `longest cycle` in `status` over USB shows the longest step of the motion task. The measurement on the board is a step of [rmx-mower-autopilot#115](https://github.com/rmx-lt/rmx-mower-autopilot/issues/115).
+
+| Cost | The FreeRTOS options for the load | Everything for the four commands, options included |
+|---|---|---|
+| Flash, from two builds | 3.2 KB | 13 KB |
+| Internal memory that is always in use, from two builds | 0.5 KB | 1.2 KB |
+| Internal memory from the heap, estimate | 0.4 KB for 30 tasks, and 8 bytes for each queue and mutex | 1.4 KB more, and up to 12 KB for a moment while the mower writes the answer to `tasks` |
+| Time, estimate | Less than 0.1 % of a core | 1 ms every 10 s |
+
+### The measurements for the server
+
+The mower sends the list of its measurements (the catalogue, [Mower-Protocol §16](Mower-Protocol#16-metrics)) each time that the link to the server starts, and then the values. The table in `metric_table.c` is the one source for both: the name, the unit, the period, the range and the warning levels. After a change of the table, a host test fails until the revision has a new number, because the server reads the catalogue again only then.
+
+- In `manual` and `fault`, most values come each second. In `idle`, no value comes more often than each 10 s. The signal of LTE and the data use come each minute.
+- Not in the catalogue: the current and the power of the battery (not measured), the path (no paths yet), and the external memory (this firmware does not use it). So the server shows its keys `path.point` and `path.points` as missing.
+- Over the Wi-Fi of the mower, the telemetry stays the same: 5 times per second, and only the values that a person needs to drive.
+- Only the newest message waits. When the line is slow, older values are lost, and the answers to commands go first.
+- The range and the warning levels are for this mower: battery 10 to 15 V with a warning below 11.3 V, because the lowest voltage of all tests with full load was 11.34 V.
+- `usage.total` counts the IP packets on the mobile connection, without PPP and the multiplexer of the modem. `usage.mqtt` counts whole MQTT packets, without the encryption. A topic that carried nothing since the last message is left out.
+- `direct.rssi` is the signal of the device that uses the link, up to 10 s old. The question to the Wi-Fi chip can take 5 s, so it runs in the task of the page with the code. Version 2.13.1 of `esp_hosted` restarts the mower when the chip does not answer this question. `access_point_driver.c` prevents it.
+
+What it costs, measured on a computer with the real server and broker on 2026-12-23, one minute each. The check of the internet connection each minute and the clock add about 0.03 MB per hour (estimate).
+
+| | Up | Down | Together |
+|---|---|---|---|
+| At rest, per hour | 0.35 MB | 0.08 MB | 0.43 MB, about 310 MB in 30 days without a break |
+| A person drives through the server, per hour | 3.8 MB | 5.6 MB | 9.4 MB. Most of it is the 10 setpoints per second |
+
+Driving did not get slower: the motors stop 424 ms after the last setpoint without a delay on the line, and 501 ms with 80 ms in each direction. Before, it was 428 and 500 ms.
+
+The firmware grew from 1,302,112 to 1,310,080 bytes, and the static internal memory from 107,616 to 108,656 bytes. While the mower writes a message, it needs up to 8 KB for a moment.
+
+### Events
+
+The mower keeps each event ([Mower-Protocol §7.3](Mower-Protocol#73-mowernameevent)) until the broker confirms it. When the connection ends between an event and its confirmation, the mower sends the event again. The server drops an event with a start counter and a number that it knows, so it has each event once.
+
+- The events are `boot`, `fault`, `fault_cleared`, `fix_lost`, `fix_regained` and `drive_timeout`. A change of the RTK fix counts after 1 s. The first good fix after a start is no event.
+- The events wait in 4 KB of the low-power memory, about 30 events. A restart and a crash do not clear this memory, and a loss of power does. A new firmware can clear it too. When it is full, the oldest events go.
+- The mower sends one event at a time, in their order, and only while the server is online. A device on the Wi-Fi of the mower gets only the events of that moment.
+
+### Streams of fast values
+
+`monitor_start` ([Mower-Protocol §15](Mower-Protocol#15-monitor)) works on both connections, in each mode. The task `monitor` takes the samples each 10 ms. It exists only while a stream runs, and it needs 6 KB of memory then. Its priority is below the task that stops the motors.
+
+- All streams together have at most 400 values per second, and at most 16 streams run at a time. More of them get `over_budget`.
+- The position has 10 samples per second, and the battery voltage, the wheels and the blade have up to 100. The data use has up to 10. The other measurements have no stream, because the mower measures them only each second or less often.
+- A fast sample of the battery voltage is the average of 8 readings, not of 64. So it moves more than the value in the telemetry.
+- When a line is slow, the messages that do not fit are lost. The `index` shows the gap.
+
+The tests ran on a computer. Simulated: with 400 values per second on both connections, the wheels kept their speed for 20 s, and they stopped at most 0.33 s after a last setpoint that was 0.1 s old. A dead line to the server and a phone that does not read did not change that. With the real server and 80 ms delay in each direction: 400 values per second for 30 s without a missing sample, while a person drove. The connection ended near the moment of an event six times, and the server had each event once.
+
+The firmware grew from 1,318,208 to 1,326,128 bytes, and the static internal memory from 108,788 to 109,028 bytes. The low-power memory was free memory before, so the free memory is 4 KB less.
+
+### Logs on the server
+
+The mower sends its log lines to the server ([Mower-Protocol §19.1](Mower-Protocol#191-log-lines)). It sends warnings and errors, and the command `log_level` changes that for a time. All lines still go to USB.
+
+- The newest lines wait in 16 KB of the low-power memory, about 180 lines. A restart and a crash do not clear it. A loss of power does, and a new firmware can.
+- When the memory is full, the oldest lines go. `status` over USB shows how many lines wait and how many are lost. The server sees each gap in the numbers.
+- The mower sends at most 14 KB of lines per minute, and the next message goes only after the broker confirms the last one.
+- A task that writes a line never waits for another one. When two tasks write at the same moment, one of the lines can be lost.
+
+No line may hold a secret. The filter works before a line goes into the memory, and it writes `***` for:
+
+- The values that the firmware tells it (`logbook_secret.h`): the password of the mower's Wi-Fi, and the login of the NTRIP service
+- A value after a name such as `password`, `token`, `key` or `user`, and the login in an address
+- Private keys, long random text, one-time codes, numbers with 14 digits or more, rows of bytes and IP addresses
+
+It works on one line and cannot know a short secret that has none of these forms. So a new secret must go to `logbook_secret_set` before anything can log it. A secret with less than 4 characters stays in the line, because it would match normal text. So the password of the NTRIP server needs at least 4 characters.
+
+The tests ran on a computer. Simulated: 200 lines per second for 20 s, while a person drove through the server. The wheels kept their speed, and `stop` worked within 0.25 s. With the real server, a warning was there after 1.3 s, and 60 lines from a time without a connection came later, in their order and without a gap.
+
+The firmware grew from 1,326,128 to 1,331,920 bytes, and the static internal memory from 109,028 to 109,772 bytes. The low-power memory was free memory before, so the free memory is 16 KB less.
+
+### Crash reports
+
+When the firmware crashes, the motor outputs go off first. Then ESP-IDF writes a crash report (a core dump) to the partition `coredump`, and the board restarts. The report holds the registers and the stacks of all tasks, and no other memory. The server fetches it in parts ([Mower-Protocol §19.3](Mower-Protocol#193-crash-report)).
+
+- The mower deletes the report only after the server says that it has all of it, and only while nobody drives. Nobody can start to drive in this moment.
+- A newer crash replaces the report, also when the server does not have it yet.
+- At the start, the mower deletes a damaged report and logs an error.
+- ESP-IDF writes the report on a stack of its own, so a crash because of a full stack also leaves one.
+
+To read a report:
+
+1. Download it from the page of the mower in the app.
+2. Find the ELF file (the build result with the names of the functions) of the firmware that crashed. The report names the start of its SHA-256. A new build of the same code can have another one, so keep the ELF file of each firmware that you flash.
+3. In a terminal of ESP-IDF, run `python tools/crash_report.py <report> build/rmx_mower_autopilot.elf`. When names of tasks are missing, run it again, because the first start of GDB can be too slow.
+
+Do not publish a report or this text, because the stacks can hold secrets.
+
+To make a crash for a test, type `crash` over USB. No other connection has this command. The mower refuses it while a motor runs, a test runs or somebody drives.
+
+The tests ran on a computer. With the real server and a cut line in the middle, a report of 40 KB arrived whole, and the mower deleted it only after that. In a simulated ESP32-C3, two real crashes gave reports that name the function that crashed. The time that a report needs on the board is not measured yet.
+
+The firmware grew from 1,331,920 to 1,344,704 bytes, and the static internal memory from 109,772 to 113,816 bytes. Of these, 1.9 KB are the stack for the report.
 
 ### How a command is handled
 
@@ -441,8 +632,6 @@ If there is no answer, check TX and RX, then the supply, then the baud rate. The
 
 | Setting | Start value | Meaning |
 |---|---|---|
-| `wheel_diameter` | 0.30 m | Measured by the owner on 2026-12-16 |
-| `track_width` | 0.37 m | Between the tire centers: 0.32 m between the tires plus one tire width of 0.05 m, measured by the owner on 2026-12-16 |
 | `wheel_ratio` | 66 | Encoder turns for one wheel turn. Measured on the right wheel on 2026-12-16: 1833.39 encoder turns for 27.77 wheel turns. Then 116 wheel turns at 60 % duty (77 encoder turns per second) ended at the same spot. Both wheel motors are the same type (Bosch 0 390 241 509) |
 | `full_left`, `full_right` | 98, 140 | Encoder turns per second at 100 % duty, forward. From `benchmark` on 2026-12-16, without load |
 | `back_left`, `back_right` | 120, 107 | The same backward. Each wheel motor is faster in one direction |

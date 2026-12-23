@@ -66,7 +66,7 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 ### SC-10 The phone is gone
 
 1. The Wi-Fi ends while the mower drives.
-2. The wheels and the blade stop after 0.5 s.
+2. The wheels and the blade stop after 0.4 s.
 3. After 5 s the mower is idle again. The phone connects again and starts the manual mode.
 
 ### SC-11 Two sides want control
@@ -206,18 +206,102 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The mower answers, waits one second, and restarts.
 3. A person who drives gets `wrong_mode` for `restart`. The other side gets `not_in_control`.
 
-### SC-40 A new firmware version
+### SC-33 The same test for each connection
+
+1. A person starts the set of driving tests on a laptop, for one connection. The motors can be without power.
+2. The laptop sends right and wrong commands and setpoints over this connection, and reads the motor outputs over USB.
+3. The laptop shows for each step if it passed, and how long the mower needs to stop after the last setpoint.
+
+### SC-34 A person drives through the server
+
+1. A person starts the manual mode in the app, far away from the mower, and steers. The setpoints come about 10 times per second.
+2. The line gets worse. Late setpoints are dropped, and the motors and the blade stop 0.4 s after the last good one.
+3. The line ends. The mower stays in the mode `manual`, and it moves again only with new setpoints.
+4. Meanwhile, a phone on the Wi-Fi of the mower can stop it, and can start to drive after that.
+
+### SC-35 A person asks how the mower is
+
+1. A person far away sends `status`, `tasks`, `memory` or `network` while another person drives over the Wi-Fi of the mower.
+2. The mower answers from its last measurement. The drive goes on without a change.
+3. A part does not answer, for example the GNSS module. `status` shows this part as `false`, and the other values stay.
+
+### SC-36 The app shows what the mower measures
+
+1. The mower goes online. The app shows the name, the unit and the range of each measurement, without a change of the app.
+2. The mower stands. A new value of each measurement comes each 10 s, and the signal and the data use come each minute.
+3. A person drives. The position, the speeds, the battery voltage and the blade come each second. The steering is not slower than without them.
+4. The line is lost for some seconds. The values of this time are missing, and the newest ones come at once after it.
+
+### SC-37 The mower turns on the spot
+
+1. The mower starts. The map shows its place without a direction.
+2. The mower drives one metre. The map shows where its front points.
+3. The mower turns on the spot, and then stands. The front on the map turns with the mower, and the place stays.
+4. The app draws the mower to scale, with the sizes that the mower told.
+
+### SC-38 Something happens while the line is gone
+
+1. A wheel is blocked while the mower has no internet. The mower stops, and its state is `fault`.
+2. The internet comes back. The app shows the fault once, with the time when it happened.
+3. The firmware crashes and starts again. The app shows the start with its reason, and also what the mower could not send before.
+
+### SC-39 A person watches a value
+
+1. A person opens the chart of the battery voltage in the app. The mower sends 100 values per second.
+2. A second person drives over the Wi-Fi of the mower. The steering and the stop are as fast as before.
+3. The first person closes the chart, or loses the connection. The stream ends without help.
+
+### SC-40 A developer looks for the reason of a problem
+
+1. The GNSS module does not answer. Some seconds later, the developer reads the warning on the server, with its time.
+2. The mower loses the internet for an hour. After that, the lines of this hour arrive. Where lines were lost, the server shows a gap.
+3. The developer asks for more lines for ten minutes. After that, only warnings and errors come again.
+4. A part of the program writes the Wi-Fi password into its log by mistake. The server gets the line without it.
+
+### SC-41 The firmware crashes
+
+1. The firmware crashes while a person drives. The motors stop at once. The board writes a crash report and starts again.
+2. The mower is on the server again. The server fetches the report in parts. The line breaks in the middle, and later the server goes on where it stopped.
+3. The server has the whole report, and only then the mower deletes its copy.
+4. A developer reads which function crashed.
+
+### SC-50 The mower gets the login of the caster
+
+1. The mower logs in to the server for the first time. The server sends the address and the login of the NTRIP caster.
+2. The mower stores them and answers `done`. After a restart they are still there.
+3. A motor runs when they come. The mower answers `failed`, and the server sends them again later.
+4. The server has no caster any more. It sends `ntrip_clear`, and the mower forgets them.
+
+### SC-51 The position gets corrections
+
+1. The mower starts and goes online. The GNSS module finds its place, and the mower connects to the NTRIP caster.
+2. The corrections go to the module. The position goes from `single` to `rtk_float`, and then to `rtk_fixed`.
+3. The mobile network is gone for one minute. The mower connects again when the internet is back. Nobody has to do anything.
+4. A person drives all the time. The steering is not slower than without corrections.
+
+### SC-52 The login of the caster is wrong
+
+1. The caster refuses the login. The mower says so over USB and in the answer to `network`, without the login.
+2. The mower waits 10 minutes before it tries again, and then longer.
+3. The server sends the right login. The mower uses it at once.
+
+### SC-53 The GNSS module restarts while corrections arrive
+
+1. The module forgets what to send. It says that it started, and the mower tells it again at once. When this message is lost, the mower does it after 3 s without a message.
+2. The commands go between two corrections, never inside one.
+
+### SC-60 A new firmware version
 
 1. A person starts the update in the app. The mower stops the motors and the blade, and waits until they stand.
 2. The mower downloads the new version from the server in parts, checks it, and restarts into it.
 3. The new version reaches the server and confirms itself. The app shows the new version and the one before.
 
-### SC-41 The new version does not work
+### SC-61 The new version does not work
 
 1. The new version crashes, or it does not reach the server within 5 minutes.
 2. The old version starts again and tells the server that the update failed.
 
-### SC-42 The update does not come to its end
+### SC-62 The update does not come to its end
 
 1. The connection is lost for a short time. The download waits and goes on where it was.
 2. The person sends `stop`, the connection stays away, or the file is damaged, signed with another key or not the wanted version.
@@ -225,11 +309,7 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 
 ## Out of scope
 
-- The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.
-- NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- Driving over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/86.
-- Events and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/91 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
-- The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
+- The rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - Paths: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.

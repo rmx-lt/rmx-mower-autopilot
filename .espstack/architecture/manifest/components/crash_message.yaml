@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: crash_message
+subsystem: reporting
+feature: server_link
+layer: algorithms
+description: "Writes and reads the messages about a crash report, and the header of its parts."
+idf_requires: [espressif/cjson, mbedtls]
+interfaces: [{header: crash_message.h}]

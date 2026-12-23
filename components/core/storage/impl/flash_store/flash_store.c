@@ -6,8 +6,11 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "storage_boot.h"
+#include "storage_caster.h"
+#include "storage_caster_edit.h"
 #include "storage_certificate.h"
 #include "storage_edit.h"
+#include "storage_fill.h"
 #include "storage_identity.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -21,6 +24,7 @@
 #define PASSWORD_MIN 12
 #define BOOT_KEY "boot"
 #define UPDATE_KEY "update"
+#define CASTER_KEY "caster"
 #define OLD_CERTIFICATE_KEY "certificate" /* of the link, from firmware without the partition of the identity */
 #define IDENTITY "identity"
 #define IDENTITY_KEY "key"
@@ -30,8 +34,6 @@
 static const storage_list_item_t s_table[SETTING_COUNT] = {
     [SETTING_BUS_KHZ] = {"bus_khz", 50, 400, 400},
     [SETTING_BATTERY_SCALE] = {"battery_scale", 4, 6, 5.01f},
-    [SETTING_WHEEL_DIAMETER] = {"wheel_diameter", 0.05f, 1, 0.30f},
-    [SETTING_TRACK_WIDTH] = {"track_width", 0.1f, 2, 0.37f},
     [SETTING_WHEEL_RATIO] = {"wheel_ratio", 1, 500, 66},
     [SETTING_FULL_LEFT] = {"full_left", 5, 200, 98},
     [SETTING_FULL_RIGHT] = {"full_right", 5, 200, 140},
@@ -155,6 +157,48 @@ esp_err_t storage_password_edit_set(const char *password)
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
 
+static unsigned s_casters;
+
+unsigned storage_caster_count(void) { return s_casters; }
+
+esp_err_t storage_caster_init(void) { return storage_settings_init(); }
+
+bool storage_caster_get(storage_caster_t *out)
+{
+    size_t size = sizeof *out;
+    return nvs_get_blob(s_nvs, CASTER_KEY, out, &size) == ESP_OK && size == sizeof *out;
+}
+
+esp_err_t storage_caster_edit_init(void) { return storage_settings_init(); }
+
+esp_err_t storage_caster_edit_set(const char *host, unsigned port, const char *mountpoint, const char *user, const char *password)
+{
+    storage_caster_t both[2] = {0}; /* the old one and the new one */
+    const char *const text[] = {host, mountpoint, user, password};
+    char *const to[] = {both[1].host, both[1].mountpoint, both[1].user, both[1].password};
+    esp_err_t err = ESP_OK;
+    for (int i = 0; i < 4; i++) {
+        if (strlen(text[i]) < STORAGE_CASTER_TEXT) strcpy(to[i], text[i]);
+        else err = ESP_ERR_INVALID_ARG;
+    }
+    both[1].port = port;
+    if (err == ESP_OK && !(storage_caster_get(&both[0]) && memcmp(&both[0], &both[1], sizeof both[0]) == 0)) {
+        err = nvs_set_blob(s_nvs, CASTER_KEY, &both[1], sizeof both[1]);
+        if (err == ESP_OK) err = nvs_commit(s_nvs);
+        s_casters++;
+    }
+    for (size_t i = 0; i < sizeof both; i++) ((volatile char *)both)[i] = 0;
+    return err;
+}
+
+esp_err_t storage_caster_edit_clear(void)
+{
+    const esp_err_t err = nvs_erase_key(s_nvs, CASTER_KEY);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    s_casters++;
+    return err == ESP_OK ? nvs_commit(s_nvs) : err;
+}
+
 esp_err_t storage_certificate_init(void) { return storage_settings_init(); }
 
 static char *get_blob(nvs_handle_t nvs, const char *key)
@@ -232,3 +276,14 @@ esp_err_t storage_update_set(const storage_update_t *update)
 esp_err_t storage_boot_init(void) { return storage_settings_init(); }
 
 uint32_t storage_boot_count(void) { return s_boot; }
+
+esp_err_t storage_fill_init(void) { return storage_settings_init(); }
+
+static float read_fill(const char *partition)
+{
+    nvs_stats_t stats;
+    if (nvs_get_stats(partition, &stats) != ESP_OK || !stats.total_entries) return NAN;
+    return 100.0f * stats.used_entries / stats.total_entries;
+}
+
+storage_fill_t storage_fill_read(void) { return (storage_fill_t){read_fill(NVS_DEFAULT_PART_NAME), read_fill(IDENTITY)}; }

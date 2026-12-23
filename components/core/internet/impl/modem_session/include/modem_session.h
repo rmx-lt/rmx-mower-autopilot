@@ -27,6 +27,9 @@ bool modem_session_is_connected(void);
 /* In dBm, or 0 when the modem does not know it. The connection goes on during the question. */
 int modem_session_signal(void);
 
+/* The IP bytes of all sessions since the start of the mower. Any task can call it. */
+void modem_session_count(uint32_t *sent, uint32_t *received);
+
 /* Finds the address of the host and opens a TCP connection to it. */
 bool modem_session_reaches(const char *host, uint16_t port, uint32_t timeout_ms);
 

@@ -65,6 +65,12 @@ bool modem_session_connect(uint32_t timeout_ms)
 
 bool modem_session_is_connected(void) { return s_connected && sim_internet && sim_radio_on && sim_modem_on && sim_gateway_connected; }
 
+void modem_session_count(uint32_t *sent, uint32_t *received)
+{
+    *sent = 5000;
+    *received = 7000;
+}
+
 int modem_session_signal(void) { return modem_session_is_connected() ? sim_signal : 0; }
 
 bool modem_session_reaches(const char *host, uint16_t port, uint32_t timeout_ms) { return modem_session_is_connected() && !sim_internet_dead; }

@@ -8,7 +8,8 @@ extern "C" {
 
 esp_err_t battery_sensor_driver_open(void);
 
-esp_err_t battery_sensor_driver_read(float *pin_volts);
+/* The average of so many samples. One task at a time */
+esp_err_t battery_sensor_driver_read(int samples, float *pin_volts);
 
 #ifdef __cplusplus
 }

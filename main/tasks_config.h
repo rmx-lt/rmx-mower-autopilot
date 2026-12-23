@@ -24,3 +24,9 @@
 #define TASK_ENROLLMENT_STACK 12288
 #define TASK_INTERNET_PRIORITY 4
 #define TASK_INTERNET_STACK 6144
+/* The driving never waits for the server. */
+#define TASK_SERVER_PRIORITY 4
+#define TASK_SERVER_STACK 8192
+#define TASK_MQTT_PRIORITY 4
+/* The encryption needs most of it. */
+#define TASK_MQTT_STACK 12288

@@ -72,7 +72,7 @@ static void physics(double dt)
 struct sim_timer { esp_timer_create_args_t args; int64_t at; } s_timer[4];
 static int s_timers;
 
-static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[12];
+static struct { void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[16];
 static int s_gateway_reader = -1; /* the task that waits for a byte of the gateway board */
 static int s_tasks, s_turn = -1; /* -1: the test itself */
 static __thread int s_me = -1;

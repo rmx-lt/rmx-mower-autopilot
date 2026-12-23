@@ -11,6 +11,8 @@
 #include "certificate_text.h"
 #include "check.h"
 #include "control.h"
+#include "certificate_login.h"
+#include "control_receive.h"
 #include "control_borrow.h"
 #include "control_local.h"
 #include "control_start.h"
@@ -36,7 +38,10 @@
 #include "motion.h"
 #include "motion_duty.h"
 #include "motion_start.h"
+#include "server_link.h"
+#include "server_link_start.h"
 #include "sim.h"
+#include "sim_broker.h"
 #include "sim_gnss.h"
 #include "sim_gateway.h"
 #include "sim_server.h"
@@ -1072,40 +1077,50 @@ static void good_certificate_tests(void)
     check_log();
 }
 
-/* As if the server answered the login */
-static void login(const char *how, int times)
+/* The broker refuses the login of the mower this many times, and then not any more. */
+static void refuse_login(int times)
 {
-    char line[32];
-    snprintf(line, sizeof line, "login %s", how);
-    for (; times > 0; times--) {
-        sim_type(line);
-        sim_run(0.1);
-    }
+    const int before = sim_broker_refusals;
+    sim_broker_refuses = true;
+    sim_broker_kick = sim_broker_has_mower();
+    for (int i = 0; i < 4000 && sim_broker_refusals < before + times; i++) sim_run(0.1);
+    CHECK(sim_broker_refusals == before + times);
+    sim_broker_refuses = false;
+}
+
+static void wait_login(double seconds)
+{
+    for (double t = 0; t < seconds && !sim_broker_has_mower(); t += 0.1) sim_run(0.1);
+    CHECK(sim_broker_has_mower());
 }
 
 static void refused_login_tests(void)
 {
     const int asks = sim_server_asks;
-    login("refused", 2);
-    login("worked", 1);
-    login("refused", 2);
-    watch(10);
+    refuse_login(2);
+    wait_login(20);
+    refuse_login(2); /* two and two are not three in a row */
+    SHOWS("Done");
+    wait_login(100);
     SHOWS("Done");
     CHECK(sim_server_asks == asks);
     sim_server_name = NULL;
-    login("refused", 1);
+    refuse_login(3);
+    sim_broker_refuses = true;
     SHOWS("The server refused the login certificate");
     open_code();
     SHOWS("The server refused the login certificate");
     expect_login("mower", 2087901296); /* it keeps them */
     CHECK(sim_link_open(NULL));
     sim_link_leave();
-    login("worked", 1); /* a login that works ends it, and the code is not used any more */
+    sim_broker_refuses = false;
+    wait_login(301); /* a login that works ends it, and the code is not used any more */
     SHOWS("Done");
     const int collects = sim_server_collects;
     sim_run(20);
     CHECK(sim_server_collects == collects);
-    login("refused", 3);
+    refuse_login(3);
+    sim_broker_refuses = true;
     open_code();
 
     /* A wrong certificate leaves the old ones. */
@@ -1120,6 +1135,9 @@ static void refused_login_tests(void)
     sim_run(10);
     expect_login("other", 2114380800);
     SHOWS("This is mower-77.");
+    sim_broker_refuses = false; /* the mower logs in with the new one at once */
+    wait_login(301);
+    CHECK(strcmp(sim_broker_name(), "mower-77") == 0);
     check_log();
 }
 
@@ -1156,6 +1174,121 @@ static void enrollment_tests(void)
     ended_certificate_tests();
     CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
     sim_flash_file("flash.bin", true);
+}
+
+static bool reported(const char *text) { return strstr(sim_broker_state(), text) != NULL; }
+
+static void server_tests(void)
+{
+    wait_online(30);
+    sim_run(0.2);
+    type("status", 0.1);
+    SAID("server: offline for ");
+    SAID("no login certificate");
+    CHECK(sim_broker_logins == 0);
+
+    /* The mower gets its certificates and logs in, without a restart. */
+    open_code();
+    sim_server_name = "mower-01";
+    sim_run(10);
+    wait_login(5);
+    sim_run(0.5);
+    CHECK(strcmp(sim_broker_name(), "mower-01") == 0 && strcmp(sim_broker_status(), "online") == 0);
+    CHECK(sim_broker_states == 1 && reported("\"protocol\":\"0.4\"") && reported("\"boot\":1") && reported("\"mode\":\"idle\""));
+    type("status", 0.1);
+    SAID("server: online for ");
+    sim_clear();
+
+    /* A change of the state goes to the server too, and nothing else does. */
+    CHECK(sim_link_open(NULL));
+    command("manual_start\"");
+    steer(0.2, 0, 1);
+    CHECK(sim_broker_states == 2 && reported("\"mode\":\"manual\"") && reported("\"control\":\"link\""));
+
+    /* The server restarts within milliseconds, twice: each one is a new link. */
+    sim_broker_restarts = 1;
+    steer(0.2, 0, 0.5);
+    CHECK(sim_broker_states == 3);
+    sim_broker_server = false;
+    steer(0.2, 0, 0.5);
+    sim_broker_server = true;
+    steer(0.2, 0, 0.5);
+    CHECK(sim_broker_states == 4 && !said("lost"));
+
+    /* The line is dead while a person drives: no gap in the driving, also while the mower writes to the dead line. */
+    sim_clear();
+    sim_internet_dead = true;
+    steer(0.2, 0, 2);
+    command("blade\",\"on\":true,\"rpm\":1000");
+    for (int i = 0; i < 40; i++) {
+        steer(0.2, 0, 1);
+        CHECK(sim_shaft[0].speed > 1 && !heard("drive_timeout"));
+    }
+    CHECK(!sim_broker_has_mower() && strcmp(sim_broker_status(), "offline") == 0);
+    sim_link_leave();
+    SAID("lost");
+    sim_internet_dead = false;
+    wait_online(200);
+    wait_login(5);
+    sim_run(0.5);
+    CHECK(strcmp(sim_broker_status(), "online") == 0 && reported("\"mode\":\"idle\""));
+
+    /* Less than 10 s without the server is no lost link, more is one. */
+    sim_clear();
+    sim_broker_server = false;
+    sim_run(9);
+    CHECK(!said("lost"));
+    sim_run(2);
+    SAID("lost");
+    type("status", 0.1);
+    SAID("the server is offline");
+    sim_broker_server = true;
+    const int states = sim_broker_states;
+    sim_run(0.5);
+    CHECK(sim_broker_states == states + 1);
+
+    /* A broker with a wrong certificate, and one that does not answer: no refusals. */
+    sim_broker_false = true;
+    sim_broker_kick = true;
+    sim_run(200);
+    CHECK(!sim_broker_has_mower());
+    type("status", 0.1);
+    SAID("the server does not answer");
+    sim_broker_false = false;
+    sim_broker_answers = false;
+    sim_run(200);
+    sim_broker_answers = true;
+    SHOWS("Done");
+    wait_login(85);
+
+    /* A second mower with the same name: the waiting times grow to 60 s. */
+    sim_run(130);
+    int logins = sim_broker_logins;
+    for (int i = 0; i < 3000; i++) {
+        if (sim_broker_has_mower()) sim_broker_kick = true;
+        sim_run(0.1);
+    }
+    CHECK(sim_broker_logins - logins >= 7 && sim_broker_logins - logins <= 10);
+    wait_login(65);
+    sim_run(130); /* a connection that stays makes the next wait short */
+    sim_broker_kick = true;
+    sim_run(0.2);
+    wait_login(4);
+
+    /* Not enough memory for both connections: the direct link goes first. */
+    sim_free_memory = 100000;
+    sim_broker_kick = true;
+    sim_run(10);
+    CHECK(!sim_broker_has_mower() && sim_link_open(NULL));
+    sim_link_leave();
+    type("status", 0.1);
+    SAID("not enough memory");
+    sim_free_memory = 200000;
+    wait_login(65);
+
+    CHECK(!said("mower-01"));
+    check_log();
+    CHECK(sim_mutex_errors == 0);
 }
 
 /* After a restart, the keys and the certificates of the test before are there. */
@@ -1277,6 +1410,7 @@ int main(int count, char **arguments)
     CHECK(certificate_init() == ESP_OK && certificate_edit_init() == ESP_OK && certificate_name_init() == ESP_OK && certificate_text_init() == ESP_OK);
     CHECK(certificate_new_init() == ESP_OK && storage_identity_init() == ESP_OK && control_borrow_init() == ESP_OK);
     CHECK(enrollment_start_init(1, 1) == ESP_OK && enrollment_page_init() == ESP_OK && enrollment_login_init() == ESP_OK);
+    CHECK(control_receive_init() == ESP_OK && certificate_login_init() == ESP_OK && server_link_start_init(1, 1, 1, 1) == ESP_OK && server_link_init() == ESP_OK);
 
     /* The network opens only with a stored password, and the password is never shown. */
     SAID("no Wi-Fi network");
@@ -1310,6 +1444,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "first_code") == 0) first_code_tests();
         else if (strcmp(only, "lost_answer") == 0) lost_answer_tests();
         else if (strcmp(only, "enrollment") == 0) enrollment_tests();
+        else if (strcmp(only, "server") == 0) server_tests();
         else restart_tests();
         printf("%s: all passed\n", only);
         fflush(stdout);

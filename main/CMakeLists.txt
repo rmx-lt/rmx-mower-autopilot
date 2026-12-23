@@ -1,3 +1,3 @@
 # main includes only the api headers and links the components that implement them.
 idf_component_register(SRCS "main.c"
-                       PRIV_REQUIRES motion_api drive_test_api direct_link_api control_api gnss_api gateway_link_api internet_api enrollment_api motion_control control_task gnss_receiver bridge_channels internet_task enrollment_task test_runner link_server certificate_keeper battery_monitor flash_store)
+                       PRIV_REQUIRES motion_api drive_test_api direct_link_api control_api gnss_api gateway_link_api internet_api enrollment_api server_link_api motion_control control_task gnss_receiver bridge_channels internet_task enrollment_task server_link_task test_runner link_server certificate_keeper battery_monitor flash_store)

@@ -5,6 +5,7 @@
 #include "certificate.h"
 #include "certificate_check.h"
 #include "certificate_edit.h"
+#include "certificate_login.h"
 #include "certificate_name.h"
 #include "certificate_new.h"
 #include "certificate_request.h"
@@ -16,12 +17,14 @@
 #include "storage_identity.h"
 
 static const char *TAG = "certificate";
-static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next two */
+static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next three */
 static certificate_check_t s_now; /* of the link. All zero: none is stored */
 static uint32_t s_login_until; /* 0: none is stored */
+static unsigned s_logins;
 static bool s_ready;
 
 _Static_assert(sizeof s_now.name == CERTIFICATE_NAME_SIZE, "the name is copied whole");
+_Static_assert(sizeof s_now.name == CERTIFICATE_LOGIN_NAME_SIZE, "the name is copied whole");
 
 static void wipe(char *text)
 {
@@ -41,6 +44,7 @@ static void use_login(const certificate_check_t *certificate)
 {
     portENTER_CRITICAL(&s_lock);
     s_login_until = certificate->until;
+    s_logins++;
     portEXIT_CRITICAL(&s_lock);
 }
 
@@ -109,6 +113,43 @@ void certificate_name_read(char out[CERTIFICATE_NAME_SIZE])
 esp_err_t certificate_text_init(void) { return certificate_init(); }
 
 char *certificate_text_read(void) { return certificate_until() ? storage_certificate_get() : NULL; }
+
+esp_err_t certificate_login_init(void) { return certificate_init(); }
+
+uint32_t certificate_login_until(void)
+{
+    portENTER_CRITICAL(&s_lock);
+    const uint32_t until = s_login_until;
+    portEXIT_CRITICAL(&s_lock);
+    return until;
+}
+
+unsigned certificate_login_count(void)
+{
+    portENTER_CRITICAL(&s_lock);
+    const unsigned count = s_logins;
+    portEXIT_CRITICAL(&s_lock);
+    return count;
+}
+
+bool certificate_login_read(certificate_login_t *out)
+{
+    certificate_check_t stored;
+    *out = (certificate_login_t){.certificate = storage_identity_get_login(), .key = storage_identity_get_key()};
+    if (out->certificate && out->key && !certificate_check_read_login(out->certificate, out->key, NULL, &stored)) {
+        memcpy(out->name, stored.name, sizeof out->name);
+        return true;
+    }
+    certificate_login_free(out);
+    return false;
+}
+
+void certificate_login_free(certificate_login_t *login)
+{
+    wipe(login->key);
+    free(login->certificate);
+    *login = (certificate_login_t){0};
+}
 
 esp_err_t certificate_edit_init(void) { return certificate_init(); }
 

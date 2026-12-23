@@ -6,6 +6,7 @@
 #include "access_point_driver.h"
 #include "cJSON.h"
 #include "control.h"
+#include "control_receive.h"
 #include "direct_link.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -182,7 +183,7 @@ static void read_message(const char *text)
     cJSON *root = cJSON_Parse(text);
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "type"));
     char *data = type ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(root, "data")) : NULL;
-    if (data) control_receive(CONTROL_LINK, type, data);
+    if (data) control_receive_message(CONTROL_LINK, type, data);
     free(data);
     cJSON_Delete(root);
 }
@@ -226,6 +227,7 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     if (s_server) return ESP_OK;
     char password[STORAGE_PASSWORD_SIZE];
     esp_err_t err = control_init();
+    if (err == ESP_OK) err = control_receive_init();
     if (err == ESP_OK) err = storage_password_init();
     if (err != ESP_OK) return err;
     err = storage_password_get(password);

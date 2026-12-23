@@ -16,6 +16,7 @@
 #include "esp_ota_ops.h"
 #include "driver/temperature_sensor.h"
 #include "esp_heap_caps.h"
+#include "esp_core_dump.h"
 #include "esp_partition.h"
 #include "esp_hosted.h"
 #include "esp_http_server.h"
@@ -446,7 +447,8 @@ esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv) { *mv =
 
 static struct { char key[16]; uint32_t value; char text[64]; } s_nvs[40];
 static uint8_t s_log[1 << 20];
-static const esp_partition_t s_partition = {sizeof s_log, "test_log"}, s_running = {0x3F0000, "ota_0"};
+uint8_t sim_report[1 << 18];
+static const esp_partition_t s_partition = {sizeof s_log, "test_log"}, s_report = {sizeof sim_report, "coredump"}, s_running = {0x3F0000, "ota_0"};
 
 static void saving(void)
 {
@@ -512,6 +514,15 @@ void esp_restart(void)
     sim_restart();
     abort();
 }
+void (*sim_crash)(const char *details);
+void esp_system_abort(const char *details)
+{
+    CHECK(sim_crash && sim_power(0) == 0 && sim_power(1) == 0 && sim_power(2) == 0);
+    sim_crash(details);
+    abort();
+}
+int GPIO;
+void __real_esp_panic_handler(void *info) {}
 static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[4];
 static int find_blob(nvs_handle_t nvs, const char *key)
 {
@@ -572,7 +583,7 @@ void sim_memory_file(const char *path, bool save)
     if ((save ? fwrite(start, 1, size, file) : fread(start, 1, size, file)) != size) abort();
     fclose(file);
 }
-const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return &s_partition; }
+const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return subtype == ESP_PARTITION_SUBTYPE_DATA_COREDUMP ? &s_report : &s_partition; }
 const esp_partition_t *esp_ota_get_running_partition(void) { return &s_running; }
 esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t offset, size_t size)
 {
@@ -589,7 +600,56 @@ esp_err_t esp_partition_write(const esp_partition_t *p, size_t offset, const voi
 }
 esp_err_t esp_partition_read(const esp_partition_t *p, size_t offset, void *data, size_t size)
 {
-    memcpy(data, s_log + offset, size);
+    if (offset + size > p->size) return ESP_ERR_INVALID_SIZE;
+    memcpy(data, (p == &s_report ? sim_report : s_log) + offset, size);
+    return ESP_OK;
+}
+
+static const char *s_reason;
+static uint8_t add_report(size_t size)
+{
+    uint8_t sum = 0;
+    for (size_t i = 0; i < size; i++) sum += sim_report[i];
+    return sum;
+}
+void sim_report_write(size_t size, const char *reason)
+{
+    s_reason = reason;
+    for (size_t i = 0; i < size; i++) sim_report[i] = i * 7 + i / 251;
+    const uint32_t stored = size;
+    memcpy(sim_report, &stored, sizeof stored);
+    sim_report[size - 1] = add_report(size - 1);
+}
+esp_err_t esp_core_dump_image_get(size_t *address, size_t *size)
+{
+    uint32_t stored;
+    memcpy(&stored, sim_report, sizeof stored);
+    if (stored == 0 || stored == UINT32_MAX) return ESP_ERR_NOT_FOUND; /* the first one is a flash without a report in the simulator */
+    if (stored > sizeof sim_report) return ESP_ERR_INVALID_SIZE;
+    *address = 0x900000;
+    *size = stored;
+    return ESP_OK;
+}
+esp_err_t esp_core_dump_image_check(void)
+{
+    size_t address, size;
+    const esp_err_t err = esp_core_dump_image_get(&address, &size);
+    return err != ESP_OK ? err : add_report(size - 1) == sim_report[size - 1] ? ESP_OK : ESP_ERR_INVALID_CRC;
+}
+esp_err_t esp_core_dump_image_erase(void)
+{
+    saving();
+    memset(sim_report, 0xFF, sizeof sim_report);
+    return ESP_OK;
+}
+esp_err_t esp_core_dump_get_panic_reason(char *reason, size_t size)
+{
+    if (s_reason) snprintf(reason, size, "%s", s_reason);
+    return s_reason ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+esp_err_t esp_core_dump_get_summary(esp_core_dump_summary_t *out)
+{
+    *out = (esp_core_dump_summary_t){.exc_task = "motion", .exc_pc = 0x4ff0abcd, .app_elf_sha256 = "14d02ee5a", .ex_info.mcause = 7};
     return ESP_OK;
 }
 

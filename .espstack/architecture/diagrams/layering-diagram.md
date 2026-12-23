@@ -111,7 +111,6 @@ flowchart TD
   n_control_task --- n_network_time
   n_control_task --- n_bridge_channels
   n_crash_sender --- n_crash_message
-  n_crash_sender --- n_broker_session
   n_crash_sender --- n_crash_store
   n_crash_sender --- n_control_task
   n_crash_sender --- n_flash_store
@@ -199,7 +198,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_broker_session,n_control_task,n_motor_bus,n_enrollment_task large
+  class n_flash_store,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_control_task,n_motor_bus,n_enrollment_task large
 ```
 
 | Layer | Holds |

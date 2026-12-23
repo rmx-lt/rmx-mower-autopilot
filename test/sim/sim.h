@@ -30,6 +30,10 @@ extern int sim_measurements; /* how often the firmware stopped the cores to read
 extern int sim_mutex_errors;
 extern uint32_t sim_free_memory;
 extern bool sim_flash_full;
+extern void (*sim_crash)(const char *details);
+/* The report of a crash in the flash. reason NULL: only the cause. Its last byte is the checksum of the simulator: change one byte, and it is damaged. */
+extern uint8_t sim_report[1 << 18];
+void sim_report_write(size_t size, const char *reason);
 extern void (*sim_restart)(void); /* must not return. NULL: a restart is an error */
 void sim_store_old_certificate(const char *text); /* before sim_boot: what firmware without the partition of the identity stored */
 bool sim_has_old_certificate(void);

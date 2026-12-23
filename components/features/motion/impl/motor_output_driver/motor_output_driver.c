@@ -1,8 +1,11 @@
 #include <math.h>
 #include <stdbool.h>
 #include "driver/gpio.h"
+#include "esp_attr.h"
+#include "esp_private/panic_internal.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
+#include "hal/gpio_ll.h"
 #include "motor_bus.h"
 #include "motor_bus_out.h"
 #include "motor_output_driver.h"
@@ -93,3 +96,11 @@ esp_err_t motor_output_driver_write(const float duty[MOTOR_OUTPUT_COUNT])
 }
 
 void motor_output_driver_close(void) { off(NULL); }
+
+/* The linker puts this before the crash handler of ESP-IDF. It writes the crash report for seconds, and no timer runs in this time. */
+void __real_esp_panic_handler(panic_info_t *info);
+void IRAM_ATTR __wrap_esp_panic_handler(panic_info_t *info)
+{
+    gpio_ll_set_level(&GPIO, OUTPUT_ENABLE, 1); /* the flash can be off, so no function of the driver */
+    __real_esp_panic_handler(info);
+}

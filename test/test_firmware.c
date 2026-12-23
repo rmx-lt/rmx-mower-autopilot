@@ -15,6 +15,8 @@
 #include "certificate_login.h"
 #include "control_receive.h"
 #include "control_borrow.h"
+#include "crash_report.h"
+#include "psa/crypto.h"
 #include "control_local.h"
 #include "control_start.h"
 #include "direct_link.h"
@@ -2293,6 +2295,156 @@ static void drive_until_timeout(void)
     command("stop\"");
 }
 
+/* ---- crash report */
+
+#define REPORT (2 * 4096 + 1000)
+
+/* Asks for a part of the report and compares each byte of the answer. */
+static void fetch(const char *sha256, const char *id, uint32_t chunk)
+{
+    char text[200];
+    snprintf(text, sizeof text, "{\"request_id\":\"%s\",\"sha256\":\"%s\",\"chunk\":%u}", id, sha256, (unsigned)chunk);
+    sim_broker_clear_crash();
+    sim_broker_crash("crash/req", text);
+    sim_run(1);
+    int size;
+    const uint8_t *message = sim_broker_chunk(&size);
+    const int length = chunk < 2 ? 4096 : 1000;
+    uint8_t header[64] = "RMFW\x01\x01\x40", hash[32];
+    size_t hash_length;
+    header[8] = chunk;
+    header[12] = 3;
+    header[16] = REPORT & 0xFF;
+    header[17] = REPORT >> 8;
+    header[20] = length & 0xFF;
+    header[21] = length >> 8;
+    CHECK(psa_crypto_init() == PSA_SUCCESS && psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *)id, strlen(id), hash, sizeof hash, &hash_length) == PSA_SUCCESS);
+    memcpy(header + 24, hash, 8);
+    CHECK(psa_hash_compute(PSA_ALG_SHA_256, sim_report, REPORT, header + 32, 32, &hash_length) == PSA_SUCCESS);
+    CHECK(size == 64 + length && memcmp(message, header, 64) == 0 && memcmp(message + 64, sim_report + chunk * 4096, length) == 0);
+}
+
+static void refused(const char *request, const char *id, const char *code)
+{
+    char text[100];
+    int size;
+    sim_broker_clear_crash();
+    sim_broker_crash("crash/req", request);
+    sim_run(1);
+    snprintf(text, sizeof text, "res {\"request_id\":\"%s\",\"error\":{\"code\":\"%s\",", id, code);
+    CHECK(strncmp(sim_broker_crash_text(), text, strlen(text)) == 0);
+    sim_broker_chunk(&size);
+    CHECK(size == 0);
+}
+
+static bool has_report(void) { return crash_report_exists() && sim_report[0] != 0xFF; }
+
+static void end_at_crash(const char *details)
+{
+    CHECK(strstr(details, "crash") && sim_mutex_errors == 0 && sim_saves_while_moving == 0);
+    puts("crash: all passed");
+    fflush(stdout);
+    _Exit(0);
+}
+
+/* Ends the program with a forced crash. */
+static void crash_tests(void)
+{
+    uint8_t sum[32];
+    size_t length;
+    char sha256[65], text[600], done[100];
+    CHECK(psa_crypto_init() == PSA_SUCCESS && psa_hash_compute(PSA_ALG_SHA_256, sim_report, REPORT, sum, sizeof sum, &length) == PSA_SUCCESS);
+    for (int i = 0; i < 32; i++) sprintf(sha256 + 2 * i, "%02x", sum[i]);
+    snprintf(done, sizeof done, "{\"sha256\":\"%s\"}", sha256);
+    wait_online(30);
+    log_in();
+    CHECK(sim_link_open(NULL));
+    sim_run(1);
+    snprintf(text, sizeof text, "info {\"boot\":1,\"sha256\":\"%s\",\"size\":%d,\"elf_sha256\":\"14d02ee5a\",\"task\":\"motion\",\"reason\":\"Store access fault at 0x4ff0abcd\"}\n", sha256, REPORT);
+    CHECK(strcmp(sim_broker_crash_text(), text) == 0);
+    order("status\"");
+    ANSWERED("\"crash_report\":true");
+
+    /* The connection breaks in the middle, right after a request. */
+    fetch(sha256, "k0", 0);
+    fetch(sha256, "k1", 1);
+    sim_broker_clear_crash();
+    snprintf(text + 300, sizeof text - 300, "{\"request_id\":\"k2\",\"sha256\":\"%s\",\"chunk\":2}", sha256);
+    sim_broker_crash("crash/req", text + 300);
+    sim_broker_kick = true;
+    sim_run(1);
+    CHECK(!sim_broker_has_mower() && has_report());
+    wait_login(65);
+    sim_run(1);
+    CHECK(strcmp(sim_broker_crash_text(), text) == 0 && has_report());
+    fetch(sha256, "k1-again", 1);
+    fetch(sha256, "k2", 2);
+
+    char request[200];
+    refused("not JSON", "", "bad_request");
+    refused("{\"request_id\":\"a b\"}", "", "bad_request");
+    snprintf(request, sizeof request, "{\"request_id\":\"e1\",\"sha256\":\"%s\",\"chunk\":3}", sha256);
+    refused(request, "e1", "bad_request");
+    snprintf(request, sizeof request, "{\"request_id\":\"e2\",\"sha256\":\"%s\",\"chunk\":0.5}", sha256);
+    refused(request, "e2", "bad_request");
+    snprintf(request, sizeof request, "{\"request_id\":\"e3\",\"sha256\":\"%064d\",\"chunk\":0}", 0);
+    refused(request, "e3", "not_found");
+
+    /* Only the whole report on the server deletes it, and only while nobody drives. */
+    snprintf(request, sizeof request, "{\"sha256\":\"%064d\"}", 0);
+    sim_broker_crash("crash/done", request);
+    sim_broker_crash("crash/done", "{}");
+    sim_run(2);
+    CHECK(has_report());
+    order("manual_start\"");
+    steer_both(0, 0.2, 1);
+    sim_broker_crash("crash/done", done);
+    steer_both(0, 0.2, 2);
+    CHECK(has_report() && sim_shaft[0].speed > 0.3);
+    type("crash", 0.1);
+    SAID("busy");
+    order("stop\"");
+    order("manual_stop\"");
+    sim_run(2);
+    CHECK(!has_report() && !crash_report_exists() && sim_report[REPORT - 1] == 0xFF);
+    order("status\"");
+    ANSWERED("\"crash_report\":false");
+    snprintf(request, sizeof request, "{\"request_id\":\"e4\",\"sha256\":\"%s\",\"chunk\":0}", sha256);
+    refused(request, "e4", "not_found");
+    sim_broker_clear_crash();
+    sim_broker_crash("crash/done", done); /* a repeated one */
+    sim_broker_kick = true;
+    sim_run(1);
+    wait_login(65);
+    sim_run(2);
+    CHECK(!sim_broker_crash_text()[0]);
+
+    /* The other sides do not have the command. */
+    order("crash\"");
+    ANSWERED("unknown_cmd");
+    command("crash\"");
+    HEARD("unknown_cmd");
+    type("duty 20 20 0 3", 1);
+    type("crash", 0.2);
+    SAID("busy");
+    type("stop", 2);
+    sim_crash = end_at_crash;
+    type("crash", 2);
+    CHECK(!"a crash");
+}
+
+static void damaged_crash_tests(void)
+{
+    CHECK(!crash_report_exists() && sim_report[0] == 0xFF && sim_report[REPORT - 1] == 0xFF);
+    wait_online(30);
+    log_in();
+    sim_run(3);
+    CHECK(!sim_broker_crash_text()[0]);
+    LOGGED("the crash report is damaged");
+    order("status\"");
+    ANSWERED("\"crash_report\":false");
+}
+
 static void stop_for_events_restart(void)
 {
     sim_flash_file(CERTIFICATES "/events_flash.bin", true);
@@ -2696,6 +2848,8 @@ int main(int count, char **arguments)
         sim_store_old_certificate(old);
         free(old);
     }
+    if (strncmp(only, "crash", 5) == 0) sim_report_write(REPORT, NULL);
+    if (strcmp(only, "crash_damaged") == 0) sim_report[5000] ^= 1;
     sim_boot();
     sim_run(1);
     SAID("motor side ready");
@@ -2757,6 +2911,8 @@ int main(int count, char **arguments)
         else if (strcmp(only, "streams") == 0) stream_tests();
         else if (strcmp(only, "logs") == 0) log_tests();
         else if (strcmp(only, "events") == 0) event_tests();
+        else if (strcmp(only, "crash") == 0) crash_tests();
+        else if (strcmp(only, "crash_damaged") == 0) damaged_crash_tests();
         else if (strcmp(only, "events_restart") == 0) event_restart_tests();
         else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);
         else restart_tests();

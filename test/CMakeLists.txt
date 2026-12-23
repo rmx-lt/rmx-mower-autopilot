@@ -40,7 +40,7 @@ add_compile_definitions(CERTIFICATES="${CERTIFICATES}")
 
 # The pure logic alone
 add_executable(test_logic test_logic.c)
-foreach(name shaft_motion wheel_control motor_guard battery_level test_command test_sequence mower_mode certificate_check certificate_request code_message code_page code_state name_answer gnss_message bridge_frame server_state metric_table axle_position stream_table kept_text_ring log_filter)
+foreach(name shaft_motion wheel_control motor_guard battery_level test_command test_sequence mower_mode certificate_check certificate_request code_message code_page code_state name_answer gnss_message bridge_frame server_state metric_table axle_position stream_table kept_text_ring log_filter crash_message)
     file(GLOB source ${ROOT}/components/*/*/impl/${name}/${name}.c)
     target_sources(test_logic PRIVATE ${source})
 endforeach()
@@ -69,6 +69,8 @@ add_test(NAME measurements COMMAND test_firmware measurements)
 add_test(NAME place COMMAND test_firmware place)
 add_test(NAME streams COMMAND test_firmware streams)
 add_test(NAME logs COMMAND test_firmware logs)
+add_test(NAME crash COMMAND test_firmware crash)
+add_test(NAME crash_damaged COMMAND test_firmware crash_damaged)
 add_test(NAME events COMMAND test_firmware events)
 add_test(NAME events_restart COMMAND test_firmware events_restart) # with the flash and the memory of the test before
 set_tests_properties(events_restart PROPERTIES DEPENDS events)

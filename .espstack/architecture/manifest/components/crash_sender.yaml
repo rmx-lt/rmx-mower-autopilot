@@ -7,4 +7,4 @@ layer: product_functions
 description: "Offers the crash report to the server, sends the parts that the server asks for, and deletes the report when the server has it and nobody drives."
 idf_requires: [freertos, log]
 interfaces: [{header: crash_sender.h}]
-uses: [crash_message.h, broker_session.h, crash_report_send.h, control_borrow.h, storage_boot.h]
+uses: [crash_message.h, crash_report_send.h, control_borrow.h, storage_boot.h]

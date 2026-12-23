@@ -65,7 +65,7 @@ static void tell(int32_t id, int tls_error, const char *data)
 static void give(const char *end, const char *text, bool kept)
 {
     char topic[112];
-    esp_mqtt_event_t event = {.client = s_client, .retain = kept, .qos = strcmp(end, "cmd") == 0, .data = text, .topic = topic};
+    esp_mqtt_event_t event = {.client = s_client, .retain = kept, .qos = strcmp(end, "drive") != 0, .data = text, .topic = topic};
     event.topic_len = snprintf(topic, sizeof topic, "mower/%s/%s", s_client->name, end);
     event.total_data_len = strlen(text);
     /* a long message comes in pieces, and only the first one has the topic */
@@ -86,6 +86,7 @@ static void add(const char *end, const char *json, bool kept)
     s_messages[s_waiting++].kept = kept;
 }
 void sim_broker_send(const char *json, bool kept) { add("cmd", json, kept); }
+void sim_broker_crash(const char *end, const char *json) { add(end, json, false); }
 void sim_broker_drive(const char *json) { add("drive", json, false); }
 const char *sim_broker_answers_text(void) { return s_answers; }
 void sim_broker_clear(void) { s_answers[0] = 0; }
@@ -300,9 +301,38 @@ int esp_mqtt_client_subscribe_single(esp_mqtt_client_handle_t client, const char
         client->reads_commands = true;
         return 1;
     }
+    const int length = snprintf(commands, sizeof commands, "mower/%s/crash/", client->name);
+    if (strncmp(topic, commands, length) == 0) {
+        CHECK(!client->subscribed && (strcmp(topic + length, "req") == 0 || strcmp(topic + length, "done") == 0));
+        return 1;
+    }
     CHECK(strcmp(topic, STATUS_TOPIC) == 0);
     client->subscribed = true;
     return 1;
+}
+
+static char s_crash[8192]; /* one message per line, with info or res before it */
+static uint8_t s_chunk[64 + 4096];
+static int s_chunk_size;
+const char *sim_broker_crash_text(void) { return s_crash; }
+const uint8_t *sim_broker_chunk(int *size) { *size = s_chunk_size; return s_chunk; }
+void sim_broker_clear_crash(void) { s_crash[0] = s_chunk_size = 0; }
+static bool take_crash(esp_mqtt_client_handle_t client, const char *topic, const char *data, int size, int qos, int retain)
+{
+    char start[112];
+    const int length = snprintf(start, sizeof start, "mower/%s/crash/", client->name);
+    if (strncmp(topic, start, length) != 0) return false;
+    CHECK(qos == 1 && !retain);
+    if (strcmp(topic + length, "chunk") == 0) {
+        CHECK(size > 64 && size <= (int)sizeof s_chunk);
+        memcpy(s_chunk, data, size);
+        s_chunk_size = size;
+        return true;
+    }
+    CHECK(strcmp(topic + length, "info") == 0 || strcmp(topic + length, "res") == 0);
+    CHECK(size == (int)strlen(data) && strlen(s_crash) + size + 10 < sizeof s_crash);
+    sprintf(s_crash + strlen(s_crash), "%s %s\n", topic + length, data);
+    return true;
 }
 
 /* The broker needs some time to confirm a message. */
@@ -315,6 +345,7 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic, 
         vTaskDelay(2000); /* as with full buffers */
         return qos ? ++s_next_id : 0;
     }
+    if (take_crash(client, topic, data, size, qos, retain)) return take();
     CHECK(size == (int)strlen(data));
     char expected[112], answer[112], telemetry[112], part[112];
     snprintf(telemetry, sizeof telemetry, "mower/%s/telemetry", client->name);

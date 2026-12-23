@@ -16,6 +16,7 @@
 #include "control_message.h"
 #include "control_receive.h"
 #include "control_start.h"
+#include "crash_report.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_log.h"
@@ -457,7 +458,7 @@ static char *write_status(void)
         .load = {s_meter->load[0], s_meter->load[1]},
         .gateway = gateway_link_version_read(version) ? version : NULL,
         .log_level = control_message_level(logbook_level_read()),
-        .crash_report = false, /* shortcut: this firmware stores no crash report, until issue 95 */
+        .crash_report = crash_report_exists(),
         .motors = part(s_motion.bus_ready),
         .gnss = part(position.answers),
         .gateway_board = part(power != GATEWAY_LINK_POWER_UNKNOWN),
@@ -723,6 +724,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size, unsigned mo
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = logbook_level_init();
+    if (err == ESP_OK) err = crash_report_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = monitor_task_open(monitor_priority, monitor_stack_size, measure_fast, clock_now, send_samples);
     if (err != ESP_OK) return err;

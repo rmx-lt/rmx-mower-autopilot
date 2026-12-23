@@ -285,7 +285,6 @@ flowchart LR
   n_control_task --> h_gateway_link_version
   n_control_task --> h_gateway_link_power
   n_crash_sender --> h_crash_message
-  n_crash_sender --> h_broker_session
   n_crash_sender --> h_crash_report_send
   n_crash_sender --> h_control_borrow
   n_crash_sender --> h_storage_boot

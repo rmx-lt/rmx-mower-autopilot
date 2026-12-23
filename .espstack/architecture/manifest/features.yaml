@@ -21,6 +21,12 @@ core:
       - {header: certificate_edit.h, implemented_by: certificate_keeper}
       - {header: certificate_name.h, implemented_by: certificate_keeper}
       - {header: certificate_text.h, implemented_by: certificate_keeper}
+  - id: gnss
+    description: The position of the antenna from the GNSS module, with its quality and the direction of movement.
+    requirements: [F-REQ-080, F-REQ-081, F-REQ-082, F-REQ-083, F-REQ-084]
+    api:
+      - {header: gnss_start.h, implemented_by: gnss_receiver}
+      - {header: gnss.h, implemented_by: gnss_receiver}
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.

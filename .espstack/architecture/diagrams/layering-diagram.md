@@ -10,6 +10,7 @@ flowchart TD
     n_battery_monitor["battery monitor"]
     n_certificate_keeper["certificate keeper"]
     n_control_task["control task"]
+    n_gnss_receiver["gnss receiver"]
     n_link_encryption["link encryption"]
     n_link_server["link server"]
     n_motion_control["motion control"]
@@ -20,6 +21,7 @@ flowchart TD
     n_battery_level["battery level"]
     n_certificate_check["certificate check"]
     n_control_message["control message"]
+    n_gnss_message["gnss message"]
     n_motor_guard["motor guard"]
     n_mower_mode["mower mode"]
     n_name_answer["name answer"]
@@ -35,6 +37,7 @@ flowchart TD
     n_console_driver["console driver"]
     n_encoder_driver["encoder driver"]
     n_flash_store["flash store"]
+    n_gnss_uart_driver["gnss uart driver"]
     n_motor_bus["motor bus"]
     n_motor_output_driver["motor output driver"]
   end
@@ -44,6 +47,7 @@ flowchart TD
     n_board_gpio["GPIO"]
     n_console_uart["UART0"]
     n_flash_spi["SPI0/1"]
+    n_gnss_uart["UART2"]
     n_motor_i2c["I2C0"]
   end
   n_product_functions ~~~ n_algorithms
@@ -61,6 +65,8 @@ flowchart TD
   n_control_task --- n_flash_store
   n_control_task --- n_certificate_keeper
   n_encoder_driver --- n_motor_bus
+  n_gnss_receiver --- n_gnss_message
+  n_gnss_receiver --- n_gnss_uart_driver
   n_link_encryption --- n_certificate_keeper
   n_link_server --- n_access_point_driver
   n_link_server --- n_link_encryption
@@ -82,6 +88,7 @@ flowchart TD
   n_test_runner --- n_test_sequence
   n_test_runner --- n_motion_control
   n_test_runner --- n_battery_monitor
+  n_test_runner --- n_gnss_receiver
   n_test_runner --- n_control_task
   n_test_runner --- n_console_driver
   n_test_runner --- n_button_driver
@@ -92,12 +99,13 @@ flowchart TD
   n_button_driver --- n_board_gpio
   n_console_driver --- n_console_uart
   n_flash_store --- n_flash_spi
+  n_gnss_uart_driver --- n_gnss_uart
   n_motor_bus --- n_motor_i2c
   n_motor_output_driver --- n_board_gpio
   classDef layer fill:none,stroke:#888,stroke-dasharray:3 3
   class n_product_functions,n_algorithms,n_drivers,n_communication layer
   classDef bus stroke:#58a6ff,stroke-width:2px
-  class n_wifi_sdio,n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_motor_i2c bus
+  class n_wifi_sdio,n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
   class n_flash_store,n_motion_control,n_battery_monitor,n_certificate_keeper,n_motor_bus,n_control_task large
 ```

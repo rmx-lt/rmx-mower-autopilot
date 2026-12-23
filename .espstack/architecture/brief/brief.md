@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. Later epics add the server link and positioning.
+The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. Later epics add the server link.
 
 ## Scenarios
 
@@ -87,11 +87,24 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The phone sends the new one over the link while the mower is idle.
 3. The mower checks it, stores it, and uses it from the next connection. The open link stays open.
 
+### SC-20 Position
+
+1. The mower starts and tells the GNSS module to send its measurements.
+2. The person types `status` and sees the quality of the position, the satellites, the accuracy, the speed and the direction. `status` does not show the place, because people copy it into public issues.
+3. The mower stands still. The direction is unknown.
+
+### SC-21 No satellites, or no module
+
+1. The antenna is covered or not connected. The quality becomes `none`, and the position is unknown.
+2. The module sends nothing. After 1 s the position is unknown, and never the last one that was known.
+3. The mower tells the module again and again to send. When it answers, the position comes back without help. Everything else works during all of this.
+
 ## Out of scope
 
 - Server link, MQTT, modem and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
-- Paths, positioning and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
+- The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
+- Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves no page.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.
 

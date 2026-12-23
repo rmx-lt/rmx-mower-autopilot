@@ -61,6 +61,18 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-052 | State and measurements | The controlling side gets the state on each change, the wheel speeds, blade and battery 5 times per second, and the events. |
 | F-REQ-053 | One side in control | The phone, the server and the tests over USB never drive at the same time. `stop` works from each of them at any time. |
 
+## Position
+
+The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/rmx-mower-autopilot/issues/71 and wiki Mower-Protocol §16, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-080 | Position | The mower knows the place of its antenna 10 times per second: latitude and longitude with 8 decimals, height, speed, satellites, accuracy, and the age of the corrections. All values of one reading come from the same measurement. |
+| F-REQ-081 | Quality | Each position has a quality: `none`, `single`, `dgps`, `rtk_float` or `rtk_fixed`. With `none`, the position is unknown. |
+| F-REQ-082 | Direction | The direction of movement is known while the antenna moves, and unknown while it stands still. |
+| F-REQ-083 | No false position | A damaged or cut message never changes the position. After 1 s without a good message, the position is unknown. |
+| F-REQ-084 | Module missing or restarted | Without the GNSS module, the rest of the firmware works. When the module starts later or again, the position comes back without help. |
+
 ## Quality
 
 | ID | Title | Requirement |

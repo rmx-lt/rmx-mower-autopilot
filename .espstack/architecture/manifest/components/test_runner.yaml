@@ -12,6 +12,7 @@ uses:
   - motion.h
   - motion_duty.h
   - battery.h
+  - gnss.h
   - control_local.h
   - console_driver.h
   - button_driver.h

@@ -28,6 +28,9 @@ flowchart TD
   subgraph n_wifi_chip["Wi-Fi chip"]
     a_wifi_chip_wifi_sdio["access point"]
   end
+  subgraph n_gnss_module["GNSS module"]
+    a_gnss_module_gnss_uart["position messages"]
+  end
   subgraph n_flash_memory["flash"]
     a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificate<br/>boot counter<br/>test record"]
   end
@@ -37,6 +40,7 @@ flowchart TD
     n_battery_adc["ADC1"]
     n_console_uart["UART0"]
     n_wifi_sdio["SDMMC slot 1"]
+    n_gnss_uart["UART2"]
     n_flash_spi["SPI0/1"]
     subgraph n_tests["tests"]
       n_test_command["test command"]
@@ -59,6 +63,12 @@ flowchart TD
       n_battery_monitor["battery monitor"]
       n_battery_level ~~~ n_battery_monitor
     end
+    subgraph n_positioning["positioning"]
+      n_gnss_message["gnss message"]
+      n_gnss_receiver["gnss receiver"]
+      n_gnss_message ~~~ n_gnss_receiver
+    end
+    n_gnss_link["gnss link"]
     n_console["console"]
     n_button["button"]
     n_motor_output["motor output"]
@@ -97,12 +107,14 @@ flowchart TD
   a_start_button_board_gpio --- n_board_gpio
   a_usb_bridge_console_uart --- n_console_uart
   a_wifi_chip_wifi_sdio --- n_wifi_sdio
+  a_gnss_module_gnss_uart --- n_gnss_uart
   a_flash_memory_flash_spi --- n_flash_spi
   n_wifi_sdio --- n_wifi
   n_battery_adc --- n_battery_voltage
   n_board_gpio --- n_button
   n_console_uart --- n_console
   n_flash_spi --- n_flash_storage
+  n_gnss_uart --- n_gnss_link
   n_motor_i2c --- n_motor_link
   n_board_gpio --- n_motor_output
   n_battery_voltage --- n_power
@@ -113,6 +125,7 @@ flowchart TD
   n_control --- n_flash_storage
   n_certificates --- n_control
   n_encoder --- n_motor_link
+  n_gnss_link --- n_positioning
   n_certificates --- n_link
   n_link --- n_wifi
   n_flash_storage --- n_link
@@ -125,19 +138,20 @@ flowchart TD
   n_motor_link --- n_motor_output
   n_drive --- n_tests
   n_power --- n_tests
+  n_positioning --- n_tests
   n_control --- n_tests
   n_console --- n_tests
   n_button --- n_tests
   n_flash_storage --- n_tests
   n_certificates --- n_tests
   classDef bus stroke:#58a6ff,stroke-width:2px
-  class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_flash_spi bus
+  class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_gnss_uart,n_flash_spi bus
   classDef driver stroke:#3fb950,stroke-width:2px
-  class n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_wifi driver
+  class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_control,n_link,n_certificates owner
+  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates owner
   classDef device fill:none,stroke:#888
-  class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_flash_memory,a_flash_memory_flash_spi device
+  class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi device
   classDef pad fill:none,stroke:none
   class p_n_test_command,p_n_control_message pad
 ```

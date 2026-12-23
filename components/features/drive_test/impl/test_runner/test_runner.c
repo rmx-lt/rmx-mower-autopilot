@@ -14,6 +14,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "gnss.h"
 #include "motion.h"
 #include "motion_duty.h"
 #include "storage_edit.h"
@@ -301,6 +302,19 @@ static void print_help(void)
            "cert                                     then the key and the certificates in PEM format, and the line end\n");
 }
 
+/* Without the place, because people copy the status into public issues. */
+static void print_position(void)
+{
+    static const char *const fix[] = {"none", "single", "dgps", "rtk_float", "rtk_fixed"};
+    gnss_position_t p;
+    gnss_read(&p);
+    printf("position: %s, %u satellites", fix[p.fix], p.satellites);
+    if (p.fix != GNSS_FIX_NONE) printf(", accuracy %.3f m, speed %.2f m/s", p.accuracy, p.speed);
+    if (!isnan(p.direction)) printf(", direction %.0f degrees", p.direction);
+    if (!isnan(p.correction_age)) printf(", corrections %.1f s old", p.correction_age);
+    printf("\n");
+}
+
 static void print_status(void)
 {
     motion_read(&s_motion);
@@ -310,6 +324,7 @@ static void print_status(void)
     printf("shaft turns: left %.2f, right %.2f, blade %.2f\n", s_motion.turns[0], s_motion.turns[1], s_motion.turns[2]);
     printf("top speed %.2f m/s, top turn rate %.2f rad/s\n", s_motion.top_speed, s_motion.top_turn_rate);
     printf("battery %.2f V, level %.0f %%\nbutton: %s\n", s_battery.average, s_battery.level, button ? button->name : "none");
+    print_position();
 }
 
 static void print_settings(void)
@@ -531,6 +546,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = battery_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = control_local_init();
+    if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();
     if (err != ESP_OK) return err;

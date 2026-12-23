@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -18,11 +19,14 @@ typedef enum {
 /* Comes from the task of the connection. After REFUSED or ENDED, only broker_session_close is useful. */
 typedef void (*broker_session_note_t)(broker_session_event_t event);
 
-/* Starts one login and returns at once. The texts must stay until the first event. False: no memory. */
-bool broker_session_open(const char *name, const char *certificate, const char *key, unsigned priority, uint32_t stack_size, broker_session_note_t note);
+/* A message on the topic mower/<name>/<end>, from the task of the connection. size is 0 if it was too long. */
+typedef void (*broker_session_receive_t)(const char *end, const char *data, size_t size);
 
-/* Keeps text on the topic mower/<name>/<end>. It can wait for the line. */
-bool broker_session_publish(const char *end, const char *text);
+/* Starts one login and returns at once. The texts must stay until the first event. False: no memory. */
+bool broker_session_open(const char *name, const char *certificate, const char *key, unsigned priority, uint32_t stack_size, broker_session_note_t note, broker_session_receive_t receive);
+
+/* Sends text to the topic mower/<name>/<end>. keep: the broker keeps it for who comes later. It can wait for the line. */
+bool broker_session_publish(const char *end, const char *text, bool keep);
 
 /* Says goodbye if it can. It can wait 20 s for a login that runs. */
 void broker_session_close(void);

@@ -30,6 +30,7 @@ FetchContent_Declare(cjson
     SOURCE_SUBDIR none)
 FetchContent_MakeAvailable(cjson)
 add_library(cjson STATIC ${cjson_SOURCE_DIR}/cJSON.c)
+target_compile_definitions(cjson PRIVATE CJSON_NESTING_LIMIT=16) # as in sdkconfig.defaults
 target_include_directories(cjson SYSTEM PUBLIC ${cjson_SOURCE_DIR})
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -60,6 +61,7 @@ add_test(NAME internet COMMAND test_firmware internet)
 add_test(NAME first_code COMMAND test_firmware first_code)
 add_test(NAME lost_answer COMMAND test_firmware lost_answer)
 add_test(NAME server COMMAND test_firmware server)
+add_test(NAME server_commands COMMAND test_firmware server_commands)
 add_test(NAME enrollment COMMAND test_firmware enrollment)
 add_test(NAME restart COMMAND test_firmware restart) # with the flash of the test before
 set_tests_properties(restart PROPERTIES DEPENDS enrollment)

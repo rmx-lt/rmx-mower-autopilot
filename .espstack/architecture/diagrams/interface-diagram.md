@@ -275,6 +275,7 @@ flowchart LR
   n_server_link_task --> h_broker_session
   n_server_link_task --> h_certificate_login
   n_server_link_task --> h_control
+  n_server_link_task --> h_control_receive
   n_server_link_task --> h_enrollment_login
   n_server_link_task --> h_internet
   n_server_link_task --> h_internet_clock

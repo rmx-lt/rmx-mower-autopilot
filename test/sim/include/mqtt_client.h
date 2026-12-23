@@ -12,6 +12,7 @@ typedef struct {
     esp_mqtt_client_handle_t client;
     const char *data, *topic;
     int data_len, total_data_len, topic_len;
+    bool retain;
     esp_mqtt_error_codes_t *error_handle;
 } esp_mqtt_event_t;
 typedef struct {

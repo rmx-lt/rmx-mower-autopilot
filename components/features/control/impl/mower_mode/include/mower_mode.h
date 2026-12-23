@@ -41,7 +41,11 @@ typedef struct {
     int64_t setpoint_us;
 } mower_mode_t;
 
-/* The caller checks first that the cause of a fault is gone. */
+/* DONE, NOT_IN_CONTROL or WRONG_MODE. modes: a bit for each mode that is good.
+ * without_control: the side does not matter */
+mower_mode_result_t mower_mode_allows(const mower_mode_t *m, int side, unsigned modes, bool without_control);
+
+/* The caller checks first that the mode allows the command, and that the cause of a fault is gone. */
 mower_mode_result_t mower_mode_obey(mower_mode_t *m, int side, mower_mode_command_t command);
 
 /* Call mower_mode_expire first. False if the setpoint is dropped. */

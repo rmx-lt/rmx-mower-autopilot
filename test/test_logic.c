@@ -141,19 +141,20 @@ static void battery_tests(void)
 
 static void mode_tests(void)
 {
-    enum { SERVER = 1, LINK = 2 };
+    enum { SERVER = 1, LINK = 2, IDLE = 1 << MOWER_MODE_IDLE, MANUAL = 1 << MOWER_MODE_MANUAL, FAULT = 1 << MOWER_MODE_FAULT };
     const int64_t s = 1000000;
     mower_mode_t m = {0};
-    CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_BLADE_ON) == MOWER_MODE_WRONG_MODE);
-    CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_CLEAR_FAULT) == MOWER_MODE_WRONG_MODE);
+    CHECK(mower_mode_allows(&m, LINK, IDLE, false) == MOWER_MODE_DONE);
+    CHECK(mower_mode_allows(&m, LINK, MANUAL | FAULT, false) == MOWER_MODE_WRONG_MODE);
     CHECK(!mower_mode_steer(&m, LINK, 1, 1, 0, s));
 
     /* The side that started controls. The other one can only stop. */
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START) == MOWER_MODE_DONE && m.control == LINK);
-    CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START) == MOWER_MODE_WRONG_MODE);
-    CHECK(mower_mode_obey(&m, SERVER, MOWER_MODE_MANUAL_START) == MOWER_MODE_NOT_IN_CONTROL);
-    CHECK(mower_mode_obey(&m, SERVER, MOWER_MODE_MANUAL_STOP) == MOWER_MODE_NOT_IN_CONTROL);
-    CHECK(mower_mode_obey(&m, SERVER, MOWER_MODE_BLADE_ON) == MOWER_MODE_NOT_IN_CONTROL);
+    CHECK(mower_mode_allows(&m, LINK, MANUAL, false) == MOWER_MODE_DONE && mower_mode_allows(&m, LINK, IDLE, false) == MOWER_MODE_WRONG_MODE);
+    CHECK(mower_mode_allows(&m, SERVER, MANUAL, false) == MOWER_MODE_NOT_IN_CONTROL);
+    CHECK(mower_mode_allows(&m, SERVER, IDLE, false) == MOWER_MODE_NOT_IN_CONTROL); /* before the wrong mode */
+    CHECK(mower_mode_allows(&m, SERVER, IDLE | MANUAL, true) == MOWER_MODE_DONE);
+    CHECK(mower_mode_allows(&m, SERVER, FAULT, true) == MOWER_MODE_WRONG_MODE);
     CHECK(!mower_mode_steer(&m, SERVER, 1, 1, 0, s) && !mower_mode_lose(&m, SERVER) && !mower_mode_lend(&m));
 
     /* Setpoints: in order, and the count starts again after a timeout. */
@@ -174,7 +175,7 @@ static void mode_tests(void)
     mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START);
     mower_mode_fail(&m);
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_STOP) == MOWER_MODE_DONE && m.mode == MOWER_MODE_FAULT);
-    CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_MANUAL_START) == MOWER_MODE_WRONG_MODE);
+    CHECK(mower_mode_allows(&m, LINK, IDLE, false) == MOWER_MODE_WRONG_MODE && mower_mode_allows(&m, LINK, FAULT, true) == MOWER_MODE_DONE);
     CHECK(mower_mode_obey(&m, LINK, MOWER_MODE_CLEAR_FAULT) == MOWER_MODE_DONE && m.mode == MOWER_MODE_IDLE);
 
     /* A test over USB keeps the others away until it ended, also after a stop. */

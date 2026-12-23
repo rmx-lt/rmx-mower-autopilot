@@ -19,9 +19,12 @@
 #define STATUS_TOPIC "mower/status/server"
 
 bool sim_broker_answers = true, sim_broker_refuses, sim_broker_false, sim_broker_server = true, sim_broker_kick;
+int sim_broker_lost_answers;
 int sim_broker_restarts, sim_broker_logins, sim_broker_refusals, sim_broker_states;
 
-static char s_name[80], s_status[16], s_state[4097];
+static char s_name[80], s_status[16], s_state[4097], s_answers[16384];
+static struct { char *text; bool kept; } s_commands[8];
+static int s_waiting;
 static TaskHandle_t s_task;
 
 struct sim_mqtt_client {
@@ -29,7 +32,7 @@ struct sim_mqtt_client {
     char name[80], will[112];
     void (*run)(void *, esp_event_base_t, int32_t, void *);
     enum { READY, LOGIN, CONNECTED, OVER } phase;
-    bool subscribed, told, server;
+    bool subscribed, told, server, reads_commands;
     int64_t since;
 };
 static esp_mqtt_client_handle_t s_client;
@@ -53,6 +56,31 @@ static void tell(int32_t id, int tls_error, const char *data)
     }
     s_client->run(NULL, "MQTT_EVENTS", id, &event);
 }
+
+static void give_command(const char *text, bool kept)
+{
+    char topic[112];
+    esp_mqtt_event_t event = {.client = s_client, .retain = kept, .data = text, .topic = topic};
+    event.topic_len = snprintf(topic, sizeof topic, "mower/%s/cmd", s_client->name);
+    event.total_data_len = strlen(text);
+    /* a long message comes in pieces, and only the first one has the topic */
+    for (int room = s_client->config.buffer.size - event.topic_len - 7, rest = event.total_data_len; rest > 0; rest -= event.data_len) {
+        event.data_len = rest < room ? rest : room;
+        s_client->run(NULL, "MQTT_EVENTS", MQTT_EVENT_DATA, &event);
+        event.data += event.data_len;
+        event.topic = NULL;
+        event.topic_len = 0;
+    }
+}
+
+void sim_broker_send(const char *json, bool kept)
+{
+    CHECK(s_waiting < 8);
+    s_commands[s_waiting].text = strdup(json);
+    s_commands[s_waiting++].kept = kept;
+}
+const char *sim_broker_answers_text(void) { return s_answers; }
+void sim_broker_clear(void) { s_answers[0] = 0; }
 
 static void end(void)
 {
@@ -106,7 +134,7 @@ static void login(void)
     sim_broker_logins++;
     sim_broker_kick = false;
     tell(MQTT_EVENT_CONNECTED, 0, NULL);
-    CHECK(s_client->subscribed && strcmp(s_status, "online") == 0);
+    CHECK(s_client->subscribed && s_client->reads_commands && strcmp(s_status, "online") == 0);
 }
 
 static void talk(void)
@@ -122,6 +150,11 @@ static void talk(void)
         }
         if (!s_client->told || s_client->server != sim_broker_server) tell(MQTT_EVENT_DATA, 0, sim_broker_server ? "online" : "offline");
         s_client->told = true;
+        for (int i = 0; i < s_waiting; i++) {
+            give_command(s_commands[i].text, s_commands[i].kept);
+            free(s_commands[i].text);
+        }
+        s_waiting = 0;
         s_client->server = sim_broker_server;
     }
 }
@@ -180,7 +213,15 @@ esp_err_t esp_mqtt_client_destroy(esp_mqtt_client_handle_t client)
 
 int esp_mqtt_client_subscribe_single(esp_mqtt_client_handle_t client, const char *topic, int qos)
 {
-    CHECK(strcmp(topic, STATUS_TOPIC) == 0 && qos == 1);
+    char commands[112];
+    snprintf(commands, sizeof commands, "mower/%s/cmd", client->name);
+    CHECK(qos == 1);
+    if (strcmp(topic, commands) == 0) {
+        CHECK(!client->subscribed); /* the server can send at once after "online" */
+        client->reads_commands = true;
+        return 1;
+    }
+    CHECK(strcmp(topic, STATUS_TOPIC) == 0);
     client->subscribed = true;
     return 1;
 }
@@ -192,17 +233,24 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic, 
         vTaskDelay(2000); /* as with full buffers */
         return 1;
     }
-    char expected[112];
+    char expected[112], answer[112];
     snprintf(expected, sizeof expected, "mower/%s/state", client->name);
-    CHECK(size == 0 && qos == 1 && retain == 1);
+    snprintf(answer, sizeof answer, "mower/%s/cmd/ack", client->name);
+    CHECK(size == 0 && qos == 1 && retain == (strcmp(topic, answer) != 0));
     if (strcmp(topic, client->will) == 0) {
         CHECK(strcmp(data, "online") == 0 || strcmp(data, "offline") == 0);
+        CHECK(client->reads_commands);
         strcpy(s_status, data);
     } else {
-        CHECK(strcmp(topic, expected) == 0 && strlen(data) <= 4096);
+        CHECK((!retain || strcmp(topic, expected) == 0) && strlen(data) <= 4096);
         cJSON *json = cJSON_Parse(data);
         CHECK(json);
         cJSON_Delete(json);
+        if (!retain) {
+            if (sim_broker_lost_answers > 0) sim_broker_lost_answers--;
+            else CHECK(strlen(s_answers) + strlen(data) + 2 < sizeof s_answers && strcat(strcat(s_answers, data), "\n"));
+            return 1;
+        }
         strcpy(s_state, data);
         sim_broker_states++;
     }

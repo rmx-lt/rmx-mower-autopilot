@@ -14,17 +14,20 @@
 #define KEEP_ALIVE_S 15
 #define WAIT_MS 20000
 #define TOPIC_SIZE 112
-/* The connection takes about 65 KB while it opens. The rest is for a new connection of the direct link, which needs 80 KB. */
-#define MEMORY_NEEDED 145000
+#define MAX_RECEIVED (4096 + 256) /* the longest message of the contract with its topic */
+/* The connection takes about 68 KB while it opens. The rest is for a new connection of the direct link, which needs 80 KB. */
+#define MEMORY_NEEDED 148000
 
 typedef struct {
     esp_mqtt_client_handle_t client;
     broker_session_note_t note;
+    broker_session_receive_t receive;
     bool connected, refused;
     char name[]; /* of the mower */
 } session_t;
 
 static const char *TAG = "server";
+static const char *const s_topics[] = {"cmd"}; /* that the mower reads, after mower/<name>/ */
 static session_t *s_session;
 static int (*s_verify)(void *, mbedtls_x509_crt *, int, uint32_t *); /* the check of ESP-IDF against the stored root certificates */
 static uint32_t s_wrong; /* of the certificates of the broker */
@@ -50,11 +53,32 @@ static esp_err_t attach_roots(void *config)
     return ESP_OK;
 }
 
-static bool publish(const char *end, const char *text)
+static bool publish(const char *end, const char *text, bool keep)
 {
     char topic[TOPIC_SIZE];
     snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, end);
-    return esp_mqtt_client_publish(s_session->client, topic, text, 0, 1, 1) >= 0;
+    return esp_mqtt_client_publish(s_session->client, topic, text, 0, 1, keep) >= 0;
+}
+
+static void subscribe(void)
+{
+    char topic[TOPIC_SIZE];
+    for (size_t i = 0; i < sizeof s_topics / sizeof *s_topics; i++) {
+        snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i]);
+        esp_mqtt_client_subscribe_single(s_session->client, topic, 1);
+    }
+}
+
+/* A message that the broker kept is old: it must not run at each login. */
+static void take_message(const esp_mqtt_event_t *event)
+{
+    char topic[TOPIC_SIZE];
+    for (size_t i = 0; !event->retain && i < sizeof s_topics / sizeof *s_topics; i++) {
+        const int length = snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i]);
+        if (event->topic_len != length || memcmp(event->topic, topic, length) != 0) continue;
+        const bool whole = event->data && event->data_len == event->total_data_len;
+        s_session->receive(s_topics[i], whole ? event->data : "", whole ? event->data_len : 0);
+    }
 }
 
 static void hear(const esp_mqtt_event_t *event)
@@ -74,11 +98,15 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     switch (id) {
     case MQTT_EVENT_CONNECTED:
         s_session->connected = true;
-        publish("status", "online");
+        subscribe(); /* first: the server can send as soon as it sees the mower */
+        publish("status", "online", true);
         esp_mqtt_client_subscribe_single(event->client, SERVER_STATUS, 1);
         s_session->note(BROKER_SESSION_CONNECTED);
         break;
-    case MQTT_EVENT_DATA: hear(event); break;
+    case MQTT_EVENT_DATA:
+        hear(event);
+        take_message(event);
+        break;
     case MQTT_EVENT_ERROR:
         s_session->refused = !s_session->connected && s_accepted && event->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT &&
                              is_refusal(event->error_handle->esp_tls_stack_err);
@@ -91,12 +119,13 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
-bool broker_session_open(const char *name, const char *certificate, const char *key, unsigned priority, uint32_t stack_size, broker_session_note_t note)
+bool broker_session_open(const char *name, const char *certificate, const char *key, unsigned priority, uint32_t stack_size, broker_session_note_t note, broker_session_receive_t receive)
 {
     if (s_session || esp_get_free_heap_size() < MEMORY_NEEDED) return false;
     session_t *session = calloc(1, sizeof *session + strlen(name) + 1);
     if (!session) return false;
     session->note = note;
+    session->receive = receive;
     strcpy(session->name, name);
     char topic[TOPIC_SIZE];
     snprintf(topic, sizeof topic, "mower/%s/status", name);
@@ -113,7 +142,7 @@ bool broker_session_open(const char *name, const char *certificate, const char *
         .network.timeout_ms = WAIT_MS,
         .task.priority = priority,
         .task.stack_size = stack_size,
-        .buffer.size = 1024,
+        .buffer.size = MAX_RECEIVED,
         .buffer.out_size = 2048,
     };
     s_accepted = false;
@@ -128,12 +157,12 @@ bool broker_session_open(const char *name, const char *certificate, const char *
     return false;
 }
 
-bool broker_session_publish(const char *end, const char *text) { return s_session && s_session->connected && publish(end, text); }
+bool broker_session_publish(const char *end, const char *text, bool keep) { return s_session && s_session->connected && publish(end, text, keep); }
 
 void broker_session_close(void)
 {
     if (!s_session) return;
-    if (s_session->connected) publish("status", "offline"); /* the broker keeps the last will to itself after a goodbye */
+    if (s_session->connected) publish("status", "offline", true); /* the broker keeps the last will to itself after a goodbye */
     esp_mqtt_client_stop(s_session->client);
     esp_mqtt_client_destroy(s_session->client);
     free(s_session);

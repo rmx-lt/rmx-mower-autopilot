@@ -173,7 +173,7 @@ The range outdoors is not measured yet.
 
 The link is at `wss://<name in the certificate>/link`, port 443. Its messages are the ones of [Mower-Protocol](Mower-Protocol#17-direct-link-wi-fi), and the rules are there. What this firmware adds:
 
-- It supports the modes `idle`, `manual` and `fault`. The server link is not built yet, so the only sides that can drive are the direct link and the tests over USB.
+- It supports the modes `idle`, `manual` and `fault`. Only the direct link and the tests over USB can drive. Setpoints from the server follow in [rmx-mower-autopilot#86](https://github.com/rmx-lt/rmx-mower-autopilot/issues/86).
 - While a test runs over USB, the button counts down, or `log` prints, `manual_start` fails with `failed`. `stop` over the link ends the test and the countdown.
 - While the link drives, `run`, `set` and `log` over USB answer `busy`. `stop` over USB and the BOOT button end the mode `manual`.
 - `blade` with `on: true` fails with `failed` while no setpoints arrive, because the blade runs only together with them.
@@ -334,11 +334,19 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - After a failed or lost login, it waits 2 s, 4 s, 8 s and so on, up to 60 s, and up to 5 minutes after a refused login. The waiting time starts again from 2 s only after a connection of 2 minutes. So two mowers with the same name do not push each other out without a pause. When the internet comes back, or a new certificate is stored, the next login comes at once.
 - While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
-- The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, which the mower does not read.
-- Only the status and the state go to the server. Commands follow in [rmx-mower-autopilot#79](https://github.com/rmx-lt/rmx-mower-autopilot/issues/79).
-- With less than 145 KB of free memory, the mower does not log in. The connection takes about 65 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
+- The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, not even `stop`. This firmware answers `ota` with `unknown_cmd` until the update is built.
+- The mower reads `cmd` and answers on `cmd/ack`. The status, the state and these answers go to the server, but no telemetry and no events yet.
+- `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
+- The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
+- With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
 
 The tests ran on a computer, with the real server and a real Mosquitto with the access rules of the server: login, refused login, restart of the server and of the broker, lost line, and a second mower with the same name. After a lost line, the server showed the mower as offline after 22 s.
+
+The commands ran in the same way, with a copy of the firmware that reports version 0.5, because the server sends no command to version 0.4. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
+
+### How a command is handled
+
+Every connection gives its commands to `control`, and only carries the messages. The table in `control_message` says for each command who can send it, in which modes, and if the sender must be in control. To add a command, add a line to that table and its work in `control_task`. The order of the errors is the one of [Mower-Protocol §5.1](Mower-Protocol#51-the-same-commands-on-every-connection).
 
 ## Check the GNSS module
 

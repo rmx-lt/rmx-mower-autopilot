@@ -2,6 +2,7 @@
 #include <string.h>
 #include "battery_level.h"
 #include "bridge_frame.h"
+#include "cJSON.h"
 #include "certificate_check.h"
 #include "certificate_request.h"
 #include "check.h"
@@ -11,6 +12,7 @@
 #include "mbedtls/x509_csr.h"
 #include "gnss_message.h"
 #include "gnss_seal.h"
+#include "metric_table.h"
 #include "motor_guard.h"
 #include "mower_mode.h"
 #include "name_answer.h"
@@ -646,6 +648,63 @@ static void server_state_tests(void)
     CHECK(server_state_is_due(&s, 0));
 }
 
+/* The server reads the catalogue again only with a new revision. After a change of the table, raise REVISION in metric_table.c, and put the new
+ * numbers here. */
+#define CATALOGUE_REVISION 1
+#define CATALOGUE_CHECKSUM 3189543848u
+
+static void metric_tests(void)
+{
+    static const char *const required[] = {"name", "label", "description", "unit", "kind", "type", "period", "rates", "chart"};
+    uint32_t checksum = 2166136261u;
+    int metrics = 0, parts = 0;
+    for (; metric_table_part(parts); parts++) {
+        char *text = metric_table_write_part(parts);
+        CHECK(text && strlen(text) <= 4096);
+        for (const char *c = text; *c; c++) checksum = (checksum ^ (uint8_t)*c) * 16777619u;
+        cJSON *part = cJSON_Parse(text);
+        CHECK(cJSON_GetObjectItem(part, "revision")->valueint == CATALOGUE_REVISION);
+        const cJSON *list = cJSON_GetObjectItem(part, "metrics"), *m;
+        CHECK(parts == 0 ? !list : cJSON_GetArraySize(list) > 0 && cJSON_IsString(cJSON_GetObjectItem(part, "label")));
+        cJSON_ArrayForEach(m, list) {
+            for (size_t i = 0; i < sizeof required / sizeof *required; i++) CHECK(cJSON_GetObjectItem(m, required[i]));
+            metrics++;
+        }
+        cJSON_Delete(part);
+        free(text);
+    }
+    CHECK(metrics == METRIC_TABLE_METRICS + 2 && !metric_table_part(parts + 1)); /* and the two families of the topics */
+    if (checksum != CATALOGUE_CHECKSUM) fprintf(stderr, "the catalogue has the checksum %uu\n", checksum);
+    CHECK(checksum == CATALOGUE_CHECKSUM);
+    char *index = metric_table_write_part(0);
+    cJSON *root = cJSON_Parse(index);
+    CHECK(cJSON_GetArraySize(cJSON_GetObjectItem(root, "parts")) == parts - 1);
+    cJSON_Delete(root);
+    free(index);
+
+    double value[METRIC_TABLE_METRICS];
+    for (int i = 0; i < METRIC_TABLE_METRICS; i++) value[i] = NAN;
+    value[METRIC_TABLE_LONGITUDE] = -25.123456789;
+    value[METRIC_TABLE_FIX] = 4;
+    value[METRIC_TABLE_BLADE_ON] = 1;
+    char *text = metric_table_write_telemetry(7, 1794650000.25, 1u << METRIC_TABLE_LATITUDE | 1u << METRIC_TABLE_LONGITUDE | 1u << METRIC_TABLE_FIX | 1u << METRIC_TABLE_BLADE_ON,
+                                              value, &(metric_table_topic_t){"cmd/ack", "up", 4000000000u}, 1);
+    CHECK(strcmp(text, "{\"time\":1794650000.250,\"boot\":7,\"metrics\":{\"position.lat\":null,\"position.lon\":-25.12345679,\"gnss.fix\":4,\"blade.on\":true,"
+                       "\"usage.mqtt.up.cmd/ack\":4000000000}}") == 0);
+    free(text);
+    text = metric_table_write_telemetry(7, 0, 0, value, NULL, 0);
+    CHECK(strcmp(text, "{\"time\":null,\"boot\":7,\"metrics\":{}}") == 0);
+    free(text);
+
+    /* The longest message: each metric, and 24 topics in both directions */
+    metric_table_topic_t topics[48];
+    for (int i = 0; i < 48; i++) topics[i] = (metric_table_topic_t){"mower/status/server", "down", 4000000000u};
+    for (int i = 0; i < METRIC_TABLE_METRICS; i++) value[i] = 4294967295.0;
+    text = metric_table_write_telemetry(4294967295u, 1794650000.25, (1u << METRIC_TABLE_METRICS) - 1, value, topics, 48);
+    CHECK(text && strlen(text) <= 4096);
+    free(text);
+}
+
 int main(void)
 {
     CHECK(psa_crypto_init() == PSA_SUCCESS);
@@ -662,6 +721,7 @@ int main(void)
     message_tests();
     code_state_tests();
     server_state_tests();
+    metric_tests();
     page_tests();
     name_tests();
     gnss_tests();

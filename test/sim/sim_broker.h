@@ -15,6 +15,11 @@ bool sim_broker_has_mower(void);
 const char *sim_broker_name(void);   /* of the last login */
 const char *sim_broker_status(void); /* the kept message */
 const char *sim_broker_state(void);  /* the kept message */
+const char *sim_broker_part(const char *name); /* the kept part of the catalogue, or NULL */
+extern int sim_broker_parts;                   /* so many parts came */
+extern int sim_broker_telemetry_bytes;         /* the MQTT packets of the telemetry */
+const char *sim_broker_telemetry(void);        /* since the last call of sim_broker_clear_telemetry */
+void sim_broker_clear_telemetry(void);
 
 /* Sends a command. kept: the broker has it from an earlier time. */
 void sim_broker_send(const char *json, bool kept);

@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 #include <sys/time.h>
 #define IPPROTO_TCP 6
 #define TCP_NODELAY 1
@@ -9,6 +10,14 @@ struct ifreq { char ifr_name[6]; };
 struct linger { int l_onoff, l_linger; };
 int sim_setsockopt(int fd, int level, int name, const void *value, unsigned size);
 #define setsockopt sim_setsockopt
+#define AF_INET 2
+#define AF_INET6 10
+typedef unsigned socklen_t;
+struct sockaddr { int family; };
+struct sockaddr_in { int sin_family; struct { uint32_t s_addr; } sin_addr; };
+struct sockaddr_in6 { int sin6_family; uint8_t sin6_addr[16]; };
+int sim_getpeername(int fd, struct sockaddr *out, socklen_t *size);
+#define getpeername sim_getpeername
 #undef FD_ZERO
 #undef FD_SET
 #undef F_GETFL

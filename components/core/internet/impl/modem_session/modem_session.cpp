@@ -13,12 +13,14 @@
 #include "esp_log.h"
 #include "esp_modem_config.h"
 #include "esp_netif.h"
+#include "esp_netif_net_stack.h"
 #include "esp_netif_ppp.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gateway_link_data.h"
+#include "lwip/ip4.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 
@@ -110,8 +112,31 @@ private:
 esp_netif_t *s_netif;
 std::unique_ptr<esp_modem::DCE> s_dce;
 bool s_channels, s_dialed;
+std::atomic<netif *> s_counted; /* the network of the modem */
+netif_output_fn s_output;
+std::atomic<uint32_t> s_sent, s_received;
+
+err_t send_counted(netif *to, pbuf *packet, const ip4_addr_t *address)
+{
+    s_sent += packet->tot_len;
+    return s_output(to, packet, address);
+}
 
 } // namespace
+
+/* PPP gives its packets directly to this function of lwIP, so only the linker can put a count between them. */
+extern "C" err_t __real_ip4_input(pbuf *packet, netif *from);
+extern "C" err_t __wrap_ip4_input(pbuf *packet, netif *from)
+{
+    if (from == s_counted) s_received += packet->tot_len;
+    return __real_ip4_input(packet, from);
+}
+
+void modem_session_count(uint32_t *sent, uint32_t *received)
+{
+    *sent = s_sent;
+    *received = s_received;
+}
 
 static void note(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -142,6 +167,10 @@ bool modem_session_open(void)
     const esp_netif_config_t network = ESP_NETIF_DEFAULT_PPP();
     s_netif = esp_netif_new(&network);
     if (!s_netif) return false;
+    auto *const counted = static_cast<netif *>(esp_netif_get_netif_impl(s_netif));
+    s_output = counted->output;
+    counted->output = send_counted;
+    s_counted = counted;
     try {
         esp_modem_dte_config_t dte = {};
         dte.dte_buffer_size = DTE_BUFFER;
@@ -233,6 +262,7 @@ bool modem_session_close(void)
         in_command_mode = modem_session_answers();
         s_dce.reset();
     }
+    s_counted = nullptr;
     if (s_netif) esp_netif_destroy(s_netif);
     s_netif = nullptr;
     s_channels = s_dialed = false;

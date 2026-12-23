@@ -32,6 +32,7 @@
 #define OPEN_WAIT_MS 3000
 #define OPEN_WAIT_BUSY_MS 200 /* the setpoints of the open link wait meanwhile, and after 400 ms the motors stop */
 #define PRESENT_US 1500000 /* a client answers each ping */
+#define SIGNAL_US 9000000 /* control asks every 10 s */
 #define ASK_AGAIN_US 1000000 /* the server has room for 6 requests, and a close must always fit */
 
 _Static_assert(sizeof((struct ifreq *)0)->ifr_name == ACCESS_POINT_INTERFACE_SIZE, "the name fits");
@@ -40,6 +41,8 @@ static const char *TAG = "link";
 static httpd_handle_t s_server;
 static QueueHandle_t s_queue; /* texts for the client, each one allocated */
 static atomic_bool s_asked;
+static atomic_int s_signal; /* of the client, in dBm. 0: not known */
+static atomic_uint s_address; /* of the client, IPv4 */
 
 /* Only the server task uses these. */
 static int s_client = -1;
@@ -150,12 +153,25 @@ static esp_err_t check_origin(httpd_req_t *request)
     return ESP_FAIL;
 }
 
+/* The server listens for IPv6, so an IPv4 address is in the last 4 bytes. */
+static uint32_t read_address(int fd)
+{
+    struct sockaddr_in6 from = {0};
+    socklen_t size = sizeof from;
+    if (getpeername(fd, (struct sockaddr *)&from, &size) != 0) return 0;
+    if (from.sin6_family == AF_INET) return ((struct sockaddr_in *)&from)->sin_addr.s_addr;
+    uint32_t address;
+    memcpy(&address, (const uint8_t *)&from.sin6_addr + 12, sizeof address);
+    return address;
+}
+
 static esp_err_t take_client(httpd_req_t *request)
 {
     replace_client();
     s_client = httpd_req_to_sockfd(request);
     /* Without it, TCP holds a small message back until the client confirms the one before, up to 0.2 s. */
     setsockopt(s_client, IPPROTO_TCP, TCP_NODELAY, &(int){1}, sizeof(int));
+    s_address = read_address(s_client);
     s_heard_us = esp_timer_get_time();
     s_ping_us = s_heard_us;
     ESP_LOGI(TAG, "link open");
@@ -207,10 +223,20 @@ static void close_socket(httpd_handle_t server, int fd)
     close(fd);
 }
 
+static void read_signal(void *arg) { s_signal = access_point_driver_ioctl_signal(s_address); }
+
 static void tell_condition(control_connection_t *out)
 {
+    static int64_t asked_us;
     const int clients = access_point_driver_ioctl_clients();
-    *out = (control_connection_t){.up = clients >= 0, .clients = clients > 0 ? clients : 0};
+    const int64_t now = esp_timer_get_time();
+    if (clients <= 0) {
+        s_signal = 0;
+    } else if (now - asked_us >= SIGNAL_US) {
+        asked_us = now;
+        page_server_run(read_signal); /* it waits for the Wi-Fi chip, and the motors wait for this function */
+    }
+    *out = (control_connection_t){.up = clients >= 0, .clients = clients > 0 ? clients : 0, .signal_dbm = s_signal};
 }
 
 esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)

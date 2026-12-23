@@ -6,6 +6,7 @@
 #include "certificate_edit.h"
 #include "control.h"
 #include "control_borrow.h"
+#include "control_catalogue.h"
 #include "control_connection.h"
 #include "control_local.h"
 #include "control_message.h"
@@ -25,6 +26,7 @@
 #include "internet.h"
 #include "internet_clock.h"
 #include "internet_motors.h"
+#include "metric_table.h"
 #include "motion.h"
 #include "mower_mode.h"
 #include "storage_boot.h"
@@ -36,6 +38,9 @@
 
 #define TICK_MS 20
 #define TICKS_PER_TELEMETRY 10
+#define TICKS_PER_SECOND (1000 / TICK_MS)
+#define IDLE_PERIOD_S 10
+#define TOPICS 24
 #define RESTART_US 1000000 /* the answer reaches the other side before the connections end */
 #define SETPOINT_AGE_S 1
 #define MEASURE_US 10000000
@@ -80,6 +85,9 @@ static shown_t s_shown;
 static motion_status_t s_motion;
 static battery_status_t s_battery;
 static system_meter_t *s_meter; /* the last measurement, or NULL */
+static storage_fill_t s_fill;
+static unsigned s_second; /* of the telemetry for the server. 0: each metric is due */
+static uint32_t s_told[TOPICS][2]; /* the bytes up and down of each topic in the last telemetry */
 static control_connection_read_t s_connection[CONTROL_SIDES];
 static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
 
@@ -149,40 +157,116 @@ static void send_changes(void)
     send_state(CONTROL_NONE);
 }
 
-static control_message_position_t read_position(bool backward)
+static void measure_position(double out[METRIC_TABLE_METRICS], bool backward)
 {
     gnss_position_t p;
     gnss_read(&p);
-    return (control_message_position_t){
-        .latitude = p.latitude,
-        .longitude = p.longitude,
-        .heading = backward ? fmodf(p.direction + 180, 360) : p.direction,
-        .height = p.height,
-        .speed = p.speed,
-        .accuracy = p.accuracy,
-        .correction_age = p.correction_age,
-        .fix = p.answers ? (int)p.fix : -1,
-        .satellites = p.answers ? (int)p.satellites : -1,
-    };
+    out[METRIC_TABLE_LATITUDE] = p.latitude;
+    out[METRIC_TABLE_LONGITUDE] = p.longitude;
+    out[METRIC_TABLE_HEADING] = backward ? fmodf(p.direction + 180, 360) : p.direction;
+    out[METRIC_TABLE_HEIGHT] = p.height;
+    out[METRIC_TABLE_GROUND_SPEED] = p.speed;
+    out[METRIC_TABLE_FIX] = p.answers ? (double)p.fix : NAN;
+    out[METRIC_TABLE_SATELLITES] = p.answers ? (double)p.satellites : NAN;
+    out[METRIC_TABLE_ACCURACY] = p.accuracy;
+    out[METRIC_TABLE_CORRECTION_AGE] = p.correction_age;
 }
 
-static void send_telemetry(void)
+static void measure_drive(double out[METRIC_TABLE_METRICS])
 {
     const float around = PI * storage_settings_get(SETTING_WHEEL_DIAMETER), ratio = storage_settings_get(SETTING_WHEEL_RATIO);
     const float left = s_motion.speed[MOTION_LEFT] / ratio, right = s_motion.speed[MOTION_RIGHT] / ratio;
+    measure_position(out, left + right < 0);
+    out[METRIC_TABLE_LEFT_SPEED] = left * around;
+    out[METRIC_TABLE_RIGHT_SPEED] = right * around;
+    out[METRIC_TABLE_LEFT_RPM] = left * 60;
+    out[METRIC_TABLE_RIGHT_RPM] = right * 60;
+    out[METRIC_TABLE_BLADE_ON] = s_mode.test == MOWER_MODE_NO_TEST ? s_mode.blade : s_motion.duty[MOTION_BLADE] != 0;
+    out[METRIC_TABLE_BLADE_RPM] = s_motion.speed[MOTION_BLADE] * 60;
+}
+
+static double signal(int dbm) { return dbm ? dbm : NAN; }
+
+static void measure_network(double out[METRIC_TABLE_METRICS])
+{
     internet_status_t internet;
     internet_read(&internet);
-    const control_message_telemetry_t telemetry = {
-        .boot = storage_boot_count(),
-        .position = read_position(left + right < 0),
-        .volts = s_battery.average,
-        .level = s_battery.level,
-        .speed = {left * around, right * around},
-        .rpm = {left * 60, right * 60, s_motion.speed[MOTION_BLADE] * 60},
-        .blade = s_mode.test == MOWER_MODE_NO_TEST ? s_mode.blade : s_motion.duty[MOTION_BLADE] != 0,
-        .signal_dbm = internet.signal_dbm,
-    };
-    send(CONTROL_NONE, "telemetry", control_message_write_telemetry(&telemetry, clock_now()));
+    out[METRIC_TABLE_SIGNAL] = signal(internet.signal_dbm);
+    out[METRIC_TABLE_SENT] = internet.sent;
+    out[METRIC_TABLE_RECEIVED] = internet.received;
+}
+
+static void measure_system(double out[METRIC_TABLE_METRICS])
+{
+    for (int i = METRIC_TABLE_LOAD; i <= METRIC_TABLE_TEMPERATURE; i++) out[i] = NAN;
+    if (!s_meter) return;
+    const system_meter_memory_t m = s_meter->internal;
+    out[METRIC_TABLE_LOAD] = (s_meter->load[0] + s_meter->load[1]) / 2;
+    out[METRIC_TABLE_LOAD_0] = s_meter->load[0];
+    out[METRIC_TABLE_LOAD_1] = s_meter->load[1];
+    out[METRIC_TABLE_MEMORY_FREE] = m.free;
+    out[METRIC_TABLE_MEMORY_MIN_FREE] = m.min_free;
+    out[METRIC_TABLE_MEMORY_LARGEST] = m.largest;
+    out[METRIC_TABLE_MEMORY_USED] = 100 - 100.0 * m.free / m.total;
+    out[METRIC_TABLE_SETTINGS_USED] = s_fill.settings;
+    out[METRIC_TABLE_TEMPERATURE] = s_meter->temperature;
+}
+
+/* Only the topics that carried something since the last time: most of them carry one message for each connection. */
+static unsigned count_topics(metric_table_topic_t out[2 * TOPICS])
+{
+    control_connection_t server = {0};
+    if (s_connection[CONTROL_SERVER]) s_connection[CONTROL_SERVER](&server);
+    unsigned count = 0;
+    const char *topic;
+    uint32_t now[2];
+    for (unsigned i = 0; server.count && i < TOPICS && server.count(i, &topic, &now[0], &now[1]); i++) {
+        for (int down = 0; down < 2; down++) {
+            if (now[down] == s_told[i][down]) continue;
+            s_told[i][down] = now[down];
+            out[count++] = (metric_table_topic_t){topic, down ? "down" : "up", now[down]};
+        }
+    }
+    return count;
+}
+
+/* The same metrics each time: a person who drives sees them at once. */
+static void tell_link(void)
+{
+    static const uint32_t due = ((1U << METRIC_TABLE_LOAD) - 1) | 1U << METRIC_TABLE_SIGNAL;
+    double value[METRIC_TABLE_METRICS];
+    if (!s_send[CONTROL_LINK]) return;
+    measure_drive(value);
+    value[METRIC_TABLE_VOLTS] = s_battery.average;
+    value[METRIC_TABLE_LEVEL] = s_battery.level;
+    measure_network(value);
+    send(CONTROL_LINK, "telemetry", metric_table_write_telemetry(storage_boot_count(), clock_now(), due, value, NULL, 0));
+}
+
+/* Each metric at its period, and in idle each 10 s or later. */
+static void tell_server(void)
+{
+    double value[METRIC_TABLE_METRICS];
+    metric_table_topic_t topics[2 * TOPICS];
+    if (!s_send[CONTROL_SERVER]) return;
+    const unsigned second = s_second++;
+    uint32_t due = 0;
+    for (unsigned i = 0; i < METRIC_TABLE_METRICS; i++) {
+        unsigned period = metric_table_period(i);
+        if (s_mode.mode == MOWER_MODE_IDLE && period < IDLE_PERIOD_S) period = IDLE_PERIOD_S;
+        if (second % period == 0) due |= 1U << i;
+    }
+    if (!due) return;
+    measure_drive(value);
+    value[METRIC_TABLE_VOLTS] = s_battery.average;
+    value[METRIC_TABLE_LEVEL] = s_battery.level;
+    measure_network(value);
+    measure_system(value);
+    control_connection_t wifi = {0};
+    if (due & 1U << METRIC_TABLE_PHONE_SIGNAL && s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
+    value[METRIC_TABLE_PHONE_SIGNAL] = signal(wifi.signal_dbm);
+    const unsigned count = due & 1U << METRIC_TABLE_SENT ? count_topics(topics) : 0;
+    send(CONTROL_SERVER, "telemetry", metric_table_write_telemetry(storage_boot_count(), clock_now(), due, value, topics, count));
 }
 
 static void expire(int64_t now)
@@ -326,8 +410,7 @@ static control_message_heap_t heap(system_meter_memory_t m) { return (control_me
 static char *write_memory(void)
 {
     const control_message_heap_t internal = heap(s_meter->internal), external = heap(s_meter->external);
-    const storage_fill_t fill = storage_fill_read();
-    return control_message_write_memory(&internal, &external, fill.settings, fill.identity);
+    return control_message_write_memory(&internal, &external, s_fill.settings, s_fill.identity);
 }
 
 static char *write_network(void)
@@ -495,7 +578,9 @@ static void measure(void)
     next = esp_timer_get_time() + MEASURE_US;
     system_meter_t *now = system_meter_read();
     if (!now) return;
+    const storage_fill_t fill = storage_fill_read();
     lock();
+    s_fill = fill;
     system_meter_t *old = s_meter;
     s_meter = now;
     unlock();
@@ -516,7 +601,8 @@ static void run(void *arg)
         const bool restart = restart_is_due();
         save_limits();
         send_changes();
-        if (tick % TICKS_PER_TELEMETRY == 0) send_telemetry();
+        if (tick % TICKS_PER_TELEMETRY == 0) tell_link();
+        if (tick % TICKS_PER_SECOND == 0) tell_server();
         control_wake_t wake_side[CONTROL_SIDES];
         memcpy(wake_side, s_wake, sizeof wake_side);
         unlock();
@@ -561,6 +647,12 @@ esp_err_t control_receive_init(void) { return control_init(); }
 
 esp_err_t control_connection_init(void) { return control_init(); }
 
+esp_err_t control_catalogue_init(void) { return control_init(); }
+
+const char *control_catalogue_part(unsigned n) { return metric_table_part(n); }
+
+char *control_catalogue_write(unsigned n) { return metric_table_write_part(n); }
+
 void control_connection_watch(control_side_t side, control_connection_read_t read)
 {
     lock();
@@ -573,6 +665,10 @@ void control_open(control_side_t side, control_send_t send_message, control_wake
     lock();
     s_send[side] = send_message;
     s_wake[side] = wake;
+    if (side == CONTROL_SERVER) {
+        s_second = 0;
+        memset(s_told, 0, sizeof s_told); /* the last telemetry can be lost with the connection */
+    }
     send_state(side);
     unlock();
 }

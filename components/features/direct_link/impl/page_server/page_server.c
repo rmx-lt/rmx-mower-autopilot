@@ -7,6 +7,8 @@
 #define STACK 6144
 #define MAX_SOCKETS 3
 
+static httpd_handle_t s_server;
+
 static esp_err_t send_page(httpd_req_t *request)
 {
     char *page = enrollment_page_open();
@@ -19,8 +21,7 @@ static esp_err_t send_page(httpd_req_t *request)
 
 esp_err_t page_server_start(struct ifreq *network, unsigned priority)
 {
-    static httpd_handle_t server;
-    if (server) return ESP_OK;
+    if (s_server) return ESP_OK;
     esp_err_t err = enrollment_page_init();
     if (err != ESP_OK) return err;
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
@@ -33,7 +34,12 @@ esp_err_t page_server_start(struct ifreq *network, unsigned priority)
     config.lru_purge_enable = true;
     config.recv_wait_timeout = 1;
     config.send_wait_timeout = 1;
-    err = httpd_start(&server, &config);
+    err = httpd_start(&s_server, &config);
     static const httpd_uri_t page = {.uri = "/", .method = HTTP_GET, .handler = send_page};
-    return err == ESP_OK ? httpd_register_uri_handler(server, &page) : err;
+    return err == ESP_OK ? httpd_register_uri_handler(s_server, &page) : err;
+}
+
+void page_server_run(void (*work)(void *))
+{
+    if (s_server) httpd_queue_work(s_server, work, NULL);
 }

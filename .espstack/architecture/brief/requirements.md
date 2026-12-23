@@ -36,7 +36,6 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-024 | Start without USB | The button starts a selected sequence after 5 s. |
 | F-REQ-025 | Modem test | One command over USB tests the gateway board and the modem: the modem answers `AT`, and about 100 KB go to the modem and come back without a wrong or lost byte. A text of the modem is never shown, because it can hold its identity. The internet connection pauses during the test and comes back by itself. |
 | F-REQ-026 | Break the internet connection | Commands over USB switch the radio of the modem off and on, and switch the modem off, so that the repair can be tested without touching the antenna. |
-| F-REQ-027 | Refused login | Commands over USB act as a refused login and as one that works, so that the way to new certificates can be tested without the server. |
 
 ## Storage
 
@@ -108,7 +107,7 @@ The agent wrote these requirements, F-REQ-026 and F-REQ-046 on 2026-12-23 from h
 
 ## Certificates by one-time code
 
-The agent wrote these requirements and F-REQ-027 and changed F-REQ-044 on 2026-12-23 from wiki Mower-Protocol §18 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/77, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+The agent wrote these requirements and changed F-REQ-044 on 2026-12-23 from wiki Mower-Protocol §18 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/77, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
 
 | ID | Title | Requirement |
 |---|---|---|
@@ -121,6 +120,21 @@ The agent wrote these requirements and F-REQ-027 and changed F-REQ-044 on 2026-1
 | F-REQ-096 | Not while it drives | The mower stores new certificates only while nobody controls it. |
 | F-REQ-097 | Page | `http://192.168.4.1/` shows the code, the link to the app and the state, and nothing else. It exists only on the Wi-Fi network of the mower, also without a certificate. Every other address answers 404. |
 | F-REQ-098 | Kept | The key and the certificates stay after a restart and after new firmware. |
+
+## Connection to the server
+
+The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to §7 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/78, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows. It removed F-REQ-027, the commands over USB that acted as a refused login: the real login took their place.
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-100 | Login | The mower logs in to `mqtt.rmx.lt` with its login certificate over an encrypted connection. It accepts only a certificate for that name from Let's Encrypt that did not end. It tries only with internet, a set clock and a login certificate. |
+| F-REQ-101 | Online and offline | The server sees the mower as online after each login. It sees it as offline within 30 s after the power or the line is gone. |
+| F-REQ-102 | State | The server gets the state of the mower each time that the link to it starts, and on each change. Each time that the server comes back is a new start, also after a few milliseconds. |
+| F-REQ-103 | Lost link | The link to the server counts as lost after 10 s without a break, not earlier. |
+| F-REQ-104 | Login again | A lost or failed login comes back without help, with waiting times that grow from 2 s to 60 s, and to 5 minutes after a refused login. They start again from 2 s only after a connection of 2 minutes, so two mowers with the same name do not push each other out without a pause. |
+| F-REQ-105 | Refused login | A login is refused when the server ends the connection after the mower accepted its certificate. The end comes as a TLS alert, or as a TCP reset that hides the alert. A lost line, no answer and a wrong certificate of the server are no refusals. New certificates are used at once, without a restart. |
+| F-REQ-106 | Nothing waits for the server | Driving, the Wi-Fi network of the mower and the tests never wait for the connection to the server. It opens only when enough memory stays free for the direct link. |
+| F-REQ-107 | Report | USB shows if the server is online, since when, and why not. |
 
 ## Quality
 

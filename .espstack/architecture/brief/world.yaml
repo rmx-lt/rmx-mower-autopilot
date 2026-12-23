@@ -12,7 +12,7 @@ context:
     - {id: satellites, kind: system, description: The navigation satellites.}
     - {id: mower, kind: device, description: "The mower itself: wheels, blade and battery."}
     - {id: gateway, kind: device, description: The gateway board with the LTE modem.}
-    - {id: server, kind: system, description: "The server at app.rmx.lt, over the internet connection."}
+    - {id: server, kind: system, description: "The server at app.rmx.lt and mqtt.rmx.lt, over the internet connection."}
   flows:
     - {from: tester, to: computer, data: commands}
     - {from: computer, to: system, data: commands}
@@ -25,8 +25,8 @@ context:
     - {from: mower, to: system, data: "shaft angles, battery voltage"}
     - {from: system, to: gateway, data: "modem bytes, power key, questions"}
     - {from: gateway, to: system, data: "modem bytes, modem state, pause, version"}
-    - {from: system, to: server, data: "certificate request, question for the certificates"}
-    - {from: server, to: system, data: "one-time code, certificates"}
+    - {from: system, to: server, data: "certificate request, question for the certificates, status, state"}
+    - {from: server, to: system, data: "one-time code, certificates, server status"}
 hardware:
   processor: ESP32-P4
   description: >-
@@ -99,3 +99,10 @@ interfaces:
     other_side: [rmx-server-app]
     between: [server]
     description: "Wiki Mower-Protocol §18."
+  - id: server_link
+    name: Server link
+    change: evolving
+    owner: blade-of-grass
+    other_side: [rmx-server-app]
+    between: [server]
+    description: "MQTT over TLS on port 8884, wiki Mower-Protocol §2 to §7."

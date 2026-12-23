@@ -9,6 +9,7 @@ flowchart TD
   subgraph n_product_functions["product functions"]
     n_battery_monitor["battery monitor"]
     n_bridge_channels["bridge channels"]
+    n_broker_session["broker session"]
     n_certificate_keeper["certificate keeper"]
     n_control_task["control task"]
     n_enrollment_task["enrollment task"]
@@ -22,6 +23,7 @@ flowchart TD
     n_name_server["name server"]
     n_network_time["network time"]
     n_page_server["page server"]
+    n_server_link_task["server link task"]
     n_server_request["server request"]
     n_test_runner["test runner"]
   end
@@ -38,6 +40,7 @@ flowchart TD
     n_motor_guard["motor guard"]
     n_mower_mode["mower mode"]
     n_name_answer["name answer"]
+    n_server_state["server state"]
     n_shaft_motion["shaft motion"]
     n_test_command["test command"]
     n_test_sequence["test sequence"]
@@ -121,13 +124,20 @@ flowchart TD
   n_name_server --- n_name_answer
   n_name_server --- n_certificate_keeper
   n_page_server --- n_enrollment_task
+  n_server_link_task --- n_server_state
+  n_server_link_task --- n_broker_session
+  n_server_link_task --- n_certificate_keeper
+  n_server_link_task --- n_control_task
+  n_server_link_task --- n_enrollment_task
+  n_server_link_task --- n_internet_task
+  n_server_link_task --- n_network_time
   n_test_runner --- n_test_command
   n_test_runner --- n_test_sequence
   n_test_runner --- n_modem_test
   n_test_runner --- n_bridge_channels
   n_test_runner --- n_internet_task
   n_test_runner --- n_network_time
-  n_test_runner --- n_enrollment_task
+  n_test_runner --- n_server_link_task
   n_test_runner --- n_motion_control
   n_test_runner --- n_battery_monitor
   n_test_runner --- n_gnss_receiver

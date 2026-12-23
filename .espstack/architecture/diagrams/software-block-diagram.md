@@ -118,6 +118,14 @@ flowchart TD
       n_code_page ~~~ n_server_request
       n_code_state ~~~ p_n_code_message
     end
+    subgraph n_reporting["reporting"]
+      n_broker_session["broker session"]
+      n_server_link_task["server link task"]
+      n_server_state["server state"]
+      p_n_broker_session[" "]
+      n_broker_session ~~~ n_server_state
+      n_server_link_task ~~~ p_n_broker_session
+    end
     subgraph n_modem_link["modem link"]
       n_bridge_channels["bridge channels"]
       n_bridge_frame["bridge frame"]
@@ -183,7 +191,11 @@ flowchart TD
   n_flash_storage --- n_motor_link
   n_motor_link --- n_motor_output
   n_enrollment --- n_link
-  n_enrollment --- n_tests
+  n_certificates --- n_reporting
+  n_control --- n_reporting
+  n_enrollment --- n_reporting
+  n_online --- n_reporting
+  n_reporting --- n_tests
   n_drive --- n_tests
   n_power --- n_tests
   n_positioning --- n_tests
@@ -196,9 +208,9 @@ flowchart TD
   classDef driver stroke:#3fb950,stroke-width:2px
   class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_enrollment,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_control_message,p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_internet_task pad
+  class p_n_control_message,p_n_link_encryption,p_n_certificate_check,p_n_code_message,p_n_broker_session,p_n_internet_task pad
 ```

@@ -21,7 +21,7 @@ flowchart TD
   n_satellites -- "navigation signals" --> n_system
   n_system <-- "↓ motor power<hr/>↑ shaft angles,<br/>battery voltage" --> n_mower
   n_system <-- "↓ modem bytes, power key,<br/>questions<hr/>↑ modem bytes, modem state,<br/>pause, version" --> n_gateway
-  n_system <-- "↓ certificate request,<br/>question for the certificates<hr/>↑ one-time code, certificates" --> n_server
+  n_system <-- "↓ certificate request,<br/>question for the certificates,<br/>status, state<hr/>↑ one-time code, certificates,<br/>server status" --> n_server
   classDef subject stroke-width:3px
   class n_system subject
   classDef person fill:none,stroke:#888

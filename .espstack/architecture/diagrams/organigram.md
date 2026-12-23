@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, motor_bus, control_task, bridge_channels, enrollment_task.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, motor_bus, control_task, bridge_channels, enrollment_task, server_link_task.
 
 ```mermaid
 flowchart TD
@@ -58,6 +58,11 @@ flowchart TD
     n_code_state["code state"]
     n_enrollment_task["enrollment task"]
     n_server_request["server request"]
+  end
+  subgraph n_reporting["reporting"]
+    n_broker_session["broker session"]
+    n_server_link_task["server link task"]
+    n_server_state["server state"]
   end
   subgraph n_modem_link["modem link"]
     n_bridge_channels["bridge channels"]
@@ -122,6 +127,7 @@ flowchart TD
   n_main --> n_bridge_channels
   n_main --> n_internet_task
   n_main --> n_enrollment_task
+  n_main --> n_server_link_task
   n_main --> n_test_runner
   n_main --> n_link_server
   n_modem_session --> n_bridge_channels
@@ -139,13 +145,20 @@ flowchart TD
   n_name_server --> n_name_answer
   n_name_server --> n_certificate_keeper
   n_page_server --> n_enrollment_task
+  n_server_link_task --> n_server_state
+  n_server_link_task --> n_broker_session
+  n_server_link_task --> n_certificate_keeper
+  n_server_link_task --> n_control_task
+  n_server_link_task --> n_enrollment_task
+  n_server_link_task --> n_internet_task
+  n_server_link_task --> n_network_time
   n_test_runner --> n_test_command
   n_test_runner --> n_test_sequence
   n_test_runner --> n_modem_test
   n_test_runner --> n_bridge_channels
   n_test_runner --> n_internet_task
   n_test_runner --> n_network_time
-  n_test_runner --> n_enrollment_task
+  n_test_runner --> n_server_link_task
   n_test_runner --> n_motion_control
   n_test_runner --> n_battery_monitor
   n_test_runner --> n_gnss_receiver
@@ -169,9 +182,9 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_motor_bus,n_control_task,n_bridge_channels,n_enrollment_task shared
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_motor_bus,n_control_task,n_bridge_channels,n_enrollment_task,n_server_link_task shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_enrollment,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
 ```
 
 | Task | Component | Purpose |
@@ -184,5 +197,7 @@ flowchart TD
 | `gateway` | bridge_channels | Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version. |
 | `internet` | internet_task | Restarts the modem, opens the internet connection, checks it, and repairs it. |
 | `code` | enrollment_task | Asks the server for a code and for the certificates, and stores them. |
+| `login` | server_link_task | Opens the connection to the server, sends the status and the state, and opens it again. |
+| `mqtt` | broker_session | The task of esp-mqtt, while a connection is open. It reads and writes the MQTT messages. |
 | `page` | page_server | The web server of ESP-IDF for the page with the code. |
 | `modem` | modem_session | Gives the bytes of the modem to esp_modem, while a session is open. |

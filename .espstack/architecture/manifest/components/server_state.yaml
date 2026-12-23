@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: server_state
+subsystem: reporting
+feature: server_link
+layer: algorithms
+description: "When the link to the server starts and when it is lost, and when the mower tries again."
+interfaces: [{header: server_state.h}]

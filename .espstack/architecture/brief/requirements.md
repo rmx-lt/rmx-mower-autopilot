@@ -112,7 +112,7 @@ The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/
 | ID | Title | Requirement |
 |---|---|---|
 | F-REQ-100 | Update through the server | The command `ota` from the server replaces the firmware by the wanted version. Only the server can send it, and only in the mode `idle`. The app sees the reason when the mower refuses it. |
-| F-REQ-101 | Only our firmware | The mower starts a new version only if the whole file came without a change, it has the wanted version and size, and it is signed with the key that signed the running version. No eFuse is burned for this. |
+| F-REQ-101 | Only our firmware | The mower starts a new version only if the whole file came without a change, it has the wanted version and size, and it is signed with the key whose fingerprint the running version holds. Without a fingerprint, the mower refuses every update. No eFuse is burned for this. |
 | F-REQ-102 | A failed update changes nothing | After a cancel, a lost connection, a loss of power or a wrong file, the mower runs the same version as before. |
 | F-REQ-103 | Way back | A new version stays only if it reaches the server within 5 minutes after its first start and does not restart before that. If not, the version before starts again without help. |
 | F-REQ-104 | Final answer | The server gets one final answer with the id of the command, also when the mower restarted in between: the new version and the one before, or the reason of the failure. |

@@ -4,7 +4,7 @@ id: firmware_place
 subsystem: flash_storage
 feature: storage
 layer: drivers
-description: "Writes a new firmware into the free one of the two places, checks its signature, and chooses the place that starts."
-lines: [free firmware place, signature check, place that starts]
+description: "Writes a new firmware into the free one of the two places, checks that the image is whole, and chooses the place that starts."
+lines: [free firmware place, image check, place that starts]
 hardware: [flash_spi]
 idf_requires: [app_update, esp_partition]

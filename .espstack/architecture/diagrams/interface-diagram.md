@@ -70,6 +70,9 @@ flowchart LR
     subgraph n_firmware_file["firmware file"]
       h_firmware_file["firmware_file.h"]
     end
+    subgraph n_firmware_signature["firmware signature"]
+      h_firmware_signature["firmware_signature.h"]
+    end
     n_update_task["update task"]
     n_update_topics["update topics"]
   end
@@ -253,6 +256,7 @@ flowchart LR
   n_test_runner --> h_storage_password_edit
   n_test_runner --> h_certificate_edit
   n_update_task --> h_firmware_file
+  n_update_task --> h_firmware_signature
   n_update_task --> h_storage_firmware
   n_update_task --> h_storage_update
   n_update_task --> h_storage_boot

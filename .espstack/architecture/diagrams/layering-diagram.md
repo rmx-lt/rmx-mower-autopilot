@@ -30,6 +30,7 @@ flowchart TD
     n_certificate_check["certificate check"]
     n_control_message["control message"]
     n_firmware_file["firmware file"]
+    n_firmware_signature["firmware signature"]
     n_gnss_message["gnss message"]
     n_motor_guard["motor guard"]
     n_mower_mode["mower mode"]
@@ -123,6 +124,7 @@ flowchart TD
   n_test_runner --- n_flash_store
   n_test_runner --- n_certificate_keeper
   n_update_task --- n_firmware_file
+  n_update_task --- n_firmware_signature
   n_update_task --- n_firmware_place
   n_update_task --- n_flash_store
   n_update_topics --- n_update_task

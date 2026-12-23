@@ -65,8 +65,8 @@ def test_guard(address, usb, folder):
     assert changes(usb) == [OFF], "the test still drives"
 
 
-def test_server_stream(address, usb, folder):
-    """It drives through the server and never opens the Wi-Fi. A stand-in for the server reads the stream."""
+def test_through_server(address, usb, folder):
+    """These tests drive through the server and never open the Wi-Fi. A stand-in for the server reads the stream."""
     class App:
         def __init__(self, *_):
             pass
@@ -84,6 +84,8 @@ def test_server_stream(address, usb, folder):
     o = argparse.Namespace(name="mower-01", address=address, ca=str(CERTIFICATES / "ca.pem"), server="", seconds=2)
     wifi, port, values = board_drive.wifi, Usb(usb), {}
     with mock.patch.multiple(board_drive, server=wifi, wifi=None), mock.patch.object(board_test, "App", App):
+        board_drive.first_drive(o, port, values)
+        assert 0 < values["motors_off_after_stop_ms"] < 500 and port.outputs()[-1][1] == OFF, values
         board_drive.server_stream(o, port, values)
     outputs = [now for _, now in port.outputs()]
     assert values["stops_in_between"] == 0 and (1, 1, 0) in outputs and outputs[-1] == OFF, (values, outputs)
@@ -184,7 +186,7 @@ if __name__ == "__main__":
     test_supply()
     test_log_limit()
     test_stored()
-    for test in (test_drive, test_guard, test_server_stream):
+    for test in (test_drive, test_guard, test_through_server):
         with simulated(sys.argv[1]) as (address, usb), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             test(address, usb, folder)
         print(f"{test.__name__}: passed", flush=True)

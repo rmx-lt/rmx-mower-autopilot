@@ -6,6 +6,7 @@ usage: python tools/board_drive.py --usb COM5 --motors-may-run <test>
   server_set    the common set through the live server, the motors have no power
   both_set      the same, and the Wi-Fi as the other side. The PC needs a second connection to the internet, for example a cable
   wifi_all      the common set and the whole test over the Wi-Fi, with the wheels and the blade at full power
+  first_drive   one slow second through the live server, then the command stop. Run it before the other tests with power
   server_drive  the common set through the live server, slow, with power
   wifi_drive    a drive over the Wi-Fi for --seconds, while somebody restarts the broker or the corrections run: no gap
   wifi_restart  the command restart over the Wi-Fi, without a drive
@@ -139,6 +140,17 @@ def server(o):
 def bench(link, usb):
     usb.ask("outputs on", "outputs: ")
     return Bench(link, None, usb, False)
+
+
+def first_drive(o, usb, v):
+    link = server(o)
+    b = bench(link, usb)
+    b.start(link)
+    b.drive(1, (link, 0.05, 0))
+    asked = time.monotonic()
+    link.command("stop")
+    v["motors_off_after_stop_ms"] = b.stopped(link, asked, "after stop") * 1000
+    b.ignored(link, "the setpoints after stop drive the mower")
 
 
 def times_to_stop(link, b, count):
@@ -287,7 +299,7 @@ def server_stream(o, usb, v):
     stream(o, usb, v, server)
 
 
-OWN = {f.__name__: f for f in (wifi_drive, wifi_restart, spacing, lte_drop, drop_crash, stream, server_stream)}
+OWN = {f.__name__: f for f in (first_drive, wifi_drive, wifi_restart, spacing, lte_drop, drop_crash, stream, server_stream)}
 LIMIT = {"spacing": 90, "lte_drop": 420, "drop_crash": 420}  # seconds more than --seconds. The others: 180
 
 

@@ -335,8 +335,8 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - After a failed or lost login, it waits 2 s, 4 s, 8 s and so on, up to 60 s, and up to 5 minutes after a refused login. The waiting time starts again from 2 s only after a connection of 2 minutes. So two mowers with the same name do not push each other out without a pause. When the internet comes back, or a new certificate is stored, the next login comes at once.
 - While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
-- The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, not even `stop`. This firmware answers `ota` with `unknown_cmd` until the update is built.
-- The mower reads `cmd` and answers on `cmd/ack`. The status, the state and these answers go to the server, but no telemetry and no events yet.
+- The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, not even `stop`.
+- The mower reads `cmd`, `fw/chunk` and `fw/res`. It answers on `cmd/ack` and asks for the parts of a firmware on `fw/req`. The status, the state and these answers go to the server, but no telemetry and no events yet.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
 - With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
@@ -351,12 +351,12 @@ Every connection gives its commands to `control`, and only carries the messages.
 
 ## Update through the server
 
-The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB. The firmware can do all steps below, but it has no connection to the server yet ([rmx-mower-autopilot#78](https://github.com/rmx-lt/rmx-mower-autopilot/issues/78), [rmx-mower-autopilot#79](https://github.com/rmx-lt/rmx-mower-autopilot/issues/79)) and no key, so it refuses every update. Only the simulated mower ran it, not the real board.
+The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB. The firmware has no key yet, so it refuses every update. Only the simulated mower ran it, not the real board.
 
 1. The mower stops the motors and waits until the three shafts stand. From now until the end of the update, no motor can start: all commands except `stop` and `network` get `busy`, also from the phone and over USB.
 2. It downloads the file in parts of 4096 bytes into the firmware place that does not run. After a loss of the connection, it goes on at the same part. After 5 minutes without a connection, the update ends.
 3. It checks the project, the version, the size, the SHA-256 of the file and the signature.
-4. It restarts into the new version. The new version is on trial until it reaches the server.
+4. It restarts into the new version. The new version is on trial until it is logged in, the server is online, and the broker accepted all its topics.
 5. If the new version does not reach the server within 5 minutes, or restarts before that, the old version starts again. It then sends `rolled_back`.
 
 `stop` cancels the update before the restart. Below -105 dBm, the mower refuses it with `low_signal`. The battery is never a reason to refuse it. After a cancel, a failure or a loss of power, the old version runs, because the other place gets selected only after all checks.
@@ -376,7 +376,7 @@ espsecure digest-sbv2-public-key --keyfile <key>.pem --output digest.bin
 - Do not use `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`. With it, each firmware without a signature aborts at its start, so a normal build over USB restarts without end.
 - To change the key, make a version with the new fingerprint and sign it with the old key. The versions after it need the new key.
 
-`test_update` runs the update on the simulated mower against a server that the test plays, with throwaway keys. A file that `espsecure` signed passed the check of the mower and the one of the server on 2026-12-23.
+`test_update` runs the update on the simulated mower against a server that the test plays, with throwaway keys. A file that `espsecure` signed passed the check of the mower and the one of the server on 2026-12-23. On the same day, the update code ran as a Linux program with the real esp-mqtt, a real Mosquitto and the real server code: a good update of 1.3 MB, a restart of the server and 45 s without a line in the middle, a wrong key, and a version that cannot connect and goes back after 5 minutes.
 
 ## Check the GNSS module
 

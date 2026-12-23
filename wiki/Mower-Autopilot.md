@@ -226,6 +226,21 @@ Over USB, `outputs on` shows the outputs that the firmware commands at each star
 
 Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it. The text of a certificate is not in it either.
 
+#### Tests on the real mower and the live server
+
+The list of the open steps, with what must be ready first, is in https://github.com/rmx-lt/rmx-mower-autopilot/issues/139. Two scripts do most of it. Run them in a terminal of ESP-IDF, and close each other program on the serial port. `RMX_USER` and `RMX_PASSWORD` hold the login of the app. Without them, the scripts ask.
+
+| Script | What it does |
+|---|---|
+| `python tools/board_test.py --usb COM5 --elf build/rmx_mower_autopilot.elf all` | Six checks in about 6 minutes: measurements, a stream, a loss of LTE, a restart, a forced crash, secrets in the logs. No motor runs, and no person is needed |
+| `python tools/board_drive.py --usb COM5 --motors-may-run <test>` | One driving test. Only with a yes of the owner, and with the mower lifted |
+
+`--help` shows the other checks and tests. Each one writes a file to `%USERPROFILE%/rmx-mower-results`. A script refuses a folder in a repo. When a result looks like a position, a password, a code, a certificate, an address or an identity, the file has only the verdict.
+
+`tools/board_drive.py` types `stop` over USB at the end of each test, also after an error, and reads that the three outputs are off. A second program, the guard, does the same when the first one hangs or is gone. It also ends the test and takes the PC back to its earlier Wi-Fi network. If the stop is not confirmed, switch the mower off by hand.
+
+The scripts ran on 2026-12-23 against the simulated mower and against a local server. `update`, `wifi_restart` and the change of the Wi-Fi of the PC did not run yet.
+
 ### Firmware of the C6
 
 The P4 uses the C6 through [`esp_hosted`](https://components.espressif.com/components/espressif/esp_hosted) 2.13.1, the major version that the Wi-Fi example of ESP-IDF 6.1 uses. Both sides need the same version. At each start the log shows both: `firmware of the Wi-Fi chip 2.13.1, this side 2.13.1`.

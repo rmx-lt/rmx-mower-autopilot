@@ -343,7 +343,7 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 
 The tests ran on a computer, with the real server and a real Mosquitto with the access rules of the server: login, refused login, restart of the server and of the broker, lost line, and a second mower with the same name. After a lost line, the server showed the mower as offline after 22 s.
 
-The commands ran in the same way, with a copy of the firmware that reports version 0.5, because the server sends no command to version 0.4. `stop` from the server switched the motors off within about 0.1 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
+The commands ran in the same way, with a copy of the firmware that reports version 0.5, because the server sends no command to version 0.4. `stop` from the server switched the motors off within 0.25 s while a phone drove. After a pause of 7 s, the server had sent a command twice: it ran once, and both answers were the same. A command of 4096 bytes works, and a longer one gets `bad_request`.
 
 ### How a command is handled
 

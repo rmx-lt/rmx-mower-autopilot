@@ -123,6 +123,7 @@ class Link:
     raw = True  # the mower gets each message as it is here
     lock = threading.Lock()  # of the log, for all connections
     start = time.monotonic()
+    sent = 0  # commands of all connections: the mower runs an id only once
 
     def __init__(self, options, log, through="wifi"):
         self.through, self.side = through, CONNECTIONS[through]
@@ -131,7 +132,6 @@ class Link:
         host, _, port = options.address.partition(":")
         self.address = (host, int(port or 443))
         self.tls = ssl.create_default_context(cafile=options.ca)
-        self.sent = 0
         self.seq = 0
         self.delays = []
         self.open()
@@ -194,8 +194,8 @@ class Link:
         self.received[:len(old)] = newest.values()
 
     def command(self, cmd, error=None, **parameters):
-        self.sent += 1
-        name = f"t{int(self.start * 1000) % 10**9}-{self.sent}"
+        Link.sent += 1
+        name = f"t{int(self.start * 1000) % 10**9}-{Link.sent}"
         self.send("cmd", {"id": name, "cmd": cmd, **parameters})
         _, ack = self.wait("cmd/ack", lambda a: a["id"] == name, 3, f"no answer to {cmd}")
         got = None if ack["ok"] else ack["error"]

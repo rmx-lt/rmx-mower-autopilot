@@ -235,6 +235,8 @@ The list of the open steps, with what must be ready first, is in https://github.
 | `python tools/board_test.py --usb COM5 --elf build/rmx_mower_autopilot.elf all` | Six checks in about 6 minutes: measurements, a stream, a loss of LTE, a restart, a forced crash, secrets in the logs. No motor runs, and no person is needed |
 | `python tools/board_drive.py --usb COM5 --motors-may-run <test>` | One driving test. Only with a yes of the owner, and with the mower lifted |
 
+Both scripts read the battery voltage before and after each test. A test below 11 V does not count and fails: at a reading of about 4 V, the GNSS module restarted and the I2C bus failed ([measurement](https://github.com/rmx-lt/rmx-mower-autopilot/issues/130#issuecomment-7994856347)).
+
 `--help` shows the other checks and tests. Each one writes a file to `%USERPROFILE%/rmx-mower-results`. A script refuses a folder in a repo. When a result looks like a position, a password, a code, a certificate, an address or an identity, the file has only the verdict.
 
 `tools/board_drive.py` types `stop` over USB at the end of each test, also after an error, and reads that the three outputs are off. A second program, the guard, does the same when the first one hangs or is gone. It also ends the test and takes the PC back to its earlier Wi-Fi network. If the stop is not confirmed, switch the mower off by hand.

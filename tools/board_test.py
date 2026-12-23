@@ -37,6 +37,7 @@ import urllib.request
 from link_test import CONDITION, Failed, Server, Usb, check, usb_place
 
 START = r"rmx-mower-autopilot (\S+)\. Type help"
+LOWEST_V = 11
 FORBIDDEN = {  # never in a log and never in a result
     "certificate or key": r"-----BEGIN|\bMII[A-Za-z0-9+/]{20}",
     "password": r"(?i)\b(?:password|passwd|pwd|token|secret)\s*[=:]\s*(?!\[removed\]|\*)\S+",
@@ -155,6 +156,13 @@ class App(Server):
         check(first, "no stream")
         check(len(following) == 1, "the stream started again")
         return {"samples": samples, "gaps": gaps, "first_after_s": round(first - start, 2)}
+
+
+def supply(usb):
+    """The battery voltage. Below 11 V the GNSS module restarts and the I2C bus fails, so no result counts."""
+    volts = float(usb.ask("status", r"^battery ([\d.]+) V")[1])
+    check(volts >= LOWEST_V, f"the battery has {volts} V. No test counts below {LOWEST_V} V")
+    return volts
 
 
 def usb_status(usb):
@@ -432,7 +440,9 @@ def main():
         print(f"-- {name}", flush=True)
         values, error, start = {}, None, time.monotonic()
         try:
+            values["battery_v"] = [supply(usb)]
             CHECKS[name](app, usb, o, values)
+            values["battery_v"].append(supply(usb))
         except Failed as e:
             error = str(e)
         except Exception as e:  # its text can hold an address

@@ -6,6 +6,7 @@
 #include "access_point_driver.h"
 #include "cJSON.h"
 #include "control.h"
+#include "control_connection.h"
 #include "control_receive.h"
 #include "direct_link.h"
 #include "esp_http_server.h"
@@ -206,14 +207,22 @@ static void close_socket(httpd_handle_t server, int fd)
     close(fd);
 }
 
+static void tell_condition(control_connection_t *out)
+{
+    const int clients = access_point_driver_ioctl_clients();
+    *out = (control_connection_t){.up = clients >= 0, .clients = clients > 0 ? clients : 0};
+}
+
 esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
 {
     if (s_server) return ESP_OK;
     char password[STORAGE_PASSWORD_SIZE];
     esp_err_t err = control_init();
     if (err == ESP_OK) err = control_receive_init();
+    if (err == ESP_OK) err = control_connection_init();
     if (err == ESP_OK) err = storage_password_init();
     if (err != ESP_OK) return err;
+    control_connection_watch(CONTROL_LINK, tell_condition);
     err = storage_password_get(password);
     if (err == ESP_ERR_NOT_FOUND) ESP_LOGW(TAG, "no Wi-Fi network: no password is stored. Type wifi <password>");
     if (err == ESP_OK) err = access_point_driver_open("mower", password);

@@ -14,13 +14,20 @@
 #define POLL_MS 20
 
 static const char *TAG = "wifi";
-static bool s_open;
+static volatile bool s_open;
+static volatile int s_clients; /* only the task of the events writes it */
 static esp_netif_t *s_network;
 
 static void log_client(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
-    if (id == WIFI_EVENT_AP_STACONNECTED) ESP_LOGI(TAG, "a client joined");
-    if (id == WIFI_EVENT_AP_STADISCONNECTED) ESP_LOGI(TAG, "a client left");
+    if (id == WIFI_EVENT_AP_STACONNECTED) {
+        ESP_LOGI(TAG, "a client joined");
+        s_clients = s_clients + 1;
+    }
+    if (id == WIFI_EVENT_AP_STADISCONNECTED) {
+        ESP_LOGI(TAG, "a client left");
+        if (s_clients) s_clients = s_clients - 1;
+    }
 }
 
 static void log_chip_version(void)
@@ -68,6 +75,8 @@ esp_err_t access_point_driver_open(const char *name, const char *password)
     s_open = err == ESP_OK;
     return err;
 }
+
+int access_point_driver_ioctl_clients(void) { return s_open ? s_clients : -1; }
 
 esp_err_t access_point_driver_ioctl_interface(char out[ACCESS_POINT_INTERFACE_SIZE])
 {

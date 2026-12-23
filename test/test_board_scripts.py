@@ -5,6 +5,7 @@ import datetime
 import json
 import logging
 import pathlib
+import random
 import re
 import subprocess
 import sys
@@ -91,6 +92,43 @@ def test_through_server(address, usb, folder):
     outputs = [now for _, now in port.outputs()]
     assert values["stops_in_between"] == 0 and (1, 1, 0) in outputs, (values, outputs)
     port.port.close()
+
+
+def test_slow_answers(address, usb, folder):
+    """Over LTE an answer can need longer than the mower drives without a setpoint. The drive goes on."""
+    link, port = board_drive.wifi(argparse.Namespace(name="mower-01", address=address, ca=str(CERTIFICATES / "ca.pem"))), Usb(usb)
+    fast = link.command
+
+    def slow(*words, **parameters):
+        answer = fast(*words, **parameters)
+        time.sleep(delay)
+        return answer
+    link.command = slow
+    bench = board_drive.bench(link, port)
+    for delay in (0.5, 1):
+        before = len(port.outputs())
+        bench.start(link, blade=True)
+        outputs = [now for _, now in port.outputs()[before:]]
+        assert OFF not in outputs and outputs[-1] == (1, 1, 1), outputs
+        link.command("stop")
+        port.wait_outputs(OFF, 1, "after stop")
+    port.port.close()
+
+
+def test_ways():
+    """Setpoints with known ways, in bursts too. The mower looks for a new one every 20 ms."""
+    rng = random.Random(1)
+    sent = [(0.1 * k, board_drive.PATTERN[k % 20]) for k in range(3000)]
+    came, outputs, now = [], [], (1, 1, 0)
+    for t, (left, right) in sent:
+        came.append(max(came[-1:] + [t + rng.uniform(0.1, 0.45)]))
+        new = (1 if left else -1, 1 if right else -1, 0)
+        if new != now:
+            outputs.append(((came[-1] // 0.02 + 1) * 0.02, new))
+            now = new
+    true = [(c - t) * 1000 for k, ((t, _), c) in enumerate(zip(sent, came)) if k % 10 == 5]
+    got, missing = board_drive.ways(sent, outputs)
+    assert missing == 0 and len(got) == len(true) and all(0 <= g - t <= 21 for g, t in zip(got, true))
 
 
 def test_supply():
@@ -185,9 +223,10 @@ if __name__ == "__main__":
     logging.getLogger("websockets.server").setLevel(logging.CRITICAL)  # a killed client leaves a traceback
     test_results()
     test_supply()
+    test_ways()
     test_log_limit()
     test_stored()
-    for test in (test_drive, test_guard, test_through_server):
+    for test in (test_drive, test_guard, test_through_server, test_slow_answers):
         with simulated(sys.argv[1]) as (address, usb), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             test(address, usb, folder)
         print(f"{test.__name__}: passed", flush=True)

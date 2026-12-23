@@ -158,12 +158,12 @@ class App(Server):
         return {"samples": samples, "gaps": gaps, "first_after_s": round(first - start, 2)}
 
 
-def supply(usb):
+def supply(usb, lowest=LOWEST_V):
     """The battery voltage. Below 11 V the GNSS module restarts and the I2C bus fails, so no result counts."""
     asked = len(usb.lines)
     usb.ask("status", "^time: ")  # the last line: the rest of an answer would look like the answer to the next question
     volts = next(float(m[1]) for _, text in usb.lines[asked:] if (m := re.match(r"battery ([\d.]+) V", text)))
-    check(volts >= LOWEST_V, f"the battery has {volts} V. No test counts below {LOWEST_V} V")
+    check(volts >= lowest, f"the battery has {volts} V. No test counts below {lowest} V")
     return volts
 
 

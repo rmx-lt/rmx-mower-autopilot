@@ -1174,7 +1174,7 @@ static void enrollment_tests(void)
     refused_login_tests();
     ended_certificate_tests();
     CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
-    sim_flash_file("flash.bin", true);
+    sim_flash_file(CERTIFICATES "/flash.bin", true);
 }
 
 static bool reported(const char *text) { return strstr(sim_broker_state(), text) != NULL; }
@@ -1720,7 +1720,7 @@ int main(int count, char **arguments)
     const char *only = count > 1 ? arguments[1] : "";
     sim_sda_stuck = true;
     if (strcmp(only, "restart") == 0) {
-        sim_flash_file("flash.bin", false);
+        sim_flash_file(CERTIFICATES "/flash.bin", false);
     } else if (!only[0] || strcmp(only, "internet") == 0) { /* the others start without a certificate */
         char *old = read_certificate("mower");
         sim_store_old_certificate(old);

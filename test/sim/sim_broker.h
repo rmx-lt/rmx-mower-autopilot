@@ -26,6 +26,9 @@ void sim_broker_clear_telemetry(void);
 const char *sim_broker_events(void);
 extern int sim_broker_event_copies; /* all that came */
 
+const char *sim_broker_log(void); /* the messages with log lines, one per line. A message can come twice */
+void sim_broker_clear_log(void);
+
 const char *sim_broker_samples(void); /* the messages of the streams since the last clear, one per line */
 void sim_broker_clear_samples(void);
 

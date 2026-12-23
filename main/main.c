@@ -6,12 +6,14 @@
 #include "gnss_start.h"
 #include "gateway_link_start.h"
 #include "internet_start.h"
+#include "logbook_start.h"
 #include "motion_start.h"
 #include "server_link_start.h"
 #include "tasks_config.h"
 
 void app_main(void)
 {
+    ESP_ERROR_CHECK(logbook_start_init());
     ESP_ERROR_CHECK(motion_start_init(TASK_MOTION_PRIORITY, TASK_MOTION_STACK));
     ESP_ERROR_CHECK(gnss_start_init(TASK_GNSS_PRIORITY, TASK_GNSS_STACK));
     ESP_ERROR_CHECK(gateway_link_start_init(TASK_GATEWAY_PRIORITY, TASK_GATEWAY_STACK));

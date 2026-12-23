@@ -13,6 +13,8 @@
 #define HOLD_S 10
 #define MAX_HOLD_S 60
 #define MAX_RATE 1000
+#define LEVEL_S 600
+#define MAX_LEVEL_S 3600
 #define IDLE CONTROL_MESSAGE_IN_IDLE
 #define MANUAL CONTROL_MESSAGE_IN_MANUAL
 #define FAULT CONTROL_MESSAGE_IN_FAULT
@@ -85,6 +87,24 @@ static bool read_stream(const cJSON *root, control_message_command_t *out)
     return out->data;
 }
 
+const char *control_message_level(int level)
+{
+    static const char *const name[] = {"error", "warning", "info", "debug"};
+    return level >= 1 && level <= 4 ? name[level - 1] : NULL;
+}
+
+static bool read_level(const cJSON *root, control_message_command_t *out)
+{
+    const char *level = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "level"));
+    const cJSON *seconds = cJSON_GetObjectItemCaseSensitive(root, "seconds");
+    out->seconds = seconds ? read_count(seconds, MAX_LEVEL_S) : LEVEL_S;
+    out->level = 1;
+    while (level && control_message_level(out->level) && strcmp(control_message_level(out->level), level) != 0) out->level++;
+    if (!level || !control_message_level(out->level) || !out->seconds) return false;
+    if (out->level <= 2) out->seconds = 0;
+    return true;
+}
+
 static bool read_session(const cJSON *root, control_message_command_t *out)
 {
     return !cJSON_GetObjectItemCaseSensitive(root, "session") || read_id(root, "session", out->session);
@@ -111,6 +131,7 @@ static const struct {
     {"restart", CONTROL_MESSAGE_RESTART, {CONTROL_MESSAGE_EACH_SIDE, IDLE | FAULT, false}, NULL},
     {"monitor_start", CONTROL_MESSAGE_MONITOR_START, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_stream},
     {"monitor_stop", CONTROL_MESSAGE_MONITOR_STOP, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_session},
+    {"log_level", CONTROL_MESSAGE_LOG_LEVEL, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_level},
 };
 
 static control_message_kind_t read_kind(const cJSON *root, control_message_command_t *out)
@@ -307,6 +328,15 @@ char *control_message_write_geometry(void)
     add_number(blade, "diameter", geometry->blade_diameter);
     cJSON_AddItemToArray(cJSON_AddArrayToObject(root, "blades"), blade);
     add_number(root, "cut_width", geometry->cut_width);
+    return print(root);
+}
+
+char *control_message_write_level(int level, unsigned seconds)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddStringToObject(root, "level", control_message_level(level));
+    if (seconds) cJSON_AddNumberToObject(root, "seconds", seconds);
+    else cJSON_AddNullToObject(root, "seconds");
     return print(root);
 }
 

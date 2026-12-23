@@ -471,6 +471,27 @@ The tests ran on a computer. Simulated: with 400 values per second on both conne
 
 The firmware grew from 1,318,208 to 1,326,128 bytes, and the static internal memory from 108,788 to 109,028 bytes. The low-power memory was free memory before, so the free memory is 4 KB less.
 
+### Logs on the server
+
+The mower sends its log lines to the server ([Mower-Protocol §19.1](Mower-Protocol#191-log-lines)). It sends warnings and errors, and the command `log_level` changes that for a time. All lines still go to USB.
+
+- The newest lines wait in 16 KB of the low-power memory, about 180 lines. A restart and a crash do not clear it. A loss of power does, and a new firmware can.
+- When the memory is full, the oldest lines go. `status` over USB shows how many lines wait and how many are lost. The server sees each gap in the numbers.
+- The mower sends at most 14 KB of lines per minute, and the next message goes only after the broker confirms the last one.
+- A task that writes a line never waits for another one. When two tasks write at the same moment, one of the lines can be lost.
+
+No line may hold a secret. The filter works before a line goes into the memory, and it writes `***` for:
+
+- The values that the firmware tells it (`logbook_secret.h`): the password of the mower's Wi-Fi, and the login of the NTRIP service
+- A value after a name such as `password`, `token`, `key` or `user`, and the login in an address
+- Private keys, long random text, one-time codes, numbers with 14 digits or more, rows of bytes and IP addresses
+
+It works on one line and cannot know a short secret that has none of these forms. So a new secret must go to `logbook_secret_set` before anything can log it.
+
+The tests ran on a computer. Simulated: 200 lines per second for 20 s, while a person drove through the server. The wheels kept their speed, and `stop` worked within 0.25 s. With the real server, a warning was there after 1.3 s, and 60 lines from a time without a connection came later, in their order and without a gap.
+
+The firmware grew from 1,326,128 to 1,331,920 bytes, and the static internal memory from 109,028 to 109,772 bytes. The low-power memory was free memory before, so the free memory is 16 KB less.
+
 ### How a command is handled
 
 Every connection gives its commands to `control`, and only carries the messages. The table in `control_message` says for each command who can send it, in which modes, and if the sender must be in control. To add a command, add a line to that table and its work in `control_task`. To add a connection, add its name to `control_side_t` and to the texts of the state. No command changes. A host test sends the same list of commands over Wi-Fi and through the server, and compares each answer and each mode. The order of the errors is the one of [Mower-Protocol §5.1](Mower-Protocol#51-the-same-commands-on-every-connection).

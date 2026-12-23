@@ -26,7 +26,8 @@ typedef enum {
     CONTROL_MESSAGE_GEOMETRY,
     CONTROL_MESSAGE_RESTART,
     CONTROL_MESSAGE_MONITOR_START,
-    CONTROL_MESSAGE_MONITOR_STOP
+    CONTROL_MESSAGE_MONITOR_STOP,
+    CONTROL_MESSAGE_LOG_LEVEL
 } control_message_kind_t;
 
 enum { CONTROL_MESSAGE_IN_IDLE = 1, CONTROL_MESSAGE_IN_MANUAL = 2, CONTROL_MESSAGE_IN_FAULT = 4 };
@@ -51,6 +52,8 @@ typedef struct {
     int part, parts;
     char *data; /* The caller frees it. NULL: none. Of cert: it can hold a private key, never print it. Of monitor_start: its list of metrics */
     char session[65]; /* of the monitor commands. Empty: all */
+    int level;        /* of log_level: 1 for error, to 4 for debug */
+    unsigned seconds; /* 0: no end */
     int rate;
     float hold;
 } control_message_command_t;
@@ -149,6 +152,12 @@ char *control_message_write_ack(const control_message_command_t *command, const 
 char *control_message_write_state(const control_message_state_t *state, double time);
 
 char *control_message_write_event(uint32_t boot, unsigned seq, const control_message_event_t *event, double time);
+
+/* level: 1 for error, to 4 for debug */
+const char *control_message_level(int level);
+
+/* The result of log_level. The caller frees it. seconds 0: no end */
+char *control_message_write_level(int level, unsigned seconds);
 
 /* Values per second. The caller frees it. */
 char *control_message_write_budget(unsigned budget, unsigned used);

@@ -61,6 +61,15 @@ core:
     requirements: [F-REQ-119]
     api:
       - {header: kept_text.h, implemented_by: kept_text_ring}
+  - id: logbook
+    description: "The log lines of the program for the server, without secrets."
+    requirements: [F-REQ-122, F-REQ-123, F-REQ-124]
+    api:
+      - {header: logbook_start.h, implemented_by: log_keeper}
+      - {header: logbook_send.h, implemented_by: log_keeper}
+      - {header: logbook_level.h, implemented_by: log_keeper}
+      - {header: logbook_secret.h, implemented_by: log_keeper}
+      - {header: logbook_count.h, implemented_by: log_keeper}
 features:
   - id: motion
     description: Runs the wheels and the blade by duty or by speed, and stops them on a fault.
@@ -83,7 +92,7 @@ features:
       - {header: drive_test.h, implemented_by: test_runner}
   - id: control
     description: The modes and commands of the mower, the same for each side that controls it.
-    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057, F-REQ-059, F-REQ-117, F-REQ-118, F-REQ-088, F-REQ-089]
+    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057, F-REQ-059, F-REQ-117, F-REQ-118, F-REQ-121, F-REQ-088, F-REQ-089]
     api:
       - {header: control_start.h, implemented_by: control_task}
       - {header: control.h, implemented_by: control_task}
@@ -102,7 +111,7 @@ features:
       - {header: enrollment_login.h, implemented_by: enrollment_task}
   - id: server_link
     description: "The connection to the server over MQTT: the login with the certificate of the mower, its status and its state."
-    requirements: [F-REQ-100, F-REQ-101, F-REQ-102, F-REQ-103, F-REQ-104, F-REQ-105, F-REQ-106, F-REQ-107, F-REQ-108, F-REQ-109, F-REQ-110, F-REQ-111, F-REQ-112, F-REQ-113, F-REQ-114, F-REQ-115, F-REQ-116]
+    requirements: [F-REQ-100, F-REQ-101, F-REQ-102, F-REQ-103, F-REQ-104, F-REQ-105, F-REQ-106, F-REQ-107, F-REQ-108, F-REQ-109, F-REQ-110, F-REQ-111, F-REQ-112, F-REQ-113, F-REQ-114, F-REQ-115, F-REQ-116, F-REQ-120]
     api:
       - {header: server_link_start.h, implemented_by: server_link_task}
       - {header: server_link.h, implemented_by: server_link_task}

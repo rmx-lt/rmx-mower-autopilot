@@ -19,6 +19,7 @@
 #include "esp_partition.h"
 #include "esp_hosted.h"
 #include "esp_http_server.h"
+#include "esp_log.h"
 #include "esp_netif.h"
 #include "lwip/netif.h"
 #include "esp_system.h"
@@ -214,7 +215,14 @@ void sim_boot(void)
     if (psa_crypto_init() != PSA_SUCCESS) abort();
     app_main();
 }
-int64_t esp_timer_get_time(void) { return s_us + 1; }
+void (*sim_time_asked)(void);
+int64_t esp_timer_get_time(void)
+{
+    void (*asked)(void) = sim_time_asked;
+    sim_time_asked = NULL;
+    if (asked) asked();
+    return s_us + 1;
+}
 
 esp_err_t esp_timer_create(const esp_timer_create_args_t *args, esp_timer_handle_t *out)
 {
@@ -240,14 +248,34 @@ esp_err_t esp_timer_stop(esp_timer_handle_t timer)
 static char s_out[1 << 20], s_in[16384];
 static size_t s_out_size, s_in_at;
 
+int sim_vprintf(const char *format, va_list args)
+{
+    const int n = vsnprintf(s_out + s_out_size, sizeof s_out - s_out_size, format, args);
+    if (s_out_size + n < sizeof s_out) s_out_size += n;
+    return n;
+}
 int sim_printf(const char *format, ...)
 {
     va_list args;
     va_start(args, format);
-    const int n = vsnprintf(s_out + s_out_size, sizeof s_out - s_out_size, format, args);
+    const int n = sim_vprintf(format, args);
     va_end(args);
-    if (s_out_size + n < sizeof s_out) s_out_size += n;
     return n;
+}
+static vprintf_like_t s_log_print = sim_vprintf;
+vprintf_like_t esp_log_set_vprintf(vprintf_like_t function)
+{
+    const vprintf_like_t old = s_log_print;
+    s_log_print = function;
+    return old;
+}
+unsigned long sim_log_time(void) { return s_us / 1000; }
+void sim_log(const char *tag, const char *format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    s_log_print(format, args);
+    va_end(args);
 }
 size_t sim_strlcpy(char *to, const char *from, size_t size) { return snprintf(to, size, "%s", from); }
 const char *sim_output(void) { return s_out; }

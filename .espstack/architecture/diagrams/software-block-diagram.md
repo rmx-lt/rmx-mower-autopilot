@@ -127,10 +127,13 @@ flowchart TD
     subgraph n_reporting["reporting"]
       n_broker_session["broker session"]
       n_kept_text_ring["kept text ring"]
+      n_log_filter["log filter"]
+      n_log_keeper["log keeper"]
       n_server_link_task["server link task"]
       n_server_state["server state"]
-      n_broker_session ~~~ n_server_link_task
-      n_kept_text_ring ~~~ n_server_state
+      n_broker_session ~~~ n_log_keeper
+      n_kept_text_ring ~~~ n_server_link_task
+      n_log_filter ~~~ n_server_state
     end
     subgraph n_modem_link["modem link"]
       n_bridge_channels["bridge channels"]
@@ -191,7 +194,10 @@ flowchart TD
   n_certificates --- n_link
   n_link --- n_wifi
   n_flash_storage --- n_link
+  n_link --- n_reporting
   n_control --- n_link
+  n_online --- n_reporting
+  n_flash_storage --- n_reporting
   n_modem_link --- n_tests
   n_online --- n_tests
   n_drive --- n_motor_link
@@ -203,7 +209,6 @@ flowchart TD
   n_enrollment --- n_link
   n_certificates --- n_reporting
   n_enrollment --- n_reporting
-  n_online --- n_reporting
   n_reporting --- n_tests
   n_drive --- n_tests
   n_power --- n_tests

@@ -156,6 +156,11 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-117 | Streams | On request, the mower sends chosen measurements up to 100 times per second, on each connection. All streams together have at most 400 values per second. A stream ends by itself, on request, and with the connection that asked for it. |
 | F-REQ-118 | A stream disturbs nothing | A stream never holds up the control of the motors, a stop, a setpoint, or an answer. A sample that cannot go out is lost. |
 | F-REQ-119 | Kept over a restart | Texts that wait for the server stay in memory over a restart, also after a crash. After a loss of power, or when their memory is damaged, they are gone, and the mower starts without them. |
+| F-REQ-120 | Log lines on the server | A warning and an error of the program are on the server within 3 s on a good line. The lines go in groups, in their order, with their numbers, and use at most 16 KB per minute. |
+| F-REQ-121 | Log level | A command from each side sets which lines the server gets. A level with more lines ends by itself after at most one hour, and with a restart. |
+| F-REQ-122 | Lines without a connection | The newest 16 KB of lines wait in the mower, also over a restart and a crash. The older ones are lost, and the mower counts them. A lost line leaves a gap in the numbers. |
+| F-REQ-123 | No secret in a line | A line for the server holds no password, no key, no one-time code, no login of a caster, no identity of the modem and no address, also if a part of the program writes one into its log. |
+| F-REQ-124 | Logs disturb nothing | A part of the program never waits because it writes a line. A flood of lines does not slow down the control of the motors, a stop or an answer. |
 
 ## Quality
 

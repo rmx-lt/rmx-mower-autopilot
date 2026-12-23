@@ -16,12 +16,15 @@
 #include "freertos/task.h"
 #include "internet.h"
 #include "internet_clock.h"
+#include "logbook_send.h"
 #include "server_link.h"
 #include "server_link_start.h"
 #include "server_state.h"
 
 #define TICK_MS 100
 #define WAITING_ANSWERS 16
+#define LOG_WAIT_US 1000000  /* other lines often follow the first one */
+#define LOG_BYTE_US 4200     /* 14 KB per minute. The contract has 16 KB */
 #define WAITING_SAMPLES 16 /* messages. A stream sends 5 per second */
 
 static const char *TAG = "server";
@@ -190,6 +193,31 @@ static void send_event(void)
     free(event);
 }
 
+/* In groups. The next one waits for the confirmation, and long enough for the limit of the contract. */
+static void send_log(void)
+{
+    static broker_session_delivery_t sent;
+    static bool waiting;
+    static uint32_t last;
+    static int64_t due, next;
+    if (waiting) {
+        const broker_session_delivery_state_t state = broker_session_look(&sent);
+        if (state == BROKER_SESSION_WAITING) return;
+        if (state == BROKER_SESSION_DELIVERED) logbook_send_remove(last);
+        waiting = false;
+    }
+    const int64_t now = esp_timer_get_time();
+    if (!logbook_send_waiting()) due = 0;
+    else if (!due) due = now + LOG_WAIT_US;
+    if (!due || now < due || now < next) return;
+    char *lines = logbook_send_read(&last);
+    if (!lines) return;
+    waiting = broker_session_deliver("log", lines, strlen(lines), &sent);
+    next = now + (int64_t)strlen(lines) * LOG_BYTE_US;
+    due = 0;
+    free(lines);
+}
+
 static void send_samples(bool up)
 {
     char *text;
@@ -240,6 +268,7 @@ static void follow_link(void)
     free(telemetry);
     send_samples(true);
     send_event();
+    send_log();
     send_catalogue(&part);
 }
 
@@ -269,6 +298,7 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
     if (err == ESP_OK) err = control_catalogue_init();
     if (err == ESP_OK) err = control_event_init();
     if (err == ESP_OK) err = enrollment_login_init();
+    if (err == ESP_OK) err = logbook_send_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;

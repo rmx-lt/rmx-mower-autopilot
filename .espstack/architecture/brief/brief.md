@@ -251,6 +251,13 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. A second person drives over the Wi-Fi of the mower. The steering and the stop are as fast as before.
 3. The first person closes the chart, or loses the connection. The stream ends without help.
 
+### SC-40 A developer looks for the reason of a problem
+
+1. The GNSS module does not answer. Some seconds later, the developer reads the warning on the server, with its time.
+2. The mower loses the internet for an hour. After that, the lines of this hour arrive. Where lines were lost, the server shows a gap.
+3. The developer asks for more lines for ten minutes. After that, only warnings and errors come again.
+4. A part of the program writes the Wi-Fi password into its log by mistake. The server gets the line without it.
+
 ## Out of scope
 
 - NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.

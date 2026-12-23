@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: log_keeper
+subsystem: reporting
+feature: logbook
+layer: product_functions
+description: "Copies each log line of the program into memory for the server, by the log level. It never waits, and it counts the lines that it loses."
+idf_requires: [freertos, esp_timer, log]
+uses: [log_filter.h, kept_text.h, internet_clock.h, storage_boot.h]

@@ -19,6 +19,7 @@ flowchart TD
     n_modem_test["modem test"]
     n_motion_control["motion control"]
     n_name_server["name server"]
+    n_network_time["network time"]
     n_test_runner["test runner"]
   end
   subgraph n_algorithms["algorithms"]
@@ -74,10 +75,13 @@ flowchart TD
   n_control_task --- n_gnss_receiver
   n_control_task --- n_flash_store
   n_control_task --- n_certificate_keeper
+  n_control_task --- n_internet_task
+  n_control_task --- n_network_time
   n_encoder_driver --- n_motor_bus
   n_gnss_receiver --- n_gnss_message
   n_gnss_receiver --- n_gnss_uart_driver
   n_internet_task --- n_modem_session
+  n_internet_task --- n_network_time
   n_internet_task --- n_bridge_channels
   n_link_encryption --- n_certificate_keeper
   n_link_server --- n_access_point_driver
@@ -104,6 +108,7 @@ flowchart TD
   n_test_runner --- n_modem_test
   n_test_runner --- n_bridge_channels
   n_test_runner --- n_internet_task
+  n_test_runner --- n_network_time
   n_test_runner --- n_motion_control
   n_test_runner --- n_battery_monitor
   n_test_runner --- n_gnss_receiver
@@ -126,7 +131,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_motor_bus,n_bridge_channels,n_control_task,n_internet_task large
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_motor_bus,n_bridge_channels,n_control_task large
 ```
 
 | Layer | Holds |

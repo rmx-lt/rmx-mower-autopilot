@@ -18,3 +18,5 @@ uses:
   - storage_boot.h
   - certificate.h
   - certificate_edit.h
+  - internet.h
+  - internet_clock.h

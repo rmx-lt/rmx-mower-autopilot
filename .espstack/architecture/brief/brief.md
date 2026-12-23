@@ -145,9 +145,15 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 1. The person types `internet radio_off`, `internet radio_on` or `internet modem_off`.
 2. The log shows when the mower is offline, and when it is online again.
 
+### SC-23 Is the mower online
+
+1. The person types `status`, or the phone sends the command `network`.
+2. The answer says if the mower is online, since when, why not, and how strong the signal is. A person can drive over the internet during the question for the signal.
+3. The clock of the mower is set from the internet. From then on, the messages to the phone hold the time, and a command that is too old is refused.
+
 ## Out of scope
 
-- The clock and the report of the online state: https://github.com/rmx-lt/rmx-mower-autopilot/issues/74.
+- The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.
 - Server link, MQTT and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.

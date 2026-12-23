@@ -131,7 +131,7 @@ The rules are in [Mower-Protocol §18](Mower-Protocol#18-certificates-by-one-tim
 - With less than 80 KB of free memory, the mower waits and does not ask the server.
 - Firmware before this change stored the link certificate in `nvs`, from a command over USB that does not exist any more. This firmware still reads it there. The first new certificate goes into `identity`, and the old one is removed. After that, the older firmware finds no certificate.
 
-`login refused` over USB acts as if the server refused the login certificate. After three times the mower asks for new certificates. `login worked` ends this. The real login follows in [rmx-mower-autopilot#78](https://github.com/rmx-lt/rmx-mower-autopilot/issues/78).
+When the server refuses the login certificate three times in a row, the mower also asks for new certificates ([Connection to the server](#connection-to-the-server)).
 
 The app can also replace only the link certificate, over the link with the command `cert` ([Mower-Protocol §17.6](Mower-Protocol#176-certificate-of-the-link)). There, the name must be the name of the stored certificate.
 
@@ -325,6 +325,20 @@ Results on the real boards on 2026-12-23, with the motors off:
 | Modem switched off | 10 s | After 60 s more. The mower switched the modem on by itself |
 | Open connection without data (a test build pretended it) | About 100 s at most, by the limits in the firmware | After 1.4 s more, in the same session of the modem |
 | Gateway board restarted with its reset pin | Not offline | The connection stayed open, and the next check of the host passed |
+
+## Connection to the server
+
+The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then the server shows it as online, with its state. The topics and the rules are in [Mower-Protocol §2 to §7](Mower-Protocol#2-version). `status` over USB shows if the server is online, since when, and why not.
+
+- The mower logs in when it has the internet, the time and a login certificate. It accepts only a certificate of the server from Let's Encrypt (the root certificates in `certs/`), for the right name and not ended.
+- After a failed or lost login, it waits 2 s, 4 s, 8 s and so on, up to 60 s, and up to 5 minutes after a refused login. The waiting time starts again from 2 s only after a connection of 2 minutes. So two mowers with the same name do not push each other out without a pause. When the internet comes back, or a new certificate is stored, the next login comes at once.
+- While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
+- A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
+- The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, which the mower does not read.
+- Only the status and the state go to the server. Commands follow in [rmx-mower-autopilot#79](https://github.com/rmx-lt/rmx-mower-autopilot/issues/79).
+- With less than 145 KB of free memory, the mower does not log in. The connection takes about 65 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
+
+The tests ran on a computer, with the real server and a real Mosquitto with the access rules of the server: login, refused login, restart of the server and of the broker, lost line, and a second mower with the same name. After a lost line, the server showed the mower as offline after 22 s.
 
 ## Check the GNSS module
 

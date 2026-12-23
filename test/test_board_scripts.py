@@ -19,7 +19,7 @@ TOOLS = pathlib.Path(__file__).parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
 import board_drive  # noqa: E402
 import board_test  # noqa: E402
-from link_test import OFF, Usb  # noqa: E402
+from link_test import OFF, Usb, without_place  # noqa: E402
 
 
 def start(address, usb, folder, *options):
@@ -49,6 +49,14 @@ def test_drive(address, usb, folder):
     assert p.returncode == 0 and "all motors are off" in text and text.count("battery ") == 2 and "RESULT: PASS" in text, text
     assert result(folder, "wifi_drive")["values"]["stops_in_between"] == 0
     assert "12.345" not in text and not list(pathlib.Path(folder).glob("*-guard.json"))
+
+
+def test_commands(address, usb, folder):
+    p = start(address, usb, folder, "wifi_commands")  # without --motors-may-run
+    text = p.communicate(timeout=60)[0]
+    assert p.returncode == 0 and "RESULT: PASS" in text, text
+    got = result(folder, "wifi_commands")
+    assert got["values"]["samples"] >= 250 and "12.345" not in text + json.dumps(got), got
 
 
 def test_guard(address, usb, folder):
@@ -113,6 +121,13 @@ def test_slow_answers(address, usb, folder):
         link.command("stop")
         port.wait_outputs(OFF, 1, "after stop")
     port.port.close()
+
+
+def test_without_place():
+    stream = {"type": "monitor", "data": {"metrics": ["battery.v", "position.lat"], "samples": [[12.1, 12.345]]}}
+    assert "12.345" not in json.dumps(without_place(stream))
+    stream["data"]["metrics"] = ["battery.v"]
+    assert without_place(stream) == stream
 
 
 def test_ways():
@@ -224,9 +239,10 @@ if __name__ == "__main__":
     test_results()
     test_supply()
     test_ways()
+    test_without_place()
     test_log_limit()
     test_stored()
-    for test in (test_drive, test_guard, test_through_server, test_slow_answers):
+    for test in (test_drive, test_commands, test_guard, test_through_server, test_slow_answers):
         with simulated(sys.argv[1]) as (address, usb), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             test(address, usb, folder)
         print(f"{test.__name__}: passed", flush=True)

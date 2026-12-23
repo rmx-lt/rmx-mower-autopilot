@@ -274,7 +274,7 @@ position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
 - `status` does not show the latitude and the longitude, because people copy it into public issues. The log and the file of `tools/link_test.py` do not have them either. Do not publish what `position` shows.
 - All values come from one message of the module, `BESTNAVA`. Its checksum has 32 bits, and a damaged message is ignored.
 - After 1 s without a good message, the position is unknown. The last known position is never kept longer.
-- After 3 s without a good message, the firmware tells the module again to send. So a module that starts later, or restarts, needs no help.
+- When the module says that it started, the firmware tells it at once what to send, and the log says `the module started again`. After 3 s without a good message, the firmware does the same. So a module that starts later, or restarts, needs no help.
 - When the module does not answer, `status` and `position` say `the GNSS module does not answer`, the log says it once, and the telemetry has `null` for the quality and the satellites. Everything else works. With an antenna that sees no satellites, the quality is `none`.
 - `position` and `status` over USB show the place of the antenna. The telemetry shows the middle of the drive axle.
 

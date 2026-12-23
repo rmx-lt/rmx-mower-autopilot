@@ -719,6 +719,9 @@ static void gnss_tests(void)
     sim_gnss_connected = true;
     CHECK(position(4).fix == GNSS_FIX_SINGLE);
     SAID("the module answers again");
+    sim_gnss_start();
+    CHECK(position(0.5).fix == GNSS_FIX_SINGLE);
+    SAID("the module started again");
     CHECK(!said("12.345") && !said("45.678"));
 }
 
@@ -1403,6 +1406,22 @@ static void corrections_tests(void)
         sim_run(2.5);
         gnss_read(&p);
         CHECK(p.answers && sim_gnss_refused == 1);
+    }
+    CHECK(sim_caster_tries == 1);
+
+    /* When the module says that it started, the position is back within 1 s. */
+    for (int i = 0; i < 20; i++) {
+        gnss_position_t p;
+        sim_gnss_start();
+        sim_gnss_sum = sim_caster_sum;
+        sim_gnss_corrections = sim_caster_corrections;
+        sim_run(0.5 + i * 0.013);
+        gnss_read(&p);
+        const unsigned reading = p.reading;
+        sim_run(0.3);
+        gnss_read(&p);
+        CHECK(p.answers && p.reading >= reading + 2 && sim_gnss_refused == 1);
+        sim_run(1);
     }
     CHECK(sim_caster_tries == 1);
 

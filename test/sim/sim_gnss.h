@@ -16,5 +16,6 @@ extern bool sim_gnss_drives;
 extern double sim_axle_latitude, sim_axle_longitude, sim_axle_heading; /* degrees */
 
 void sim_gnss_restart(void); /* it forgets its commands */
+void sim_gnss_start(void);   /* it also says that it started */
 void sim_gnss_take(const char *data, size_t size);
 size_t sim_gnss_give(char *out, size_t size, int64_t now_us);

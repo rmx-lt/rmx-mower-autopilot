@@ -36,6 +36,12 @@ static void say(const char *text)
     s_out_size += size;
 }
 
+void sim_gnss_start(void)
+{
+    sim_gnss_restart();
+    say("$devicename,COM2*64\r\n");
+}
+
 static void obey(void)
 {
     char answer[256];

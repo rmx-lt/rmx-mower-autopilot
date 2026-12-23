@@ -14,6 +14,7 @@ uses:
   - gateway_link_power.h
   - gateway_link_power_key.h
   - gateway_link_radio.h
+  - corrections.h
   - internet.h
   - internet_clock.h
   - server_link.h
@@ -27,7 +28,6 @@ uses:
   - button_driver.h
   - storage_settings.h
   - storage_edit.h
-  - storage_caster.h
   - storage_list.h
   - storage_log.h
   - storage_password_edit.h

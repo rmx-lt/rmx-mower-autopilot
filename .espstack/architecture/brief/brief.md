@@ -246,11 +246,28 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. A motor runs when they come. The mower answers `failed`, and the server sends them again later.
 4. The server has no caster any more. It sends `ntrip_clear`, and the mower forgets them.
 
+### SC-51 The position gets corrections
+
+1. The mower starts and goes online. The GNSS module finds its place, and the mower connects to the NTRIP caster.
+2. The corrections go to the module. The position goes from `single` to `rtk_float`, and then to `rtk_fixed`.
+3. The mobile network is gone for one minute. The mower connects again when the internet is back. Nobody has to do anything.
+4. A person drives all the time. The steering is not slower than without corrections.
+
+### SC-52 The login of the caster is wrong
+
+1. The caster refuses the login. The mower says so over USB and in the answer to `network`, without the login.
+2. The mower waits 10 minutes before it tries again, and then longer.
+3. The server sends the right login. The mower uses it at once.
+
+### SC-53 The GNSS module restarts while corrections arrive
+
+1. The module forgets what to send. After 3 s without a message, the mower tells it again.
+2. The commands go between two corrections, never inside one.
+
 ## Out of scope
 
 - The rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - Events and fast measurements over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
-- RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.

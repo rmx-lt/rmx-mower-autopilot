@@ -10,8 +10,10 @@ flowchart TD
     n_battery_monitor["battery monitor"]
     n_bridge_channels["bridge channels"]
     n_broker_session["broker session"]
+    n_caster_session["caster session"]
     n_certificate_keeper["certificate keeper"]
     n_control_task["control task"]
+    n_corrections_task["corrections task"]
     n_enrollment_task["enrollment task"]
     n_gnss_receiver["gnss receiver"]
     n_internet_task["internet task"]
@@ -31,6 +33,8 @@ flowchart TD
     n_axle_position["axle position"]
     n_battery_level["battery level"]
     n_bridge_frame["bridge frame"]
+    n_caster_message["caster message"]
+    n_caster_state["caster state"]
     n_certificate_check["certificate check"]
     n_certificate_request["certificate request"]
     n_code_message["code message"]
@@ -95,9 +99,16 @@ flowchart TD
   n_control_task --- n_gnss_receiver
   n_control_task --- n_flash_store
   n_control_task --- n_certificate_keeper
+  n_control_task --- n_corrections_task
   n_control_task --- n_internet_task
   n_control_task --- n_network_time
   n_control_task --- n_bridge_channels
+  n_corrections_task --- n_caster_state
+  n_corrections_task --- n_caster_message
+  n_corrections_task --- n_caster_session
+  n_corrections_task --- n_gnss_receiver
+  n_corrections_task --- n_internet_task
+  n_corrections_task --- n_flash_store
   n_encoder_driver --- n_motor_bus
   n_enrollment_task --- n_code_state
   n_enrollment_task --- n_code_message
@@ -146,6 +157,7 @@ flowchart TD
   n_test_runner --- n_test_sequence
   n_test_runner --- n_modem_test
   n_test_runner --- n_bridge_channels
+  n_test_runner --- n_corrections_task
   n_test_runner --- n_internet_task
   n_test_runner --- n_network_time
   n_test_runner --- n_server_link_task
@@ -170,7 +182,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_geometry_table,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task large
+  class n_flash_store,n_geometry_table,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task large
 ```
 
 | Layer | Holds |

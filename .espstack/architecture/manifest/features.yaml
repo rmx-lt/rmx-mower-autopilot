@@ -28,11 +28,13 @@ core:
       - {header: certificate_text.h, implemented_by: certificate_keeper}
       - {header: certificate_login.h, implemented_by: certificate_keeper}
   - id: gnss
-    description: The position of the antenna from the GNSS module, with its quality and the direction of movement.
-    requirements: [F-REQ-080, F-REQ-081, F-REQ-082, F-REQ-083, F-REQ-084, F-REQ-085, F-REQ-086, F-REQ-087]
+    description: "The position of the antenna from the GNSS module, with its quality and the direction of movement. It also gives the corrections to the module."
+    requirements: [F-REQ-080, F-REQ-081, F-REQ-082, F-REQ-083, F-REQ-084, F-REQ-085, F-REQ-086, F-REQ-087, F-REQ-136]
     api:
       - {header: gnss_start.h, implemented_by: gnss_receiver}
       - {header: gnss.h, implemented_by: gnss_receiver}
+      - {header: gnss_gga.h, implemented_by: gnss_receiver}
+      - {header: gnss_correction.h, implemented_by: gnss_receiver}
   - id: gateway_link
     description: "The link to the gateway board: the bytes of the modem, its power and radio, and the version of the gateway firmware."
     requirements: [F-REQ-060, F-REQ-061, F-REQ-062, F-REQ-063]
@@ -53,6 +55,12 @@ core:
       - {header: internet_clock.h, implemented_by: network_time}
       - {header: internet_pause.h, implemented_by: internet_task}
       - {header: internet_motors.h, implemented_by: internet_task}
+  - id: corrections
+    description: "The connection to the NTRIP caster: it sends the position, and gives the corrections to the GNSS module."
+    requirements: [F-REQ-132, F-REQ-133, F-REQ-134, F-REQ-135, F-REQ-137, F-REQ-138]
+    api:
+      - {header: corrections_start.h, implemented_by: corrections_task}
+      - {header: corrections.h, implemented_by: corrections_task}
   - id: geometry
     description: "The sizes of the mower: its body, wheels, blade and antenna. One set of constants for all users."
     requirements: [F-REQ-058]

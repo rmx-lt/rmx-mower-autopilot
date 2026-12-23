@@ -169,6 +169,8 @@ flowchart LR
   subgraph e_gnss["gnss (core)"]
     h_gnss_start["gnss_start.h"]
     h_gnss["gnss.h"]
+    h_gnss_gga["gnss_gga.h"]
+    h_gnss_correction["gnss_correction.h"]
     subgraph n_gnss_message["gnss message"]
       h_gnss_message["gnss_message.h"]
     end
@@ -207,6 +209,20 @@ flowchart LR
       h_network_time["network_time.h"]
     end
   end
+  subgraph e_corrections["corrections (core)"]
+    h_corrections_start["corrections_start.h"]
+    h_corrections["corrections.h"]
+    subgraph n_caster_message["caster message"]
+      h_caster_message["caster_message.h"]
+    end
+    subgraph n_caster_session["caster session"]
+      h_caster_session["caster_session.h"]
+    end
+    subgraph n_caster_state["caster state"]
+      h_caster_state["caster_state.h"]
+    end
+    n_corrections_task["corrections task"]
+  end
   subgraph e_geometry["geometry (core)"]
     h_geometry["geometry.h"]
     n_geometry_table["geometry table"]
@@ -239,11 +255,19 @@ flowchart LR
   n_control_task --> h_storage_caster_edit
   n_control_task --> h_certificate
   n_control_task --> h_certificate_edit
+  n_control_task --> h_corrections
   n_control_task --> h_internet
   n_control_task --> h_internet_clock
   n_control_task --> h_internet_motors
   n_control_task --> h_gateway_link_version
   n_control_task --> h_gateway_link_power
+  n_corrections_task --> h_caster_state
+  n_corrections_task --> h_caster_message
+  n_corrections_task --> h_caster_session
+  n_corrections_task --> h_gnss_gga
+  n_corrections_task --> h_gnss_correction
+  n_corrections_task --> h_internet
+  n_corrections_task --> h_storage_caster
   n_encoder_driver --> h_motor_bus
   n_enrollment_task --> h_code_state
   n_enrollment_task --> h_code_message
@@ -276,6 +300,7 @@ flowchart LR
   n_main --> h_gnss_start
   n_main --> h_gateway_link_start
   n_main --> h_internet_start
+  n_main --> h_corrections_start
   n_main --> h_enrollment_start
   n_main --> h_server_link_start
   n_main --> h_drive_test
@@ -317,6 +342,7 @@ flowchart LR
   n_test_runner --> h_gateway_link_power
   n_test_runner --> h_gateway_link_power_key
   n_test_runner --> h_gateway_link_radio
+  n_test_runner --> h_corrections
   n_test_runner --> h_internet
   n_test_runner --> h_internet_clock
   n_test_runner --> h_server_link
@@ -330,7 +356,6 @@ flowchart LR
   n_test_runner --> h_button_driver
   n_test_runner --> h_storage_settings
   n_test_runner --> h_storage_edit
-  n_test_runner --> h_storage_caster
   n_test_runner --> h_storage_list
   n_test_runner --> h_storage_log
   n_test_runner --> h_storage_password_edit
@@ -373,6 +398,8 @@ flowchart LR
   n_certificate_keeper ==>|implements| h_certificate_login
   n_gnss_receiver ==>|implements| h_gnss_start
   n_gnss_receiver ==>|implements| h_gnss
+  n_gnss_receiver ==>|implements| h_gnss_gga
+  n_gnss_receiver ==>|implements| h_gnss_correction
   n_bridge_channels ==>|implements| h_gateway_link_start
   n_bridge_channels ==>|implements| h_gateway_link_data
   n_bridge_channels ==>|implements| h_gateway_link_power
@@ -385,13 +412,15 @@ flowchart LR
   n_network_time ==>|implements| h_internet_clock
   n_internet_task ==>|implements| h_internet_pause
   n_internet_task ==>|implements| h_internet_motors
+  n_corrections_task ==>|implements| h_corrections_start
+  n_corrections_task ==>|implements| h_corrections
   n_geometry_table ==>|implements| h_geometry
   h_battery -.-> h_battery_last
   h_control_receive -.-> h_control
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet,e_geometry entry
+  class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet,e_corrections,e_geometry entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_storage_caster,h_storage_caster_edit,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_geometry api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_storage_caster,h_storage_caster_edit,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gnss_gga,h_gnss_correction,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_corrections_start,h_corrections,h_geometry api
   classDef main stroke-width:3px
   class n_main main
 ```

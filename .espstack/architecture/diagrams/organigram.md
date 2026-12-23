@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, geometry_table, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, bridge_channels, motor_bus, control_task, enrollment_task, server_link_task.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, geometry_table, motion_control, battery_monitor, gnss_receiver, certificate_keeper, corrections_task, internet_task, network_time, bridge_channels, motor_bus, control_task, enrollment_task, server_link_task.
 
 ```mermaid
 flowchart TD
@@ -26,6 +26,12 @@ flowchart TD
   subgraph n_positioning["positioning"]
     n_gnss_message["gnss message"]
     n_gnss_receiver["gnss receiver"]
+  end
+  subgraph n_rtk["rtk"]
+    n_caster_message["caster message"]
+    n_caster_session["caster session"]
+    n_caster_state["caster state"]
+    n_corrections_task["corrections task"]
   end
   n_gnss_uart_driver["gnss uart driver"]
   n_console_driver["console driver"]
@@ -107,9 +113,16 @@ flowchart TD
   n_control_task --> n_gnss_receiver
   n_control_task --> n_flash_store
   n_control_task --> n_certificate_keeper
+  n_control_task --> n_corrections_task
   n_control_task --> n_internet_task
   n_control_task --> n_network_time
   n_control_task --> n_bridge_channels
+  n_corrections_task --> n_caster_state
+  n_corrections_task --> n_caster_message
+  n_corrections_task --> n_caster_session
+  n_corrections_task --> n_gnss_receiver
+  n_corrections_task --> n_internet_task
+  n_corrections_task --> n_flash_store
   n_encoder_driver --> n_motor_bus
   n_enrollment_task --> n_code_state
   n_enrollment_task --> n_code_message
@@ -136,6 +149,7 @@ flowchart TD
   n_main --> n_gnss_receiver
   n_main --> n_bridge_channels
   n_main --> n_internet_task
+  n_main --> n_corrections_task
   n_main --> n_enrollment_task
   n_main --> n_server_link_task
   n_main --> n_test_runner
@@ -167,6 +181,7 @@ flowchart TD
   n_test_runner --> n_test_sequence
   n_test_runner --> n_modem_test
   n_test_runner --> n_bridge_channels
+  n_test_runner --> n_corrections_task
   n_test_runner --> n_internet_task
   n_test_runner --> n_network_time
   n_test_runner --> n_server_link_task
@@ -193,9 +208,9 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_geometry_table,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task,n_server_link_task shared
+  class n_flash_store,n_geometry_table,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_motor_bus,n_control_task,n_enrollment_task,n_server_link_task shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_rtk,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
 ```
 
 | Task | Component | Purpose |
@@ -210,5 +225,6 @@ flowchart TD
 | `code` | enrollment_task | Asks the server for a code and for the certificates, and stores them. |
 | `login` | server_link_task | Opens the connection to the server, sends the status, the state and the answers, and opens it again. |
 | `mqtt` | broker_session | The task of esp-mqtt, while a connection is open. It reads and writes the MQTT messages, and gives each command to control at once. |
+| `corrections` | corrections_task | Opens the connection to the NTRIP caster, sends the position, and gives the corrections to the GNSS module. |
 | `page` | page_server | The web server of ESP-IDF for the page with the code. |
 | `modem` | modem_session | Gives the bytes of the modem to esp_modem, while a session is open. |

@@ -370,8 +370,8 @@ def position(link):
     if usb is None:
         return text + ". USB has no position either"
     north, east = m["position.lat"] - usb[0], (m["position.lon"] - usb[1]) * math.cos(math.radians(usb[0]))
-    apart = math.hypot(north, east) * 111320
-    check(apart < 1, f"USB and the link are {apart:.1f} m apart")
+    apart = math.hypot(north, east) * 111320  # two readings. Without corrections, they moved 0.7 m within 1.5 s
+    check(apart < 5, f"USB and the link are {apart:.1f} m apart")
     return text + f". USB and the link are {apart:.2f} m apart"
 
 

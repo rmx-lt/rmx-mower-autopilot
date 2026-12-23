@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, motor_bus, bridge_channels, control_task.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, update_task, motor_bus, bridge_channels, control_task, flash_spi.
 
 ```mermaid
 flowchart TD
@@ -34,7 +34,15 @@ flowchart TD
   n_encoder_driver["encoder driver"]
   n_battery_sensor_driver["battery sensor driver"]
   n_motor_bus["motor bus"]
-  n_flash_store["flash store"]
+  subgraph n_flash_storage["flash storage"]
+    n_firmware_place["firmware place"]
+    n_flash_store["flash store"]
+  end
+  subgraph n_firmware["firmware"]
+    n_firmware_file["firmware file"]
+    n_update_task["update task"]
+    n_update_topics["update topics"]
+  end
   subgraph n_control["control"]
     n_control_message["control message"]
     n_control_task["control task"]
@@ -85,6 +93,7 @@ flowchart TD
   n_control_task --> n_certificate_keeper
   n_control_task --> n_internet_task
   n_control_task --> n_network_time
+  n_control_task --> n_update_task
   n_encoder_driver --> n_motor_bus
   n_gnss_receiver --> n_gnss_message
   n_gnss_receiver --> n_gnss_uart_driver
@@ -102,6 +111,7 @@ flowchart TD
   n_main --> n_gnss_receiver
   n_main --> n_bridge_channels
   n_main --> n_internet_task
+  n_main --> n_update_task
   n_main --> n_test_runner
   n_main --> n_link_server
   n_modem_session --> n_bridge_channels
@@ -132,11 +142,16 @@ flowchart TD
   n_test_runner --> n_button_driver
   n_test_runner --> n_flash_store
   n_test_runner --> n_certificate_keeper
+  n_update_task --> n_firmware_file
+  n_update_task --> n_firmware_place
+  n_update_task --> n_flash_store
+  n_update_topics --> n_update_task
   n_access_point_driver --> n_wifi_sdio
   n_battery_sensor_driver --> n_battery_adc
   n_bridge_uart_driver --> n_bridge_uart
   n_button_driver --> n_board_gpio
   n_console_driver --> n_console_uart
+  n_firmware_place --> n_flash_spi
   n_flash_store --> n_flash_spi
   n_gnss_uart_driver --> n_gnss_uart
   n_motor_bus --> n_motor_i2c
@@ -144,13 +159,15 @@ flowchart TD
   classDef main stroke-width:3px
   class n_main main
   classDef driver stroke:#3fb950,stroke-width:2px
-  class n_gnss_uart_driver,n_console_driver,n_button_driver,n_motor_output_driver,n_encoder_driver,n_battery_sensor_driver,n_motor_bus,n_flash_store,n_bridge_uart_driver,n_access_point_driver driver
+  class n_gnss_uart_driver,n_console_driver,n_button_driver,n_motor_output_driver,n_encoder_driver,n_battery_sensor_driver,n_motor_bus,n_bridge_uart_driver,n_access_point_driver driver
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_motor_bus,n_bridge_channels,n_control_task shared
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_update_task,n_motor_bus,n_bridge_channels,n_control_task,n_flash_spi shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_firmware,n_control,n_link,n_certificates,n_modem_link,n_online owner
+  classDef owner_driver fill:#8884,stroke:#3fb950,stroke-width:2px
+  class n_flash_storage owner_driver
 ```
 
 | Task | Component | Purpose |
@@ -162,4 +179,5 @@ flowchart TD
 | `link` | link_server | The web server of ESP-IDF. It receives and sends the messages of the direct link. |
 | `gateway` | bridge_channels | Reads the bridge link, keeps the modem bytes for their reader, and asks for the state and the version. |
 | `internet` | internet_task | Restarts the modem, opens the internet connection, checks it, and repairs it. |
+| `update` | update_task | Downloads and checks a new version, restarts into it, and starts the old one again if the new one does not reach the server. |
 | `modem` | modem_session | Gives the bytes of the modem to esp_modem, while a session is open. |

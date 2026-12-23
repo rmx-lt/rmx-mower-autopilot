@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: firmware_file
+subsystem: firmware
+feature: update
+layer: algorithms
+description: "The messages of the download, and the check that the parts give the whole wanted file. Wiki Mower-Protocol §12."
+idf_requires: [mbedtls, espressif/cjson]
+interfaces: [{header: firmware_file.h}]

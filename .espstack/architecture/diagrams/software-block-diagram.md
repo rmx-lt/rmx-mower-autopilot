@@ -32,7 +32,7 @@ flowchart TD
     a_gnss_module_gnss_uart["position messages"]
   end
   subgraph n_flash_memory["flash"]
-    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificate<br/>boot counter<br/>test record"]
+    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificate<br/>boot counter<br/>test record<br/>firmware<br/>open update"]
   end
   subgraph n_gateway_board["gateway board"]
     a_gateway_board_bridge_uart["bridge frames"]
@@ -79,7 +79,19 @@ flowchart TD
     n_encoder["encoder"]
     n_battery_voltage["battery voltage"]
     n_motor_link["motor link"]
-    n_flash_storage["flash storage<hr/>settings<br/>Wi-Fi password<br/>certificate<br/>boot counter<br/>test record"]
+    subgraph n_flash_storage["flash storage"]
+      n_firmware_place["firmware place<hr/>free firmware place<br/>signature check<br/>place that starts"]
+      n_flash_store["flash store<hr/>settings<br/>Wi-Fi password<br/>certificate<br/>boot counter<br/>open update<br/>test record"]
+      n_firmware_place ~~~ n_flash_store
+    end
+    subgraph n_firmware["firmware"]
+      n_firmware_file["firmware file"]
+      n_update_task["update task"]
+      n_update_topics["update topics"]
+      p_n_firmware_file[" "]
+      n_firmware_file ~~~ n_update_topics
+      n_update_task ~~~ p_n_firmware_file
+    end
     subgraph n_control["control"]
       n_control_message["control message"]
       n_control_task["control task"]
@@ -147,6 +159,7 @@ flowchart TD
   n_control --- n_flash_storage
   n_certificates --- n_control
   n_control --- n_online
+  n_control --- n_firmware
   n_encoder --- n_motor_link
   n_gnss_link --- n_positioning
   n_modem_link --- n_online
@@ -170,14 +183,15 @@ flowchart TD
   n_button --- n_tests
   n_flash_storage --- n_tests
   n_certificates --- n_tests
+  n_firmware --- n_flash_storage
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_motor_i2c,n_board_gpio,n_battery_adc,n_console_uart,n_wifi_sdio,n_gnss_uart,n_bridge_uart,n_flash_spi bus
   classDef driver stroke:#3fb950,stroke-width:2px
   class n_gnss_link,n_console,n_button,n_motor_output,n_encoder,n_battery_voltage,n_motor_link,n_flash_storage,n_bridge,n_wifi driver
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
-  class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_modem_link,n_online owner
+  class n_tests,n_drive,n_power,n_positioning,n_firmware,n_control,n_link,n_certificates,n_modem_link,n_online owner
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_control_message,p_n_internet_task pad
+  class p_n_firmware_file,p_n_control_message,p_n_internet_task pad
 ```

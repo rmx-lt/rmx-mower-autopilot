@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. Later epics add the server link.
+The autopilot firmware runs on the mower's ESP32-P4 board. This first version proves on the mower that driving, the blade, the encoders and the battery measurement work, and measures what the mower can do at full power. A person starts test sequences over USB or with a button, and reads the results from a log. The mower also has its own Wi-Fi network, over which a phone or a laptop controls it without the server. It reads its position from a GNSS module. It opens an internet connection over the LTE modem. It replaces its own firmware with a version from the server. Later epics add the server link.
 
 ## Scenarios
 
@@ -152,13 +152,31 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The answer says if the mower is online, since when, why not, and how strong the signal is. A person can drive over the internet during the question for the signal.
 3. The clock of the mower is set from the internet. From then on, the messages to the phone hold the time, and a command that is too old is refused.
 
+### SC-27 A new firmware version
+
+1. A person starts the update in the app. The mower stops the motors and the blade, and waits until they stand.
+2. The mower downloads the new version from the server in parts, checks it, and restarts into it.
+3. The new version reaches the server and confirms itself. The app shows the new version and the one before.
+
+### SC-28 The new version does not work
+
+1. The new version crashes, or it does not reach the server within 5 minutes.
+2. The old version starts again and tells the server that the update failed.
+
+### SC-29 The update does not come to its end
+
+1. The connection is lost for a short time. The download waits and goes on where it was.
+2. The person sends `stop`, the connection stays away, or the file is damaged, signed with another key or not the wanted version.
+3. The old version keeps running, and the server gets the reason. The mower can drive again.
+
 ## Out of scope
 
 - The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.
 - Server link, MQTT and NTRIP: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - The same modes, commands and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/11.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
-- Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
+- The connection that brings the parts of a new version: https://github.com/rmx-lt/rmx-mower-autopilot/issues/78 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/79.
+- Paths: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves no page.
 - Battery current: no ADC board at hand, https://github.com/rmx-lt/rmx-mower-autopilot/issues/41.
 

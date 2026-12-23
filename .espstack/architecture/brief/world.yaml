@@ -62,7 +62,7 @@ hardware:
       name: GNSS module
       bus: gnss_uart
       description: "WTRTK-980 with a UM980 receiver. It sends nothing until it is told to: https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#commands-for-the-position"
-    - {id: flash_memory, name: flash, bus: flash_spi, description: "Holds the settings, the certificate and the last test record."}
+    - {id: flash_memory, name: flash, bus: flash_spi, description: "Holds the firmware in two places, the settings, the certificate and the last test record."}
     - id: gateway_board
       name: gateway board
       bus: bridge_uart

@@ -21,3 +21,4 @@ uses:
   - internet.h
   - internet_clock.h
   - internet_motors.h
+  - update.h

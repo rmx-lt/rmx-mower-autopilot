@@ -4,7 +4,7 @@ id: flash_store
 subsystem: flash_storage
 feature: storage
 layer: drivers
-description: The settings with their limits and defaults, the Wi-Fi password, the certificate, the boot counter, and the last test record.
-lines: [settings, Wi-Fi password, certificate, boot counter, test record]
+description: The settings with their limits and defaults, the Wi-Fi password, the certificate, the boot counter, the open update, and the last test record.
+lines: [settings, Wi-Fi password, certificate, boot counter, open update, test record]
 hardware: [flash_spi]
 idf_requires: [nvs_flash, esp_partition]

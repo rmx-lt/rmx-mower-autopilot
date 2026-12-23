@@ -3,5 +3,5 @@ version: 1
 id: main
 subsystem: app
 layer: product_functions
-description: Starts the motion, control, GNSS, gateway, internet and test tasks and the direct link with their priorities and stacks.
-uses: [motion_start.h, control_start.h, gnss_start.h, gateway_link_start.h, internet_start.h, drive_test.h, direct_link.h]
+description: Starts the motion, control, GNSS, gateway, internet, update and test tasks and the direct link with their priorities and stacks.
+uses: [motion_start.h, control_start.h, gnss_start.h, gateway_link_start.h, internet_start.h, update_start.h, drive_test.h, direct_link.h]

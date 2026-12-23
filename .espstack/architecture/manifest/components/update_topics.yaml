@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: update_topics
+subsystem: firmware
+feature: update
+layer: product_functions
+description: "Joins the update with the topics fw/req, fw/chunk and fw/res of the server connection. Its code comes with https://github.com/rmx-lt/rmx-mower-autopilot/issues/79."
+uses: [update_link.h]

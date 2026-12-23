@@ -63,6 +63,16 @@ flowchart LR
       h_test_sequence["test_sequence.h"]
     end
   end
+  subgraph e_update["update (feature)"]
+    h_update_start["update_start.h"]
+    h_update["update.h"]
+    h_update_link["update_link.h"]
+    subgraph n_firmware_file["firmware file"]
+      h_firmware_file["firmware_file.h"]
+    end
+    n_update_task["update task"]
+    n_update_topics["update topics"]
+  end
   subgraph e_control["control (feature)"]
     h_control_start["control_start.h"]
     h_control["control.h"]
@@ -100,6 +110,9 @@ flowchart LR
     h_storage_password_edit["storage_password_edit.h"]
     h_storage_boot["storage_boot.h"]
     h_storage_certificate["storage_certificate.h"]
+    h_storage_update["storage_update.h"]
+    h_storage_firmware["storage_firmware.h"]
+    n_firmware_place["firmware place"]
     n_flash_store["flash store"]
   end
   subgraph e_certificate["certificate (core)"]
@@ -175,6 +188,7 @@ flowchart LR
   n_control_task --> h_internet
   n_control_task --> h_internet_clock
   n_control_task --> h_internet_motors
+  n_control_task --> h_update
   n_encoder_driver --> h_motor_bus
   n_gnss_receiver --> h_gnss_message
   n_gnss_receiver --> h_gnss_uart_driver
@@ -195,6 +209,7 @@ flowchart LR
   n_main --> h_gnss_start
   n_main --> h_gateway_link_start
   n_main --> h_internet_start
+  n_main --> h_update_start
   n_main --> h_drive_test
   n_main --> h_direct_link
   n_modem_session --> h_gateway_link_data
@@ -237,12 +252,20 @@ flowchart LR
   n_test_runner --> h_storage_log
   n_test_runner --> h_storage_password_edit
   n_test_runner --> h_certificate_edit
+  n_update_task --> h_firmware_file
+  n_update_task --> h_storage_firmware
+  n_update_task --> h_storage_update
+  n_update_task --> h_storage_boot
+  n_update_topics --> h_update_link
   n_motion_control ==>|implements| h_motion_start
   n_motion_control ==>|implements| h_motion
   n_motion_control ==>|implements| h_motion_duty
   n_battery_monitor ==>|implements| h_battery
   n_battery_monitor ==>|implements| h_battery_last
   n_test_runner ==>|implements| h_drive_test
+  n_update_task ==>|implements| h_update_start
+  n_update_task ==>|implements| h_update
+  n_update_task ==>|implements| h_update_link
   n_control_task ==>|implements| h_control_start
   n_control_task ==>|implements| h_control
   n_control_task ==>|implements| h_control_local
@@ -255,6 +278,8 @@ flowchart LR
   n_flash_store ==>|implements| h_storage_password_edit
   n_flash_store ==>|implements| h_storage_boot
   n_flash_store ==>|implements| h_storage_certificate
+  n_flash_store ==>|implements| h_storage_update
+  n_firmware_place ==>|implements| h_storage_firmware
   n_certificate_keeper ==>|implements| h_certificate
   n_certificate_keeper ==>|implements| h_certificate_edit
   n_certificate_keeper ==>|implements| h_certificate_name
@@ -275,9 +300,9 @@ flowchart LR
   n_internet_task ==>|implements| h_internet_motors
   h_battery -.-> h_battery_last
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
-  class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet entry
+  class e_motion,e_battery,e_drive_test,e_update,e_control,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_update_start,h_update,h_update_link,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_storage_update,h_storage_firmware,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors api
   classDef main stroke-width:3px
   class n_main main
 ```

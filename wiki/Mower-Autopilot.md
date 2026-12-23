@@ -25,7 +25,7 @@ The host tests need no board:
 ```
 cmake -S test -B build/test -G Ninja -DCMAKE_C_COMPILER=gcc
 cmake --build build/test
-ctest --test-dir build/test --output-on-failure
+ctest --test-dir build/test --output-on-failure -j 4
 ```
 
 `test_firmware` runs the whole firmware against a simulated mower. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.

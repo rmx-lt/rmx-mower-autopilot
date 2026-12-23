@@ -22,6 +22,7 @@
 #include "gateway_link_start.h"
 #include "gateway_link_version.h"
 #include "internet.h"
+#include "internet_clock.h"
 #include "internet_pause.h"
 #include "internet_start.h"
 #include "modem_test.h"
@@ -378,7 +379,22 @@ static void link_tests(void)
     command("blade\",\"on\":true,\"rpm\":2400");
     HEARD("wrong_mode");
     command("stop\",\"expires_at\":1");
-    HEARD("no_clock");
+    HEARD("\"error\":\"expired\"");
+    command("stop\",\"expires_at\":9999999999");
+    HEARD("\"ok\":true");
+    command("stop\",\"expires_at\":\"now\"");
+    HEARD("bad_request");
+    sim_run(0.3);
+    HEARD("\"signal.rssi\":-71},\"time\":1");
+
+    command("network\"");
+    HEARD("\"result\":{\"lte\":{\"up\":true,\"seconds\":");
+    HEARD(",\"rssi\":-71,\"error\":null},\"server\":null,\"ntrip\":null,\"wifi\":null}");
+    type("internet radio_off", 1);
+    command("network\"");
+    HEARD("\"lte\":{\"up\":false,\"seconds\":");
+    HEARD(",\"rssi\":null,\"error\":\"the connection ended\"}");
+    type("internet radio_on", 5);
 
     /* Drive: speed, direction, limit and telemetry. */
     steer(0.5, 0, 0.5);
@@ -735,25 +751,48 @@ static void position_report_tests(void)
     CHECK(all_off());
 }
 
+static bool is_online(void)
+{
+    internet_status_t status;
+    internet_read(&status);
+    return status.online;
+}
+
 static void wait_online(int seconds)
 {
-    for (int i = 0; i < seconds * 10 && !internet_is_online(); i++) sim_run(0.1);
-    CHECK(internet_is_online());
+    for (int i = 0; i < seconds * 10 && !is_online(); i++) sim_run(0.1);
+    CHECK(is_online());
 }
 
 static void internet_tests(void)
 {
     CHECK(internet_start_init(1, 1, 1, 1) == ESP_OK && internet_init() == ESP_OK && internet_pause_init() == ESP_OK);
     wait_online(30);
-    CHECK(sim_sessions == 1);
+    CHECK(sim_sessions == 1 && internet_clock_init() == ESP_OK);
+    SAID("the clock is set");
     type("status", 0.1);
-    SAID("internet: online");
+    SAID("internet: online for ");
+    SAID(" s, signal -71 dBm");
+    SAID(" UTC");
+
+    /* The signal is read each minute. */
+    sim_signal = -97;
+    sim_run(63);
+    type("status", 0.1);
+    SAID("signal -97 dBm");
+    sim_signal = 0;
+    sim_run(63);
+    type("status", 0.1);
+    CHECK(!said("dBm"));
+    sim_signal = -71;
 
     /* The signal is lost and comes back: the same session connects again. */
     type("internet radio_off", 1);
     SAID("offline: the connection ended");
     type("status", 0.1);
-    SAID("internet: offline");
+    SAID("internet: offline for ");
+    SAID(" s, the connection ended");
+    CHECK(!said("dBm"));
     sim_run(60);
     type("internet radio_on", 0);
     wait_online(3);
@@ -794,7 +833,7 @@ static void internet_tests(void)
     const int dials = sim_dials;
     sim_gateway_restart();
     sim_run(70);
-    CHECK(internet_is_online() && sim_dials == dials);
+    CHECK(is_online() && sim_dials == dials);
     type("internet nonsense", 1);
     SAID("not understood");
 
@@ -808,7 +847,7 @@ static void internet_tests(void)
     CHECK(internet_pause_ready() && sim_modem_on);
     const int sessions = sim_sessions;
     sim_run(30);
-    CHECK(sim_sessions == sessions && !internet_is_online());
+    CHECK(sim_sessions == sessions && !is_online());
     /* An end and a new begin at once: not ready with the modem in use */
     internet_pause_end();
     CHECK(!internet_pause_ready());
@@ -896,7 +935,7 @@ static void gateway_tests(void)
     wait_online(200);
 }
 
-int main(void)
+int main(int count, char **arguments)
 {
     sim_sda_stuck = true;
     sim_boot();
@@ -917,6 +956,8 @@ int main(void)
 
     /* The network opens only with a stored password, and the password is never shown. */
     SAID("no Wi-Fi network");
+    type("status", 0.1);
+    SAID("time: not known");
     CHECK(direct_link_init(1, 1) == ESP_ERR_NOT_FOUND && !sim_wifi_name[0]);
     type("wifi short", 1);
     SAID("12 to 63 characters");
@@ -940,8 +981,15 @@ int main(void)
     SAID("motor side: ready, fault: none");
     SAID("battery 12.7");
 
+    if (count > 1) { /* takes long, so it runs beside the others */
+        internet_tests();
+        puts("internet: all passed");
+        fflush(stdout);
+        _Exit(0);
+    }
     gnss_tests();
-    internet_tests();
+    CHECK(internet_start_init(1, 1, 1, 1) == ESP_OK);
+    wait_online(30);
     gateway_tests();
     certificate_tests();
     link_tests();

@@ -18,6 +18,7 @@ extern bool sim_internet;         /* false: the open connection ends, and a new 
 extern bool sim_internet_dead;    /* the open connection carries no data. A new one does */
 extern int sim_sessions;
 extern int sim_dials;
+extern int sim_signal;            /* dBm */
 
 void sim_gateway_restart(void);
 

@@ -3,12 +3,26 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gateway_link_data.h"
+#include "esp_netif_sntp.h"
 #include "modem_session.h"
 #include "sim_gateway.h"
 
 bool sim_internet = true;
 bool sim_internet_dead;
-int sim_sessions, sim_dials;
+int sim_sessions, sim_dials, sim_signal = -71;
+static void (*s_note)(struct timeval *now);
+
+esp_err_t esp_netif_sntp_init(const esp_sntp_config_t *config)
+{
+    s_note = config->sync_cb;
+    return ESP_OK;
+}
+
+esp_err_t esp_netif_sntp_start(void)
+{
+    s_note(NULL);
+    return ESP_OK;
+}
 static bool s_connected;
 
 esp_err_t modem_session_init(unsigned priority, uint32_t stack_size) { return ESP_OK; }
@@ -40,6 +54,8 @@ bool modem_session_connect(uint32_t timeout_ms)
 }
 
 bool modem_session_is_connected(void) { return s_connected && sim_internet && sim_radio_on && sim_modem_on && sim_gateway_connected; }
+
+int modem_session_signal(void) { return modem_session_is_connected() ? sim_signal : 0; }
 
 bool modem_session_reaches(const char *host, uint16_t port, uint32_t timeout_ms) { return modem_session_is_connected() && !sim_internet_dead; }
 

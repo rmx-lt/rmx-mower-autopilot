@@ -18,14 +18,15 @@ typedef enum {
     CONTROL_MESSAGE_BLADE,
     CONTROL_MESSAGE_CLEAR_FAULT,
     CONTROL_MESSAGE_SPEED_LIMIT,
-    CONTROL_MESSAGE_CERT
+    CONTROL_MESSAGE_CERT,
+    CONTROL_MESSAGE_NETWORK
 } control_message_kind_t;
 
 typedef struct {
     control_message_kind_t kind;
     char id[65]; /* empty if the command has no valid one */
     char cmd[32];
-    bool expires;
+    double expires_at; /* 0: never */
     bool on;
     float rpm; /* of blade, with on */
     enum { CONTROL_MESSAGE_KEEP, CONTROL_MESSAGE_SET, CONTROL_MESSAGE_DEFAULT } change[CONTROL_MESSAGE_LIMITS];
@@ -34,11 +35,19 @@ typedef struct {
     char *data; /* of cert, or NULL. The caller frees it. It can hold a private key: never print it */
 } control_message_command_t;
 
-/* limits, or a key with its number, or nothing */
+typedef struct {
+    bool up;
+    uint32_t seconds;
+    int signal_dbm;    /* 0: not known */
+    const char *error; /* NULL: none */
+} control_message_lte_t;
+
+/* limits, or a key with its number, or the internet connection, or nothing */
 typedef struct {
     const float *limits;
     const char *key;
     uint32_t number;
+    const control_message_lte_t *lte;
 } control_message_result_t;
 
 typedef struct {
@@ -71,21 +80,22 @@ typedef struct {
     float speed[2]; /* m/s, left and right */
     float rpm[3];   /* left wheel, right wheel, blade */
     bool blade;
+    int signal_dbm; /* 0: not known */
 } control_message_telemetry_t;
 
 void control_message_read_command(const char *json, control_message_command_t *out);
 
 bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out);
 
-/* The caller frees the texts. NULL without memory. */
-char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result);
+/* The caller frees the texts. NULL without memory. time is Unix time, or 0 while the clock is not set. */
+char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result, double time);
 
-char *control_message_write_state(const control_message_state_t *state);
+char *control_message_write_state(const control_message_state_t *state, double time);
 
-char *control_message_write_telemetry(const control_message_telemetry_t *telemetry);
+char *control_message_write_telemetry(const control_message_telemetry_t *telemetry, double time);
 
 /* code and text of a fault, or NULL. */
-char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text);
+char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text, double time);
 
 #ifdef __cplusplus
 }

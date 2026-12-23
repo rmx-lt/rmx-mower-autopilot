@@ -20,6 +20,7 @@ static const struct { const char *name; control_message_kind_t kind; } s_command
     {"clear_fault", CONTROL_MESSAGE_CLEAR_FAULT},
     {"speed_limit", CONTROL_MESSAGE_SPEED_LIMIT},
     {"cert", CONTROL_MESSAGE_CERT},
+    {"network", CONTROL_MESSAGE_NETWORK},
 };
 
 static bool read_limits(const cJSON *limits, control_message_command_t *out)
@@ -76,10 +77,12 @@ static control_message_kind_t read_kind(const cJSON *root, control_message_comma
     const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "cmd"));
     if (!cmd) return CONTROL_MESSAGE_BAD;
     strncpy(out->cmd, cmd, sizeof out->cmd - 1);
-    out->expires = cJSON_HasObjectItem(root, "expires_at");
     size_t i = 0;
     while (i < sizeof s_commands / sizeof *s_commands && strcmp(cmd, s_commands[i].name) != 0) i++;
     if (i == sizeof s_commands / sizeof *s_commands) return CONTROL_MESSAGE_UNKNOWN;
+    const cJSON *expires = cJSON_GetObjectItemCaseSensitive(root, "expires_at");
+    if (expires && !(cJSON_IsNumber(expires) && expires->valuedouble > 0)) return CONTROL_MESSAGE_BAD;
+    out->expires_at = expires ? expires->valuedouble : 0;
     if (s_commands[i].kind == CONTROL_MESSAGE_BLADE && !read_blade(root, out)) return CONTROL_MESSAGE_BAD;
     if (s_commands[i].kind == CONTROL_MESSAGE_SPEED_LIMIT &&
         !read_limits(cJSON_GetObjectItemCaseSensitive(root, "limits"), out)) return CONTROL_MESSAGE_BAD;
@@ -148,15 +151,37 @@ static void add_limits(cJSON *to, const char *key, const float *limits)
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) add_number(object, s_limit[i], limits[i]);
 }
 
-static char *finish(cJSON *root)
+static void add_signal(cJSON *to, const char *key, int dbm)
 {
-    cJSON_AddNullToObject(root, "time"); /* the clock is not set without the server link */
+    if (dbm) cJSON_AddNumberToObject(to, key, dbm);
+    else cJSON_AddNullToObject(to, key);
+}
+
+/* The parts that this firmware does not know yet are null. */
+static void add_network(cJSON *root, const control_message_lte_t *lte)
+{
+    cJSON *network = cJSON_AddObjectToObject(root, "result"), *object = cJSON_AddObjectToObject(network, "lte");
+    cJSON_AddBoolToObject(object, "up", lte->up);
+    cJSON_AddNumberToObject(object, "seconds", lte->seconds);
+    add_signal(object, "rssi", lte->signal_dbm);
+    add_text(object, "error", lte->error);
+    cJSON_AddNullToObject(network, "server");
+    cJSON_AddNullToObject(network, "ntrip");
+    cJSON_AddNullToObject(network, "wifi");
+}
+
+static char *finish(cJSON *root, double time)
+{
+    char number[24];
+    snprintf(number, sizeof number, "%.3f", time);
+    if (time > 0) cJSON_AddRawToObject(root, "time", number);
+    else cJSON_AddNullToObject(root, "time");
     char *text = cJSON_PrintUnformatted(root);
     cJSON_Delete(root);
     return text;
 }
 
-char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result)
+char *control_message_write_ack(const control_message_command_t *command, const char *error, const char *text, control_message_result_t result, double time)
 {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "id", command->id);
@@ -167,10 +192,11 @@ char *control_message_write_ack(const control_message_command_t *command, const 
     if (error && text) cJSON_AddStringToObject(root, "message", text);
     if (result.limits) add_limits(root, "result", result.limits);
     if (result.key) cJSON_AddNumberToObject(cJSON_AddObjectToObject(root, "result"), result.key, result.number);
-    return finish(root);
+    if (result.lte) add_network(root, result.lte);
+    return finish(root, time);
 }
 
-char *control_message_write_state(const control_message_state_t *state)
+char *control_message_write_state(const control_message_state_t *state, double time)
 {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "protocol", "0.4");
@@ -193,10 +219,10 @@ char *control_message_write_state(const control_message_state_t *state)
     add_limits(root, "speed_limit", state->limit);
     if (state->cert_until) cJSON_AddNumberToObject(root, "cert_until", state->cert_until);
     else cJSON_AddNullToObject(root, "cert_until");
-    return finish(root);
+    return finish(root, time);
 }
 
-char *control_message_write_telemetry(const control_message_telemetry_t *t)
+char *control_message_write_telemetry(const control_message_telemetry_t *t, double time)
 {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "boot", t->boot);
@@ -210,10 +236,11 @@ char *control_message_write_telemetry(const control_message_telemetry_t *t)
     add_number(metrics, "drive.right.rpm", t->rpm[1]);
     cJSON_AddBoolToObject(metrics, "blade.on", t->blade);
     add_number(metrics, "blade.rpm", t->rpm[2]);
-    return finish(root);
+    add_signal(metrics, "signal.rssi", t->signal_dbm);
+    return finish(root, time);
 }
 
-char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text)
+char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text, double time)
 {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "boot", boot);
@@ -221,5 +248,5 @@ char *control_message_write_event(uint32_t boot, unsigned seq, const char *event
     cJSON_AddStringToObject(root, "event", event);
     if (code) cJSON_AddStringToObject(root, "code", code);
     if (text) cJSON_AddStringToObject(root, "message", text);
-    return finish(root);
+    return finish(root, time);
 }

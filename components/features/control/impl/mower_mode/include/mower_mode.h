@@ -56,8 +56,8 @@ bool mower_mode_expire(mower_mode_t *m, int64_t now_us);
 
 void mower_mode_fail(mower_mode_t *m);
 
-/* True if this side was in control. */
-bool mower_mode_lose(mower_mode_t *m, int side);
+/* The connection of this side ended. True if it was in control. keep: it still is, and only the movement ends */
+bool mower_mode_lose(mower_mode_t *m, int side, bool keep);
 
 bool mower_mode_lend(mower_mode_t *m);
 

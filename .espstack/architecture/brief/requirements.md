@@ -53,7 +53,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-042 | Direct link | One phone or laptop at a time controls the mower over an encrypted WebSocket, with the messages of wiki Mower-Protocol §17. Only a page from `https://app.rmx.lt` or a program that is not a browser can use the link. |
 | F-REQ-043 | Name and internet | The mower answers for its own name on its network and refuses all other names. A phone keeps its mobile internet while it is on the network. |
 | F-REQ-044 | Certificate | The mower keeps the certificate of the link and its key. A new one comes over the link or with a one-time code, and is used from the next connection without a restart. It replaces the old one only if the key fits, and over the link only if the name stays the same. The key is never shown. |
-| F-REQ-045 | Second connection | While a new connection opens, the setpoints of the open one have no gap of 0.5 s. |
+| F-REQ-045 | Second connection | While a new connection opens, the setpoints of the open one have no gap of 0.4 s. |
 | F-REQ-046 | Only over the own Wi-Fi | The link and the answer for the own name exist only on the Wi-Fi network of the mower, never on its internet connection. |
 
 ## Control
@@ -61,7 +61,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | ID | Title | Requirement |
 |---|---|---|
 | F-REQ-050 | Modes and commands | The mower is `idle`, `manual` or in `fault`. It obeys `stop`, `manual_start`, `manual_stop`, `blade`, `clear_fault` and `speed_limit` by the rules of wiki Mower-Protocol §5 and §8, the same for each side that sends them. When more than one error applies, the answer is the first one in the order of §5.1. A command that comes again with the same id does not run again and gets the same answer. |
-| F-REQ-051 | Live driving | In `manual` the mower follows setpoints of forward speed and turn rate. After 0.5 s without one, the wheels and the blade stop, and the blade stays off until it is switched on again. |
+| F-REQ-051 | Live driving | In `manual` the mower follows setpoints of forward speed and turn rate. After 0.4 s without one, the wheels and the blade stop, and the blade stays off until it is switched on again. |
 | F-REQ-052 | State and measurements | The controlling side gets the state on each change, the wheel speeds, blade and battery 5 times per second, and the events. |
 | F-REQ-053 | One side in control | The phone, the server and the tests over USB never drive at the same time. `stop` works from each of them at any time. |
 | F-REQ-054 | The same on every connection | A command has the same effect, errors and answer on each connection. Only the exceptions of wiki Mower-Protocol §5.1 are different. |
@@ -140,6 +140,8 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-107 | Report | USB shows if the server is online, since when, and why not. |
 | F-REQ-108 | Commands of the server | The mower takes commands of up to 4096 bytes from the server and answers each one within 1 s on a good line. A lost command or a lost answer is repaired when the server sends the command again. A command that the broker kept from an earlier time never runs. |
 | F-REQ-109 | Stop of the server | `stop` from the server stops the motors at once, also when the phone drives and also in the moments when the link to the server starts or counts as lost. In those moments, the mower takes no other command from the server. |
+| F-REQ-110 | Drive through the server | The mower follows setpoints from the server by the same rules as those of the phone. It drops a setpoint that is more than 1 s old, and each one whose age it cannot know: while its clock is not set, without a time, or with a time more than 1 s in the future. |
+| F-REQ-111 | Lost server | When the connection to the server is lost, a drive through the server stops, and the mode stays `manual`. A drive over the Wi-Fi of the mower goes on without a change. |
 
 ## Quality
 

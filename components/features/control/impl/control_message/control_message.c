@@ -111,9 +111,9 @@ bool control_message_read_setpoint(const char *json, control_message_setpoint_t 
 {
     cJSON *root = cJSON_Parse(json);
     const cJSON *seq = cJSON_GetObjectItemCaseSensitive(root, "seq"), *v = cJSON_GetObjectItemCaseSensitive(root, "v"),
-                *w = cJSON_GetObjectItemCaseSensitive(root, "w");
+                *w = cJSON_GetObjectItemCaseSensitive(root, "w"), *time = cJSON_GetObjectItemCaseSensitive(root, "time");
     const bool valid = cJSON_IsNumber(seq) && cJSON_IsNumber(v) && cJSON_IsNumber(w);
-    if (valid) *out = (control_message_setpoint_t){seq->valuedouble, v->valuedouble, w->valuedouble};
+    if (valid) *out = (control_message_setpoint_t){seq->valuedouble, cJSON_IsNumber(time) ? time->valuedouble : 0, v->valuedouble, w->valuedouble};
     cJSON_Delete(root);
     return valid && isfinite(out->seq) && isfinite(out->forward) && isfinite(out->turn);
 }

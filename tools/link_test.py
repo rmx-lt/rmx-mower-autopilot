@@ -4,12 +4,13 @@ usage: python tools/link_test.py          the laptop is in the Wi-Fi network of 
        --usb COM5                         also runs the set of tests that is the same for every connection. It reads the motor
                                           outputs over USB. Also compares the position with the one over USB
        --power-off                        the motors have no power: only the common set, and a stall as the fault. Needs --usb
-       --through second                   the common set over another connection. Needs --usb
-       --other second                     the connection that takes part as the other side. Without it, those tests are left out
+       --through server                   the common set over another connection. Needs --usb
+       --other server                     the connection that takes part as the other side. Without it, those tests are left out
        --name mower-02.direct.rmx.lt      the name in the certificate of the mower
        --ca ca.pem                        for a test certificate. Without it, only a certificate of a public CA is accepted
        --cert new.pem                     also replaces the certificate of the mower: one file with the key, then the certificates
        --address 127.0.0.1:8000           another address
+       --server https://app.rmx.lt        the server. It asks for your user name and password, or reads them from RMX_USER and RMX_PASSWORD
        --yes                              no question before the start
 
 Needs websockets, and pyserial for --usb. The Python of ESP-IDF has both. Ctrl+C stops the mower.
@@ -17,8 +18,10 @@ Every message goes to logs/<time>-link.jsonl, which git ignores: one JSON object
 The place of the mower is never shown and never in the log.
 """
 import argparse
+import getpass
 import json
 import math
+import os
 import pathlib
 import re
 import socket
@@ -27,9 +30,12 @@ import statistics
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 
-CONNECTIONS = {"wifi": ("/link", "link"), "second": ("/second", "server")}  # path, name in the state. Only the simulated mower has `second`
-TIMEOUT = 0.5  # seconds from the last setpoint until the mower stops by itself
+# The name of the side in the state. `second` goes to the broker without the server, and only the simulated mower has it.
+CONNECTIONS = {"wifi": "link", "second": "server", "server": "server"}
+TIMEOUT = 0.4  # seconds from the last setpoint until the mower stops by itself
 OFF = (0, 0, 0)  # the directions of the left wheel, the right wheel and the blade
 PART = 2048  # characters of a certificate in one message
 ADVICE = """The mower does not answer at {address}: {error}
@@ -111,11 +117,13 @@ class Usb:
 
 
 class Link:
+    path = "/link"
+    raw = True  # the mower gets each message as it is here
     lock = threading.Lock()  # of the log, for all connections
     start = time.monotonic()
 
     def __init__(self, options, log, through="wifi"):
-        self.through, (self.path, self.side) = through, CONNECTIONS[through]
+        self.through, self.side = through, CONNECTIONS[through]
         self.usb = None
         self.name, self.new_certificate, self.log = options.name, options.cert, log
         host, _, port = options.address.partition(":")
@@ -146,7 +154,9 @@ class Link:
     def listen(self, ws):
         try:
             for text in ws:
-                message = json.loads(text)
+                message = self.read(json.loads(text))
+                if not message:
+                    continue
                 self.write("received", without_place(message))
                 if ws is self.ws:
                     self.received.append((time.monotonic(), message["type"], message["data"]))
@@ -154,6 +164,9 @@ class Link:
             if ws is self.ws:
                 self.lost = e
         self.write("link", "closed")
+
+    def read(self, message):
+        return message
 
     def send(self, kind, data):
         message = {"type": kind, "data": data}
@@ -211,6 +224,77 @@ class Link:
 
     def wait_mode(self, mode):
         self.wait("state", lambda s: self.last("state")["mode"] == mode, 1, f"the mode is not {mode}")
+
+
+class Second(Link):
+    path = "/second"
+
+
+class Server(Link):
+    """The mower through the server, with the messages of the app: wiki Server-App, Live driving."""
+    raw = False  # the server gives the ids, the counter and the times, and refuses some commands itself
+
+    def __init__(self, options, log, through):
+        self.url, self.device, self.cookie, self.requests = options.server.rstrip("/"), options.name.split(".")[0], None, 0
+        super().__init__(options, log, through)
+
+    def connect(self):
+        from websockets.sync.client import connect
+        if not self.cookie:
+            user = os.environ.get("RMX_USER") or input("User name on the server: ")
+            password = os.environ.get("RMX_PASSWORD") or getpass.getpass("Password: ")
+            login = urllib.request.Request(self.url + "/api/auth/login", json.dumps({"username": user, "password": password}).encode(),
+                                           {"Content-Type": "application/json", "Origin": self.url})
+            with urllib.request.urlopen(login, timeout=10) as answer:
+                self.cookie = answer.headers["Set-Cookie"].split(";")[0]
+        return connect("ws" + self.url.removeprefix("http") + "/ws", origin=self.url, additional_headers={"Cookie": self.cookie},
+                       open_timeout=5, close_timeout=1, proxy=None)
+
+    def open(self):
+        super().open()
+        self.ask({"op": "device", "name": self.device})
+
+    def ask(self, request):
+        self.requests += 1
+        self.write("sent", request)
+        self.ws.send(json.dumps({"request_id": str(self.requests), "request": request}))
+        return str(self.requests)
+
+    def read(self, message):
+        """Only what is about this mower and not about its place or a person."""
+        kind = message["type"]
+        if kind == "mower_state" and message["device"] == self.device:
+            return {"type": "state", "data": message["state"]}
+        if kind == "command" and message["command"]["device"] == self.device:
+            c = message["command"]
+            if c["state"] in ("done", "failed", "unknown"):
+                return {"type": "cmd/ack", "data": {"id": c["id"], "ok": c["state"] == "done", **{k: c[k] for k in ("error", "message", "result")}}}
+        if kind == "response":
+            number, result = message["response"]["request_id"], message["response"]["result"]
+            if result["status"] == "error":
+                return {"type": "refused", "data": {"request": number, **result["error"]}}
+            if result["data"]["kind"] == "command":
+                return {"type": "taken", "data": {"request": number, "id": result["data"]["command"]["id"]}}
+            if result["data"]["kind"] == "device" and result["data"]["state"]:
+                return {"type": "state", "data": result["data"]["state"]}
+        return None
+
+    def command(self, cmd, error=None, **parameters):
+        number, end = self.ask({"op": "command", "device": self.device, "cmd": cmd, "params": parameters}), time.monotonic() + 3
+        while time.monotonic() < end:
+            if refused := next((m[2] for m in self.received[:] if m[1] == "refused" and m[2]["request"] == number), None):
+                check(error in ("bad_request", "unknown_cmd"), f"the server refused {cmd}: {refused['message']}, expected {error or 'ok'}")
+                return refused
+            if taken := next((m[2] for m in self.received[:] if m[1] == "taken" and m[2]["request"] == number), None):
+                _, ack = self.wait("cmd/ack", lambda a: a["id"] == taken["id"], 5, f"no answer to {cmd}")
+                got = None if ack["ok"] else ack["error"]
+                check(got == error, f"{cmd} answered {got or 'ok'} {ack['message'] or ''}, expected {error or 'ok'}")
+                return ack
+            time.sleep(0.005)
+        raise Failed(f"the server did not take {cmd}")
+
+    def setpoint(self, v, w):
+        self.ask({"op": "drive", "device": self.device, "v": v, "w": w, "at": time.monotonic() * 1000})
 
 
 def near(got, wanted, text):
@@ -485,10 +569,11 @@ def set_idle(b):
     for value in (0.4, before):
         link.command("speed_limit", limits={"manual": value})
         link.wait("state", lambda s: link.last("state")["speed_limit"]["manual"] == value, 1, "the state does not have the new limit")
-    try:
-        link.command("manual_start", "expired", expires_at=1)
-    except Failed:
-        link.command("manual_start", "no_clock", expires_at=1)
+    if link.raw:
+        try:
+            link.command("manual_start", "expired", expires_at=1)
+        except Failed:
+            link.command("manual_start", "no_clock", expires_at=1)
     b.ignored(link, "the mower drives in the mode idle")
 
 
@@ -534,13 +619,14 @@ def set_silence(b):
         b.start(b.this, blade=number == 0)
         b.this.mark()
         last = b.drive(0.2, (b.this, 0.05, 0))
-        for _ in range(2):  # an old setpoint does not count
+        for _ in range(2 if b.this.raw else 0):  # an old setpoint does not count
             time.sleep(0.1)
             b.this.seq -= 1
             b.this.setpoint(0.05, 0)
         took.append(b.usb.wait_outputs(OFF, 2, "without setpoints") - last)
         check(TIMEOUT - 0.05 < took[-1] < TIMEOUT + 0.3, f"the motors stopped {took[-1]:.2f} s after the last setpoint, expected {TIMEOUT} s")
-        b.this.wait("event", lambda e: e["event"] == "drive_timeout", 1, "no event drive_timeout")
+        if b.this.side == "link":  # shortcut: the server gets no events until rmx-mower-autopilot issue 92
+            b.this.wait("event", lambda e: e["event"] == "drive_timeout", 1, "no event drive_timeout")
         check(b.this.mode() == "manual", "the mode changed")
         b.this.command("stop")
         b.this.wait_mode("idle")
@@ -566,11 +652,13 @@ def set_control(b):
 
 def set_same_moment(b):
     won = {b.this: 0, b.other: 0}
-    for _ in range(10):
+    head = 0  # seconds that the other side starts earlier. The winner starts later the next time, so the commands arrive close together
+    for _ in range(12):
         both, results = threading.Barrier(2), {}
 
         def ask(link):
             both.wait()
+            time.sleep(max(0, head if link is b.this else -head))
             try:
                 link.command("manual_start")
                 results[link] = True
@@ -587,6 +675,7 @@ def set_same_moment(b):
         loser = b.other if winner is b.this else b.this
         check("not_in_control" in results[loser], results[loser])
         won[winner] += 1
+        head += 0.02 if winner is b.this else -0.02
         winner.wait_mode("manual")
         check(winner.last("state")["control"] == winner.side, "the state names the wrong side")
         since = time.monotonic()
@@ -604,8 +693,12 @@ def set_drop(b):
     b.this.ws.close()
     took = b.usb.wait_outputs(OFF, TIMEOUT + 0.5, "after the connection closed") - asked
     b.this.open()
-    b.this.wait("state", lambda s: s["mode"] == "idle", 5, "the mower is not idle after the connection closed")
-    b.ignored(b.this, "the setpoints of the new connection drive the mower")
+    mode = "idle" if b.this.side == "link" else "manual"
+    b.this.wait("state", lambda s: s["mode"] == mode, 5, f"the mower is not {mode} after the connection closed")
+    if b.this.through != "second":  # nothing decides there who drives
+        b.ignored(b.this, "the setpoints of the new connection drive the mower")
+    b.this.command("stop")
+    b.this.wait_mode("idle")
     return f"motors off after {took * 1000:.0f} ms"
 
 
@@ -688,6 +781,7 @@ def main():
     parser.add_argument("--usb")
     parser.add_argument("--through", choices=CONNECTIONS, default="wifi")
     parser.add_argument("--other", choices=CONNECTIONS)
+    parser.add_argument("--server", default="https://app.rmx.lt")
     parser.add_argument("--power-off", action="store_true")
     parser.add_argument("--yes", action="store_true")
     options = parser.parse_args()
@@ -704,10 +798,11 @@ def main():
     good = False
     with path.open("w", encoding="utf-8") as log:
         try:
-            link = Link(options, log, options.through)
-            other = Link(options, log, options.other) if options.other else None
+            kinds = {"wifi": Link, "second": Second, "server": Server}
+            link, other = (kinds[name](options, log, name) if name else None for name in (options.through, options.other))
         except (OSError, TimeoutError) as e:
-            print(ADVICE.format(address=options.address, error=e))
+            print(f"The server does not let the test in: {e}" if isinstance(e, urllib.error.HTTPError) else
+                  ADVICE.format(address=options.address, error=e))
             return 1
         steps = []
         try:

@@ -27,7 +27,8 @@ typedef struct {
 } session_t;
 
 static const char *TAG = "server";
-static const char *const s_topics[] = {"cmd"}; /* that the mower reads, after mower/<name>/ */
+/* That the mower reads, after mower/<name>/. A lost command comes again, and a lost setpoint must not. */
+static const struct { const char *end; int qos; } s_topics[] = {{"cmd", 1}, {"drive", 0}};
 static session_t *s_session;
 static int (*s_verify)(void *, mbedtls_x509_crt *, int, uint32_t *); /* the check of ESP-IDF against the stored root certificates */
 static uint32_t s_wrong; /* of the certificates of the broker */
@@ -64,8 +65,8 @@ static void subscribe(void)
 {
     char topic[TOPIC_SIZE];
     for (size_t i = 0; i < sizeof s_topics / sizeof *s_topics; i++) {
-        snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i]);
-        esp_mqtt_client_subscribe_single(s_session->client, topic, 1);
+        snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i].end);
+        esp_mqtt_client_subscribe_single(s_session->client, topic, s_topics[i].qos);
     }
 }
 
@@ -74,10 +75,10 @@ static void take_message(const esp_mqtt_event_t *event)
 {
     char topic[TOPIC_SIZE];
     for (size_t i = 0; !event->retain && i < sizeof s_topics / sizeof *s_topics; i++) {
-        const int length = snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i]);
+        const int length = snprintf(topic, sizeof topic, "mower/%s/%s", s_session->name, s_topics[i].end);
         if (event->topic_len != length || memcmp(event->topic, topic, length) != 0) continue;
         const bool whole = event->data && event->data_len == event->total_data_len;
-        s_session->receive(s_topics[i], whole ? event->data : "", whole ? event->data_len : 0);
+        s_session->receive(s_topics[i].end, whole ? event->data : "", whole ? event->data_len : 0);
     }
 }
 

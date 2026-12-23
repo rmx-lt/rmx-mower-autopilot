@@ -32,7 +32,7 @@ flowchart TD
     a_gnss_module_gnss_uart["position messages"]
   end
   subgraph n_flash_memory["flash"]
-    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record"]
+    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>test record"]
   end
   subgraph n_gateway_board["gateway board"]
     a_gateway_board_bridge_uart["bridge frames"]
@@ -79,7 +79,7 @@ flowchart TD
     n_encoder["encoder"]
     n_battery_voltage["battery voltage"]
     n_motor_link["motor link"]
-    n_flash_storage["flash storage<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record"]
+    n_flash_storage["flash storage<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>test record"]
     subgraph n_control["control"]
       n_axle_position["axle position"]
       n_control_message["control message"]

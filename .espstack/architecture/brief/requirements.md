@@ -152,6 +152,13 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-114 | Data use | The mower counts the bytes on the mobile connection and the bytes of each MQTT topic since its start, in both directions. |
 | F-REQ-115 | Signal of the phone | The mower reports the signal of the device on its Wi-Fi each 10 s. With more than one device, it is the one that uses the link. |
 
+## Corrections
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-130 | Login of the caster | The server gives the mower the address and the login of the NTRIP caster, and can remove them. Only the server can do this. They stay after a restart. A wrong value changes nothing. The mower answers `done` only after they are in flash, and `failed` while a motor runs. |
+| F-REQ-131 | Secret password | The password of the caster is in no log, no answer, no state and no text over USB. |
+
 ## Quality
 
 | ID | Title | Requirement |

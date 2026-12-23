@@ -239,9 +239,16 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. The mower turns on the spot, and then stands. The front on the map turns with the mower, and the place stays.
 4. The app draws the mower to scale, with the sizes that the mower told.
 
+### SC-50 The mower gets the login of the caster
+
+1. The mower logs in to the server for the first time. The server sends the address and the login of the NTRIP caster.
+2. The mower stores them and answers `done`. After a restart they are still there.
+3. A motor runs when they come. The mower answers `failed`, and the server sends them again later.
+4. The server has no caster any more. It sends `ntrip_clear`, and the mower forgets them.
+
 ## Out of scope
 
-- NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
+- The rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - Events and fast measurements over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
 - RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.

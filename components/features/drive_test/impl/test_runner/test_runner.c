@@ -15,6 +15,9 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "gnss.h"
+#include "gateway_link_power.h"
+#include "gateway_link_version.h"
+#include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
 #include "storage_edit.h"
@@ -74,7 +77,7 @@ typedef struct {
     result_t result[MAX_STEPS];
 } record_t;
 
-typedef enum { IDLE, COUNTDOWN, RUNNING, CERTIFICATE } state_t;
+typedef enum { IDLE, COUNTDOWN, RUNNING, CERTIFICATE, MODEM } state_t;
 
 static TaskHandle_t s_task;
 static state_t s_state;
@@ -300,7 +303,8 @@ static void print_help(void)
            "settings\n"
            "set <name> <value>\n"
            "wifi <password>                          of the mower's own network, 12 to 63 characters without spaces\n"
-           "cert                                     then the key and the certificates in PEM format, and the line end\n");
+           "cert                                     then the key and the certificates in PEM format, and the line end\n"
+           "modem                                    test the gateway board and the modem, 30 to 90 s. Driving still works\n");
 }
 
 /* The status is without the place, because people copy it into public issues. */
@@ -331,6 +335,9 @@ static void print_status(void)
     printf("top speed %.2f m/s, top turn rate %.2f rad/s\n", s_motion.top_speed, s_motion.top_turn_rate);
     printf("battery %.2f V, level %.0f %%\nbutton: %s\n", s_battery.average, s_battery.level, button ? button->name : "none");
     print_position(false);
+    static const char *const power[] = {"not known", "off", "on"};
+    char version[GATEWAY_LINK_VERSION_SIZE];
+    printf("gateway board: %s, modem: %s\n", gateway_link_version_read(version) ? version : "version unknown", power[gateway_link_power_read()]);
 }
 
 static void print_settings(void)
@@ -415,6 +422,7 @@ static void stop(void)
         return;
     }
     certificate_edit_drop(&s_certificate);
+    if (s_state == MODEM) modem_test_stop();
     printf("stopped\n");
     rest();
 }
@@ -475,6 +483,10 @@ static void obey(const char *line)
         s_state = CERTIFICATE;
         s_start_us = esp_timer_get_time();
         break;
+    case TEST_COMMAND_MODEM:
+        s_state = MODEM;
+        modem_test_start();
+        break;
     case TEST_COMMAND_RUN:
         if ((sequence = find(c.name, &index))) begin(sequence);
         break;
@@ -527,6 +539,8 @@ static void run(void *arg)
         watch_button(now);
         if (s_state == RUNNING) {
             run_tick(now);
+        } else if (s_state == MODEM) {
+            if (!modem_test_continue()) s_state = IDLE;
         } else if (s_state == CERTIFICATE && now - s_start_us >= CERTIFICATE_WAIT_US) {
             end_certificate("not changed: the line end did not come");
         } else if (s_state == COUNTDOWN && !control_local_held()) {
@@ -554,6 +568,9 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = control_local_init();
     if (err == ESP_OK) err = gnss_init();
+    if (err == ESP_OK) err = gateway_link_version_init();
+    if (err == ESP_OK) err = gateway_link_power_init();
+    if (err == ESP_OK) err = modem_test_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();
     if (err != ESP_OK) return err;

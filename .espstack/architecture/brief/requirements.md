@@ -34,6 +34,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-022 | Record | Duty, speed, encoder turns and battery voltage are recorded during a sequence, with pass or fail for each step and the settings of the run, so that charts need only the record. The last record stays after a restart and can be saved over USB. |
 | F-REQ-023 | Stop command | A stop command or the button ends a sequence at once. |
 | F-REQ-024 | Start without USB | The button starts a selected sequence after 5 s. |
+| F-REQ-025 | Modem test | One command over USB tests the gateway board and the modem: the modem answers `AT`, and about 100 KB go to the modem and come back without a wrong or lost byte. A text of the modem is never shown, because it can hold its identity. |
 
 ## Storage
 
@@ -75,6 +76,17 @@ The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/
 | F-REQ-085 | Position for a person and for the app | One command over USB shows the place with 8 decimals, and the quality. Each telemetry message has the same values, and `null` for a value that is not known. The heading in it is where the front of the mower points, also when the mower drives backward. |
 | F-REQ-086 | A silent module is reported | A module that sends no good message looks different from a module without satellites, over USB and in the telemetry. The log says when the module becomes silent for 3 s, and when it answers again. |
 | F-REQ-087 | The place stays private | Only the command for the place and the telemetry show the place. The log, `status` and the test records never do. |
+
+## Link to the gateway board
+
+The agent wrote these requirements on 2026-12-22 from wiki Mower-Protocol §14 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/73, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-060 | Modem bytes | The bytes to and from the modem pass over the bridge link of wiki Mower-Protocol §14, in order, unchanged and without a loss. The mower stops sending them when the gateway board asks for a pause. |
+| F-REQ-061 | Gateway version | The firmware version of the gateway board is shown in the log and over USB. Without an answer it is unknown, and nothing waits for it. |
+| F-REQ-062 | Modem power | The mower knows if the modem is on, and can press its power key. |
+| F-REQ-063 | Gateway missing or restarted | Without the gateway board, the rest of the firmware works. After a restart of the gateway board, the link works again without help. |
 
 ## Quality
 

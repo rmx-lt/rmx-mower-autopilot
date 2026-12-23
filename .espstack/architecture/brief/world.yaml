@@ -3,7 +3,7 @@
 version: 1
 system:
   name: rmx-mower-autopilot
-  description: The firmware of the mower's autopilot board. It drives the wheels and the blade and measures the battery.
+  description: The firmware of the mower's autopilot board. It drives the wheels and the blade, measures the battery, and reaches the LTE modem through the gateway board.
 context:
   actors:
     - {id: tester, kind: person, description: The person who runs the tests on the mower.}
@@ -11,6 +11,7 @@ context:
     - {id: computer, kind: device, description: The computer on the USB port. It sends commands and saves the log.}
     - {id: satellites, kind: system, description: The navigation satellites.}
     - {id: mower, kind: device, description: "The mower itself: wheels, blade and battery."}
+    - {id: gateway, kind: device, description: The gateway board with the LTE modem.}
   flows:
     - {from: tester, to: computer, data: commands}
     - {from: computer, to: system, data: commands}
@@ -21,6 +22,8 @@ context:
     - {from: satellites, to: system, data: navigation signals}
     - {from: system, to: mower, data: motor power}
     - {from: mower, to: system, data: "shaft angles, battery voltage"}
+    - {from: system, to: gateway, data: "modem bytes, power key, questions"}
+    - {from: gateway, to: system, data: "modem bytes, modem state, pause, version"}
 hardware:
   processor: ESP32-P4
   description: >-
@@ -33,6 +36,7 @@ hardware:
     - {id: console_uart, kind: uart, peripheral: UART0, description: "115200 baud through the CH340C of USB1."}
     - {id: wifi_sdio, kind: sdio, peripheral: SDMMC slot 1, description: "GPIO14 to GPIO19 to the Wi-Fi chip, its reset on GPIO54."}
     - {id: gnss_uart, kind: uart, peripheral: UART2, description: "115200 baud, 8N1, to COM2 of the module. TX GPIO5, RX GPIO4."}
+    - {id: bridge_uart, kind: uart, peripheral: UART1, description: "921600 baud, 8N1, no flow control. TX GPIO32, RX GPIO33."}
     - {id: flash_spi, kind: spi, peripheral: SPI0/1, description: The flash of the module.}
   devices:
     - id: i2c_hub
@@ -59,6 +63,10 @@ hardware:
       bus: gnss_uart
       description: "WTRTK-980 with a UM980 receiver. It sends nothing until it is told to: https://github.com/jRmx0/esp-knowledge/blob/main/modules/wtrtk-980.md#commands-for-the-position"
     - {id: flash_memory, name: flash, bus: flash_spi, description: "Holds the settings, the certificate and the last test record."}
+    - id: gateway_board
+      name: gateway board
+      bus: bridge_uart
+      description: "The modem bridge with the SIM7600G-H, wiki Mower-Hardware, The bridge link."
 interfaces:
   - id: test_console
     name: Test console
@@ -74,3 +82,10 @@ interfaces:
     other_side: [the laptop script, the app]
     between: [phone]
     description: "Wiki Mower-Protocol, Direct link (Wi-Fi)."
+  - id: bridge_link
+    name: Bridge link
+    change: evolving
+    owner: blade-of-grass
+    other_side: [rmx-mower-gateway]
+    between: [gateway]
+    description: "Wiki Mower-Protocol §14."

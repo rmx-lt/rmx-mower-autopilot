@@ -9,6 +9,9 @@ idf_requires: [freertos, esp_timer, esp_app_format, esp_system]
 uses:
   - test_command.h
   - test_sequence.h
+  - modem_test.h
+  - gateway_link_version.h
+  - gateway_link_power.h
   - motion.h
   - motion_duty.h
   - battery.h

@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: bridge_frame
+subsystem: modem_link
+feature: gateway_link
+layer: algorithms
+description: Packs and unpacks the frames of the bridge link, and checks the text of a version.
+interfaces: [{header: bridge_frame.h}]

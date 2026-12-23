@@ -32,7 +32,7 @@ flowchart TD
     a_gnss_module_gnss_uart["position messages"]
   end
   subgraph n_flash_memory["flash"]
-    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record"]
+    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record<br/>crash report"]
   end
   subgraph n_gateway_board["gateway board"]
     a_gateway_board_bridge_uart["bridge frames"]
@@ -79,7 +79,11 @@ flowchart TD
     n_encoder["encoder"]
     n_battery_voltage["battery voltage"]
     n_motor_link["motor link"]
-    n_flash_storage["flash storage<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record"]
+    subgraph n_flash_storage["flash storage"]
+      n_crash_store["crash store<hr/>crash report"]
+      n_flash_store["flash store<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record"]
+      n_crash_store ~~~ n_flash_store
+    end
     subgraph n_control["control"]
       n_axle_position["axle position"]
       n_control_message["control message"]
@@ -126,14 +130,17 @@ flowchart TD
     end
     subgraph n_reporting["reporting"]
       n_broker_session["broker session"]
+      n_crash_message["crash message"]
+      n_crash_sender["crash sender"]
       n_kept_text_ring["kept text ring"]
       n_log_filter["log filter"]
       n_log_keeper["log keeper"]
       n_server_link_task["server link task"]
       n_server_state["server state"]
-      n_broker_session ~~~ n_log_keeper
-      n_kept_text_ring ~~~ n_server_link_task
-      n_log_filter ~~~ n_server_state
+      n_broker_session ~~~ n_log_filter
+      n_crash_message ~~~ n_log_keeper
+      n_crash_sender ~~~ n_server_link_task
+      n_kept_text_ring ~~~ n_server_state
     end
     subgraph n_modem_link["modem link"]
       n_bridge_channels["bridge channels"]
@@ -180,11 +187,12 @@ flowchart TD
   n_control --- n_drive
   n_control --- n_power
   n_control --- n_reporting
-  n_control --- n_positioning
   n_control --- n_flash_storage
+  n_control --- n_positioning
   n_certificates --- n_control
   n_control --- n_online
   n_control --- n_modem_link
+  n_flash_storage --- n_reporting
   n_encoder --- n_motor_link
   n_certificates --- n_enrollment
   n_control --- n_enrollment
@@ -197,7 +205,6 @@ flowchart TD
   n_link --- n_reporting
   n_control --- n_link
   n_online --- n_reporting
-  n_flash_storage --- n_reporting
   n_modem_link --- n_tests
   n_online --- n_tests
   n_drive --- n_motor_link

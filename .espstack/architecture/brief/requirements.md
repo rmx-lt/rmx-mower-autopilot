@@ -161,6 +161,11 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-122 | Lines without a connection | The newest 16 KB of lines wait in the mower, also over a restart and a crash. The older ones are lost, and the mower counts them. A lost line leaves a gap in the numbers. |
 | F-REQ-123 | No secret in a line | A line for the server holds no password, no key, no one-time code, no login of a caster, no identity of the modem and no address, also if a part of the program writes one into its log. |
 | F-REQ-124 | Logs disturb nothing | A part of the program never waits because it writes a line. A flood of lines does not slow down the control of the motors, a stop or an answer. |
+| F-REQ-125 | Crash report | After a crash, the mower keeps a report with the stacks and the registers of all tasks. The report does not hold the rest of the memory. A newer crash replaces it. |
+| F-REQ-126 | Motors at a crash | The motor outputs go off at the start of a crash, before the mower writes the report. |
+| F-REQ-127 | Report to the server | The server can fetch the report in parts, also after a broken connection. The mower deletes it only after the server says that it has the whole report, and only while nobody drives. No drive can start during the delete. |
+| F-REQ-128 | Damaged report | A damaged report does not go to the server. The mower deletes it at the start and logs an error. |
+| F-REQ-129 | Forced crash | A command over USB crashes the firmware for a test. No other connection has it. It is refused while a motor runs or somebody drives. |
 
 ## Quality
 

@@ -6,6 +6,7 @@
 extern bool sim_gateway_connected;
 extern const char *sim_gateway_version; /* NULL: a firmware from before the question */
 extern bool sim_modem_on;
+extern bool sim_radio_on;         /* false: no mobile network */
 extern int sim_gateway_questions; /* for the version */
 extern int sim_gateway_pauses;
 extern int sim_gateway_lost;      /* modem bytes that did not fit after a pause */
@@ -14,7 +15,9 @@ extern int sim_gateway_damage;    /* this many of the next frames to the mower g
 extern bool sim_modem_wrong;      /* the modem gives a file back with one wrong byte */
 
 extern bool sim_internet;         /* false: the open connection ends, and a new one fails */
+extern bool sim_internet_dead;    /* the open connection carries no data. A new one does */
 extern int sim_sessions;
+extern int sim_dials;
 
 void sim_gateway_restart(void);
 

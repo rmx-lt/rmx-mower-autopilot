@@ -11,6 +11,7 @@
 #include "gateway_link_data.h"
 #include "gateway_link_power.h"
 #include "gateway_link_power_key.h"
+#include "gateway_link_radio.h"
 #include "gateway_link_start.h"
 #include "gateway_link_version.h"
 
@@ -22,7 +23,8 @@
 _Static_assert(GATEWAY_LINK_VERSION_SIZE == BRIDGE_FRAME_VERSION + 1, "the text and its end");
 
 /* wiki Mower-Protocol, Control channel */
-enum { STARTED = 0x01, STATUS_GET = 0x02, STATUS = 0x03, PWRKEY_PULSE = 0x05, PAUSE = 0x07, RESUME = 0x08, VERSION_GET = 0x09, VERSION = 0x0A };
+enum { STARTED = 0x01, STATUS_GET = 0x02, STATUS = 0x03, PIN_SET = 0x04, PWRKEY_PULSE = 0x05, PAUSE = 0x07, RESUME = 0x08, VERSION_GET = 0x09, VERSION = 0x0A };
+#define PIN_FLIGHT 2
 
 static const char *TAG = "gateway";
 static TaskHandle_t s_task;
@@ -176,6 +178,10 @@ void gateway_link_power_key_press(uint16_t ms)
 {
     send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){PWRKEY_PULSE, ms & 0xFF, ms >> 8}, 3);
 }
+
+esp_err_t gateway_link_radio_init(void) { return gateway_link_version_init(); }
+
+void gateway_link_radio_set(bool on) { send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){PIN_SET, PIN_FLIGHT, on}, 3); }
 
 esp_err_t gateway_link_data_init(void) { return gateway_link_version_init(); }
 

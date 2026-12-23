@@ -18,6 +18,7 @@
 #include "gateway_link_data.h"
 #include "gateway_link_power.h"
 #include "gateway_link_power_key.h"
+#include "gateway_link_radio.h"
 #include "gateway_link_start.h"
 #include "gateway_link_version.h"
 #include "internet.h"
@@ -748,16 +749,54 @@ static void internet_tests(void)
     type("status", 0.1);
     SAID("internet: online");
 
-    /* The connection ends, and new ones fail until the network is back. The modem restarts each time. */
-    sim_internet = false;
-    sim_run(1);
+    /* The signal is lost and comes back: the same session connects again. */
+    type("internet radio_off", 1);
     SAID("offline: the connection ended");
     type("status", 0.1);
     SAID("internet: offline");
-    sim_run(20);
+    sim_run(60);
+    type("internet radio_on", 0);
+    wait_online(3);
+    CHECK(sim_sessions == 1 && sim_dials == 2);
+
+    /* No signal for longer: the modem restarts, and the radio stays off. Then the mower is online soon after the signal is back. */
+    type("internet radio_off", 200);
+    SAID("offline: no mobile network");
+    CHECK(sim_sessions == 2 && !sim_radio_on);
+    type("internet radio_on", 0);
+    wait_online(3);
+    CHECK(sim_sessions == 2);
+
+    /* The connection looks open and carries no data. */
+    sim_internet_dead = true;
+    sim_run(64);
+    SAID("offline: the connection carries no data");
+    wait_online(3);
+    CHECK(sim_sessions == 2);
+
+    /* Connections fail for long: the waiting times grow, and there is no end. */
+    sim_internet = false;
+    sim_run(70);
     SAID("offline: no connection");
+    const int before = sim_sessions;
+    CHECK(before >= 5 && before <= 6);
+    sim_run(140);
+    CHECK(sim_sessions - before >= 1 && sim_sessions - before <= 2);
     sim_internet = true;
-    wait_online(40);
+    wait_online(170);
+
+    /* The modem goes off: a restart at once, not after a waiting time */
+    type("internet modem_off", 6);
+    SAID("offline: the modem is off");
+    wait_online(10);
+
+    /* The gateway board restarts: the connection stays. */
+    const int dials = sim_dials;
+    sim_gateway_restart();
+    sim_run(70);
+    CHECK(internet_is_online() && sim_dials == dials);
+    type("internet nonsense", 1);
+    SAID("not understood");
 
     /* A pause during a start of the modem waits until the modem answers. Then the modem stays free. */
     sim_internet = false;
@@ -779,7 +818,7 @@ static void internet_tests(void)
 static void gateway_tests(void)
 {
     CHECK(gateway_link_start_init(1, 1) == ESP_OK && gateway_link_version_init() == ESP_OK && gateway_link_power_init() == ESP_OK);
-    CHECK(gateway_link_power_key_init() == ESP_OK && gateway_link_data_init() == ESP_OK && modem_test_init() == ESP_OK);
+    CHECK(gateway_link_power_key_init() == ESP_OK && gateway_link_radio_init() == ESP_OK && gateway_link_data_init() == ESP_OK && modem_test_init() == ESP_OK);
     type("status", 0.1);
     SAID("gateway board: rmx-mower-gateway,1.0.0,14d02ee, modem: on");
 

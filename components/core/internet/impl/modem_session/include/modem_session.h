@@ -19,6 +19,7 @@ bool modem_session_answers(void);
 
 bool modem_session_has_network(void);
 
+/* Also connects again in the same session, after a connection that ended or carries no data. */
 bool modem_session_connect(uint32_t timeout_ms);
 
 bool modem_session_is_connected(void);

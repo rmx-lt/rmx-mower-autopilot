@@ -4,8 +4,8 @@ id: motor_output_driver
 subsystem: motor_output
 feature: motion
 layer: drivers
-description: The duty of each motor on the PWM board. The output enable is on only while a motor runs and new duties arrive.
+description: The duty of each motor on the PWM board. The output enable is on only while a motor runs and new duties arrive, and it goes off at the start of a crash.
 hardware: [board_gpio]
-idf_requires: [esp_driver_gpio, esp_timer]
+idf_requires: [esp_driver_gpio, esp_hal_gpio, esp_system, esp_timer]
 interfaces: [{header: motor_output_driver.h}, {header: motor_output_driver_close.h}]
 uses: [motor_bus.h, motor_bus_out.h]

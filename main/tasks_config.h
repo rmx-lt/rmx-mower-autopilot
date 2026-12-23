@@ -9,6 +9,9 @@
 /* Control stops the motors when the link is gone, so it must not wait for the link. */
 #define TASK_CONTROL_PRIORITY 8
 #define TASK_CONTROL_STACK 6144
+/* The streams of fast values. Below control, so that they do not delay the driving. */
+#define TASK_MONITOR_PRIORITY 6
+#define TASK_MONITOR_STACK 6144
 #define TASK_LINK_PRIORITY 7
 /* The encryption and the check of a certificate need most of it. */
 #define TASK_LINK_STACK 16384

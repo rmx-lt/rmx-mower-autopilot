@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
+version: 1
+id: crash_store
+subsystem: flash_storage
+feature: crash_report
+layer: drivers
+description: "The crash report that ESP-IDF wrote at the last crash. It checks the report at the start, reads it in parts, and deletes it."
+lines: [crash report]
+hardware: [flash_spi]
+idf_requires: [espcoredump, esp_partition, log, mbedtls]

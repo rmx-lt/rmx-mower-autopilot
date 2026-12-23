@@ -42,7 +42,7 @@ The flash has 16 MB. The layout is in [`partitions.csv`](https://github.com/rmx-
 | `ota_0` | 0x20000 | 4032 KB | Firmware |
 | `test_log` | 0x410000 | 1 MB | The last test record |
 | `ota_1` | 0x510000 | 4032 KB | Firmware, from the first update without USB on |
-| `coredump` | 0x900000 | 256 KB | Crash report. Not written yet: [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95) |
+| `coredump` | 0x900000 | 256 KB | The report of the last crash, until the server has it ([Crash reports](#crash-reports)) |
 | `identity` | 0x940000 | 64 KB | NVS (key-value storage) for the private key of the mower, its login certificate, and the certificate of the direct link with its key |
 | free | 0x950000 | 6848 KB | |
 
@@ -387,8 +387,8 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
 - The mower reports protocol version 0.7. The server sends commands to each version from 0.5 on. A command that this firmware does not have yet gets `unknown_cmd`, for example `ota`.
 - The server asks once for the sizes of the mower with `geometry`, and again after a new firmware. The sizes are constants in `geometry_table.c`, and the mower drives with the same values.
-- The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)). No events yet.
-- The server sends the address and the login of the NTRIP server with `ntrip_set`, once for each mower and again after a change ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)). The mower answers `done` only after they are in flash. While a motor runs, it answers `failed`, and the server sends them again when the next state comes. The phone cannot set them. What the mower does with them is in [Corrections](#corrections).
+- The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)) and the [events](#events).
+- The server sends the address and the login of the NTRIP server with `ntrip_set`, once for each mower and again after a change ([Mower-Protocol §13](Mower-Protocol#13-corrections-ntrip)). The mower answers `done` only after they are in flash. While a motor runs, it answers `failed`. [Mower-Protocol §8](Mower-Protocol#8-autopilot-commands) describes when the server sends them again. The phone cannot set them. What the mower does with them is in [Corrections](#corrections).
 - The password of the NTRIP server is in no log, answer or state. It is in the flash without encryption, as the Wi-Fi password is. So a saved copy of the flash holds it.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
@@ -436,7 +436,7 @@ The commands `status`, `tasks`, `memory` and `network` ([Mower-Protocol §8.1](M
 - The first answer after a start holds the load since the start. Each later one holds the load of the last 10 s.
 - `count` is the number of all tasks. The list holds the 32 with the least free stack.
 - `psram` is 0 in each field, because this firmware does not use the external memory.
-- `ntrip` is `null` until [rmx-mower-autopilot#82](https://github.com/rmx-lt/rmx-mower-autopilot/issues/82), and `crash_report` is `false` until [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95), because the firmware has neither of them yet.
+- `ntrip` is `null` until [rmx-mower-autopilot#82](https://github.com/rmx-lt/rmx-mower-autopilot/issues/82), because the firmware does not have it yet.
 - The mower does not keep these answers for a repeated question, because 64 of them would fill the memory. A question that comes twice gets a new answer.
 
 To read the tasks, ESP-IDF stops the scheduler of both cores while it looks through the unused part of each stack. The estimate is 1 ms, once in 10 s. The motion task runs every 3 ms and measures its own time step, so a step that is 1 ms late changes nothing. The log says how long it took (`meter: reading 30 tasks took ... us`), and `longest cycle` in `status` over USB shows the longest step of the motion task. The measurement on the board is a step of [rmx-mower-autopilot#115](https://github.com/rmx-lt/rmx-mower-autopilot/issues/115).
@@ -470,6 +470,71 @@ What it costs, measured on a computer with the real server and broker on 2026-12
 Driving did not get slower: the motors stop 424 ms after the last setpoint without a delay on the line, and 501 ms with 80 ms in each direction. Before, it was 428 and 500 ms.
 
 The firmware grew from 1,302,112 to 1,310,080 bytes, and the static internal memory from 107,616 to 108,656 bytes. While the mower writes a message, it needs up to 8 KB for a moment.
+
+### Events
+
+The mower keeps each event ([Mower-Protocol §7.3](Mower-Protocol#73-mowernameevent)) until the broker confirms it. When the connection ends between an event and its confirmation, the mower sends the event again. The server drops an event with a start counter and a number that it knows, so it has each event once.
+
+- The events are `boot`, `fault`, `fault_cleared`, `fix_lost`, `fix_regained` and `drive_timeout`. A change of the RTK fix counts after 1 s. The first good fix after a start is no event.
+- The events wait in 4 KB of the low-power memory, about 30 events. A restart and a crash do not clear this memory, and a loss of power does. A new firmware can clear it too. When it is full, the oldest events go.
+- The mower sends one event at a time, in their order, and only while the server is online. A device on the Wi-Fi of the mower gets only the events of that moment.
+
+### Streams of fast values
+
+`monitor_start` ([Mower-Protocol §15](Mower-Protocol#15-monitor)) works on both connections, in each mode. The task `monitor` takes the samples each 10 ms. It exists only while a stream runs, and it needs 6 KB of memory then. Its priority is below the task that stops the motors.
+
+- All streams together have at most 400 values per second, and at most 16 streams run at a time. More of them get `over_budget`.
+- The position has 10 samples per second, and the battery voltage, the wheels and the blade have up to 100. The data use has up to 10. The other measurements have no stream, because the mower measures them only each second or less often.
+- A fast sample of the battery voltage is the average of 8 readings, not of 64. So it moves more than the value in the telemetry.
+- When a line is slow, the messages that do not fit are lost. The `index` shows the gap.
+
+The tests ran on a computer. Simulated: with 400 values per second on both connections, the wheels kept their speed for 20 s, and they stopped at most 0.33 s after a last setpoint that was 0.1 s old. A dead line to the server and a phone that does not read did not change that. With the real server and 80 ms delay in each direction: 400 values per second for 30 s without a missing sample, while a person drove. The connection ended near the moment of an event six times, and the server had each event once.
+
+The firmware grew from 1,318,208 to 1,326,128 bytes, and the static internal memory from 108,788 to 109,028 bytes. The low-power memory was free memory before, so the free memory is 4 KB less.
+
+### Logs on the server
+
+The mower sends its log lines to the server ([Mower-Protocol §19.1](Mower-Protocol#191-log-lines)). It sends warnings and errors, and the command `log_level` changes that for a time. All lines still go to USB.
+
+- The newest lines wait in 16 KB of the low-power memory, about 180 lines. A restart and a crash do not clear it. A loss of power does, and a new firmware can.
+- When the memory is full, the oldest lines go. `status` over USB shows how many lines wait and how many are lost. The server sees each gap in the numbers.
+- The mower sends at most 14 KB of lines per minute, and the next message goes only after the broker confirms the last one.
+- A task that writes a line never waits for another one. When two tasks write at the same moment, one of the lines can be lost.
+
+No line may hold a secret. The filter works before a line goes into the memory, and it writes `***` for:
+
+- The values that the firmware tells it (`logbook_secret.h`): the password of the mower's Wi-Fi, and the login of the NTRIP service
+- A value after a name such as `password`, `token`, `key` or `user`, and the login in an address
+- Private keys, long random text, one-time codes, numbers with 14 digits or more, rows of bytes and IP addresses
+
+It works on one line and cannot know a short secret that has none of these forms. So a new secret must go to `logbook_secret_set` before anything can log it. A secret with less than 4 characters stays in the line, because it would match normal text. So the password of the NTRIP server needs at least 4 characters.
+
+The tests ran on a computer. Simulated: 200 lines per second for 20 s, while a person drove through the server. The wheels kept their speed, and `stop` worked within 0.25 s. With the real server, a warning was there after 1.3 s, and 60 lines from a time without a connection came later, in their order and without a gap.
+
+The firmware grew from 1,326,128 to 1,331,920 bytes, and the static internal memory from 109,028 to 109,772 bytes. The low-power memory was free memory before, so the free memory is 16 KB less.
+
+### Crash reports
+
+When the firmware crashes, the motor outputs go off first. Then ESP-IDF writes a crash report (a core dump) to the partition `coredump`, and the board restarts. The report holds the registers and the stacks of all tasks, and no other memory. The server fetches it in parts ([Mower-Protocol §19.3](Mower-Protocol#193-crash-report)).
+
+- The mower deletes the report only after the server says that it has all of it, and only while nobody drives. Nobody can start to drive in this moment.
+- A newer crash replaces the report, also when the server does not have it yet.
+- At the start, the mower deletes a damaged report and logs an error.
+- ESP-IDF writes the report on a stack of its own, so a crash because of a full stack also leaves one.
+
+To read a report:
+
+1. Download it from the page of the mower in the app.
+2. Find the ELF file (the build result with the names of the functions) of the firmware that crashed. The report names the start of its SHA-256. A new build of the same code can have another one, so keep the ELF file of each firmware that you flash.
+3. In a terminal of ESP-IDF, run `python tools/crash_report.py <report> build/rmx_mower_autopilot.elf`. When names of tasks are missing, run it again, because the first start of GDB can be too slow.
+
+Do not publish a report or this text, because the stacks can hold secrets.
+
+To make a crash for a test, type `crash` over USB. No other connection has this command. The mower refuses it while a motor runs, a test runs or somebody drives.
+
+The tests ran on a computer. With the real server and a cut line in the middle, a report of 40 KB arrived whole, and the mower deleted it only after that. In a simulated ESP32-C3, two real crashes gave reports that name the function that crashed. The time that a report needs on the board is not measured yet.
+
+The firmware grew from 1,331,920 to 1,344,704 bytes, and the static internal memory from 109,772 to 113,816 bytes. Of these, 1.9 KB are the stack for the report.
 
 ### How a command is handled
 

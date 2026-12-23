@@ -4,7 +4,6 @@
 #include "esp_adc/adc_oneshot.h"
 
 #define CHANNEL ADC_CHANNEL_4 /* GPIO20 */
-#define SAMPLES 64
 
 static adc_oneshot_unit_handle_t s_unit;
 static adc_cali_handle_t s_calibration;
@@ -23,17 +22,17 @@ esp_err_t battery_sensor_driver_open(void)
     return adc_cali_create_scheme_curve_fitting(&curve, &s_calibration);
 }
 
-esp_err_t battery_sensor_driver_read(float *pin_volts)
+esp_err_t battery_sensor_driver_read(int samples, float *pin_volts)
 {
     int sum = 0;
-    for (int i = 0; i < SAMPLES; i++) {
+    for (int i = 0; i < samples; i++) {
         int raw;
         esp_err_t err = adc_oneshot_read(s_unit, CHANNEL, &raw);
         if (err != ESP_OK) return err;
         sum += raw;
     }
     int mv;
-    esp_err_t err = adc_cali_raw_to_voltage(s_calibration, (sum + SAMPLES / 2) / SAMPLES, &mv);
+    esp_err_t err = adc_cali_raw_to_voltage(s_calibration, (sum + samples / 2) / samples, &mv);
     if (err == ESP_OK) *pin_volts = mv / 1000.0f;
     return err;
 }

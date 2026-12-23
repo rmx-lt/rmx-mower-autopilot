@@ -33,7 +33,7 @@ void firmware_file_write_request(char *out, size_t size, const char *id, const c
 /* False if it is not the answer to the request with this id. */
 bool firmware_file_read_part(const uint8_t *message, size_t size, const char *id, firmware_file_part_t *out);
 
-/* True if the server refused the request with this id. */
+/* True if the server refused the request with this id. The error "internal" is no refusal: a server that shuts down sends it. */
 bool firmware_file_read_error(const char *json, const char *id);
 
 /* True if the first part starts a firmware of this project with this version. */

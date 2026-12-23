@@ -37,9 +37,11 @@ bool firmware_file_read_error(const char *json, const char *id)
 {
     cJSON *root = cJSON_Parse(json);
     const char *of = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "request_id"));
-    const bool mine = of && strcmp(of, id) == 0 && cJSON_IsObject(cJSON_GetObjectItemCaseSensitive(root, "error"));
+    const cJSON *error = cJSON_GetObjectItemCaseSensitive(root, "error");
+    const char *code = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(error, "code"));
+    const bool refused = of && strcmp(of, id) == 0 && cJSON_IsObject(error) && !(code && strcmp(code, "internal") == 0);
     cJSON_Delete(root);
-    return mine;
+    return refused;
 }
 
 bool firmware_file_is_version(const firmware_file_part_t *first, const char *project, const char *version)

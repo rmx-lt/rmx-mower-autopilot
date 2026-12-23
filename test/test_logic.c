@@ -489,7 +489,8 @@ static void file_tests(void)
         m[i] ^= 1;
     }
     CHECK(firmware_file_read_error("{\"request_id\":\"c0\",\"error\":{\"code\":\"not_found\"}}", "c0"));
-    const char *const other[] = {"", "{}", "[]", "{\"request_id\":\"c0\"}", "{\"request_id\":\"c1\",\"error\":{}}", "{\"request_id\":1,\"error\":{}}"};
+    const char *const other[] = {"", "{}", "[]", "{\"request_id\":\"c0\"}", "{\"request_id\":\"c1\",\"error\":{}}", "{\"request_id\":1,\"error\":{}}",
+                                 "{\"request_id\":\"c0\",\"error\":{\"code\":\"internal\"}}"};
     for (size_t i = 0; i < sizeof other / sizeof *other; i++) CHECK(!firmware_file_read_error(other[i], "c0"));
 
     /* Parts out of order, too many, of another file or with a wrong length */

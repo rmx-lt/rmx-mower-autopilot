@@ -22,7 +22,7 @@ bool sim_broker_answers = true, sim_broker_refuses, sim_broker_false, sim_broker
 int sim_broker_lost_answers, sim_broker_cut_events, sim_broker_event_copies;
 int sim_broker_restarts, sim_broker_logins, sim_broker_refusals, sim_broker_states;
 
-static char s_name[80], s_status[16], s_state[4097], s_answers[262144], s_telemetry[262144], s_events[65536], s_samples[1 << 20];
+static char s_name[80], s_status[16], s_state[4097], s_answers[262144], s_telemetry[262144], s_events[65536], s_samples[1 << 20], s_log[1 << 20];
 static int s_next_id;
 static struct { int id; int64_t at; } s_confirm[64]; /* id 0: free */
 int sim_broker_parts, sim_broker_telemetry_bytes;
@@ -93,6 +93,8 @@ const char *sim_broker_telemetry(void) { return s_telemetry; }
 void sim_broker_clear_telemetry(void) { s_telemetry[0] = 0; }
 const char *sim_broker_events(void) { return s_events; }
 const char *sim_broker_samples(void) { return s_samples; }
+const char *sim_broker_log(void) { return s_log; }
+void sim_broker_clear_log(void) { s_log[0] = 0; }
 void sim_broker_clear_samples(void) { s_samples[0] = 0; }
 
 /* Returns the number of the message. The broker needs some time to confirm it. */
@@ -330,6 +332,12 @@ int esp_mqtt_client_publish(esp_mqtt_client_handle_t client, const char *topic, 
         return 0;
     }
     const int id = take();
+    snprintf(part, sizeof part, "mower/%s/log", client->name);
+    if (strcmp(topic, part) == 0) {
+        CHECK(qos == 1 && !retain && strlen(data) <= 2048 && strlen(s_log) + strlen(data) + 2 < sizeof s_log);
+        strcat(strcat(s_log, data), "\n");
+        return id;
+    }
     snprintf(part, sizeof part, "mower/%s/event", client->name);
     if (strcmp(topic, part) == 0) {
         CHECK(qos == 1 && !retain);

@@ -33,6 +33,7 @@
 #include "internet_clock.h"
 #include "internet_motors.h"
 #include "kept_text.h"
+#include "logbook_level.h"
 #include "metric_table.h"
 #include "monitor_task.h"
 #include "motion.h"
@@ -440,17 +441,6 @@ static const char *take_certificate(const control_message_command_t *c, const ch
 
 static control_message_part_t part(bool answers) { return answers ? CONTROL_MESSAGE_ANSWERS : CONTROL_MESSAGE_SILENT; }
 
-static const char *log_level(void)
-{
-    switch (esp_log_level_get("*")) {
-    case ESP_LOG_NONE:
-    case ESP_LOG_ERROR: return "error";
-    case ESP_LOG_WARN: return "warning";
-    case ESP_LOG_INFO: return "info";
-    default: return "debug";
-    }
-}
-
 static char *write_status(void)
 {
     char version[GATEWAY_LINK_VERSION_SIZE];
@@ -466,7 +456,7 @@ static char *write_status(void)
         .temperature = s_meter->temperature,
         .load = {s_meter->load[0], s_meter->load[1]},
         .gateway = gateway_link_version_read(version) ? version : NULL,
-        .log_level = log_level(),
+        .log_level = control_message_level(logbook_level_read()),
         .crash_report = false, /* shortcut: this firmware stores no crash report, until issue 95 */
         .motors = part(s_motion.bus_ready),
         .gnss = part(position.answers),
@@ -589,6 +579,10 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_MEMORY: return tell(write_memory, text, result);
     case CONTROL_MESSAGE_NETWORK: return tell(write_network, text, result);
     case CONTROL_MESSAGE_GEOMETRY: return tell(control_message_write_geometry, text, result);
+    case CONTROL_MESSAGE_LOG_LEVEL:
+        logbook_level_set(c->level, c->seconds);
+        result->json = control_message_write_level(c->level, c->seconds);
+        return NULL;
     case CONTROL_MESSAGE_MONITOR_START: return start_stream(side, c, text);
     case CONTROL_MESSAGE_MONITOR_STOP: monitor_task_stop(side, c->session[0] ? c->session : NULL); return NULL;
     case CONTROL_MESSAGE_BLADE: {
@@ -629,7 +623,7 @@ static void receive_command(control_side_t side, const char *json)
     const char *error = refuse(side, &command);
     if (!error) error = obey(side, &command, &text, &result);
     free(command.data);
-    const bool only_read = result.json;
+    const bool only_read = result.json && command.kind != CONTROL_MESSAGE_LOG_LEVEL;
     if (strcmp(command.cmd, "monitor_start") == 0) result.json = control_message_write_budget(STREAM_TABLE_BUDGET, monitor_task_used()); /* also with an error */
     char *ack = control_message_write_ack(&command, error, text, result, clock_now());
     free(result.json);
@@ -728,6 +722,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size, unsigned mo
     if (err == ESP_OK) err = gateway_link_version_init();
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
+    if (err == ESP_OK) err = logbook_level_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = monitor_task_open(monitor_priority, monitor_stack_size, measure_fast, clock_now, send_samples);
     if (err != ESP_OK) return err;

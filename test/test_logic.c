@@ -14,6 +14,7 @@
 #include "gnss_message.h"
 #include "gnss_seal.h"
 #include "kept_text.h"
+#include "log_filter.h"
 #include "metric_table.h"
 #include "motor_guard.h"
 #include "mower_mode.h"
@@ -747,6 +748,36 @@ static void kept_tests(void)
     }
 }
 
+static void filter_tests(void)
+{
+    static const struct { const char *text, *clean; } line[] = {
+        {"password=hunter2 is wrong", "password=*** is wrong"},
+        {"{\"Password\": \"two words\", \"n\":1}", "{\"Password\": ***, \"n\":1}"},
+        {"{\\\"token\\\":\\\"abc\\\"}", "{\\\"token\\\":***}"},
+        {"Authorization: Basic dXNlcjpwYXNz", "Authorization: ***"},
+        {"ntrip://some:one@caster.example:2101/BASE", "ntrip://***@caster.example:2101/BASE"},
+        {"https://app.rmx.lt/a@b", "https://app.rmx.lt/a@b"},
+        {"got -----BEGIN PRIVATE KEY-----\\nMIGHAgEAMBMG", "got ***"},
+        {"MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQg==", "***"},
+        {"key 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b", "key ***"},
+        {"code BCDF-GHJK.", "code ***."}, {"(WXZT-RRRR)", "(***)"}, {"TEST-CODE ABCD-EFGH", "TEST-CODE ABCD-EFGH"},
+        {"IMEI 490154203237518", "IMEI ***"}, {"+CCID: 89014103211118510720", "+CCID: ***"}, {"uptime 1234567890123", "uptime 1234567890123"},
+        {"30 7d fe 01 02 03 04", "***"}, {"0x30, 0x7d, 0xfe, 0x01, 0x02, 0x03", "***"}, {"at 12:30:45 10 20", "at 12:30:45 10 20"},
+        {"got ip:10.64.12.7, mask", "got ip:***, mask"}, {"version 1.2.3", "version 1.2.3"},
+        {"the module does not answer", "the module does not answer"}, {"no password is stored. Type wifi <password>", "no password is stored. Type wifi <password>"},
+        {"components/features/direct_link/impl", "components/features/direct_link/impl"}, {"", ""},
+        {"my cat likes fish, my cat", "*** likes fish, ***"}, {"abc", "abc"},
+    };
+    static const char *const secrets[] = {NULL, "my cat", "abc", ""};
+    for (size_t i = 0; i < sizeof line / sizeof *line; i++) {
+        char text[200];
+        strcpy(text, line[i].text);
+        log_filter_clean(text, secrets, 4);
+        if (strcmp(text, line[i].clean) != 0) fprintf(stderr, "%s: %s\n", line[i].text, text);
+        CHECK(strcmp(text, line[i].clean) == 0);
+    }
+}
+
 static bool count_topic(unsigned n, const char **topic, uint32_t *up, uint32_t *down)
 {
     *topic = n ? "telemetry" : "cmd";
@@ -921,6 +952,7 @@ int main(void)
     metric_tests();
     axle_tests();
     kept_tests();
+    filter_tests();
     stream_tests();
     page_tests();
     name_tests();

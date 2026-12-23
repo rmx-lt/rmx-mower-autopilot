@@ -22,6 +22,7 @@
 #include "gateway_link_version.h"
 #include "internet.h"
 #include "internet_clock.h"
+#include "logbook_count.h"
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
@@ -354,6 +355,8 @@ static void print_status(void)
     server_link_read(&server);
     printf("\nserver: %s for %" PRIu32 " s", server.online ? "online" : "offline", server.seconds);
     if (server.error) printf(", %s", server.error);
+    const logbook_count_t lines = logbook_count_read();
+    printf("\nlog: %u lines wait for the server, %u lost", lines.waiting, lines.lost);
     double now;
     if (internet_clock_read(&now)) {
         char text[24];
@@ -602,6 +605,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = server_link_init();
     if (err == ESP_OK) err = modem_test_init();
+    if (err == ESP_OK) err = logbook_count_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();
     if (err != ESP_OK) return err;

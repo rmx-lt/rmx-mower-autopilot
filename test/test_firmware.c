@@ -23,7 +23,9 @@
 #include "enrollment_page.h"
 #include "enrollment_start.h"
 #include "esp_http_server.h"
+#include "esp_log.h"
 #include "esp_system.h"
+#include "esp_timer.h"
 #include "gnss.h"
 #include "gnss_start.h"
 #include "gateway_link_data.h"
@@ -36,6 +38,9 @@
 #include "internet_clock.h"
 #include "internet_pause.h"
 #include "internet_start.h"
+#include "logbook_level.h"
+#include "logbook_secret.h"
+#include "logbook_start.h"
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
@@ -2067,6 +2072,195 @@ static void stream_tests(void)
     CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
 }
 
+static bool logged(const char *text) { return strstr(sim_broker_log(), text) != NULL; }
+#define LOGGED(text) do { if (!logged(text)) { fprintf(stderr, "%s", sim_broker_log()); CHECK(logged(text)); } } while (0)
+
+/* Reads the log as the server does. Returns the lines since the last clear, and how many numbers are missing between them. */
+static int read_log(int *missing)
+{
+    int lines = 0, next = -1;
+    *missing = 0;
+    for (const char *c = sim_broker_log(); *c; c = strchr(c, '\n') + 1) {
+        cJSON *json = cJSON_ParseWithLength(c, strchr(c, '\n') - c);
+        CHECK(json && number(json, "boot") == 1);
+        const int index = number(json, "index");
+        CHECK(next < 0 || index >= next);
+        if (next >= 0) *missing += index - next;
+        next = index + cJSON_GetArraySize(cJSON_GetObjectItem(json, "lines"));
+        lines += next - index;
+        cJSON_Delete(json);
+    }
+    return lines;
+}
+
+static void write_another(void) { ESP_LOGE("test", "in the middle"); }
+
+static void log_tests(void)
+{
+    static const char TAG[] = "test";
+    int missing;
+    /* From before the login: only what is serious. */
+    wait_online(30);
+    log_in();
+    sim_run(3);
+    LOGGED("{\"boot\":1,\"index\":0,\"lines\":[{\"uptime\":0.");
+    LOGGED(",\"time\":null,\"level\":\"warning\",\"part\":\"link\",\"text\":\"no Wi-Fi network: no password is stored. Type wifi <password>\"}");
+    CHECK(!logged("\"info\"") && said("motor side ready") == false);
+
+    /* A warning is there within 3 s, whole, and the longest one is cut. */
+    sim_broker_clear_log();
+    ESP_LOGW(TAG, "a \"quoted\" \\ line\nand \xC3\xA4 %d", 7);
+    char all[401];
+    memset(all, 'x', 400);
+    all[400] = 0;
+    ESP_LOGE(TAG, "%.220s", all);
+    ESP_LOGI(TAG, "not serious");
+    sim_run(3);
+    LOGGED("\"level\":\"warning\",\"part\":\"test\",\"text\":\"a \\\"quoted\\\" \\\\ line\"}");
+    all[200] = 0;
+    char longest[440];
+    snprintf(longest, sizeof longest, "\"text\":\"%s\"}", all);
+    LOGGED(longest);
+    CHECK(!logged("not serious") && read_log(&missing) == 2);
+
+    /* The level, from each side */
+    CHECK(sim_link_open(NULL));
+    order("log_level\",\"level\":\"info\",\"seconds\":5");
+    ANSWERED("\"result\":{\"level\":\"info\",\"seconds\":5}");
+    ESP_LOGI(TAG, "one of more lines");
+    order("status\"");
+    ANSWERED("\"log_level\":\"info\"");
+    sim_run(5);
+    ESP_LOGI(TAG, "too late");
+    command("status\"");
+    HEARD("\"log_level\":\"warning\"");
+    command("log_level\",\"level\":\"error\",\"seconds\":1");
+    HEARD("\"result\":{\"level\":\"error\",\"seconds\":null}");
+    sim_run(2);
+    ESP_LOGW(TAG, "only a warning");
+    command("log_level\",\"level\":\"debug\"");
+    HEARD("\"result\":{\"level\":\"debug\",\"seconds\":600}");
+    command("log_level\",\"level\":\"warning\"");
+    HEARD("\"result\":{\"level\":\"warning\",\"seconds\":null}");
+    static const char *const bad[] = {"\"level\":\"all\"", "\"seconds\":5", "\"level\":\"info\",\"seconds\":0", "\"level\":\"info\",\"seconds\":3601", "\"level\":4"};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        char text[80];
+        snprintf(text, sizeof text, "log_level\",%s", bad[i]);
+        order(text);
+        ANSWERED("bad_request");
+    }
+    sim_run(3);
+    LOGGED("one of more lines");
+    CHECK(!logged("too late") && !logged("only a warning"));
+
+    /* Mistakes of a programmer: each secret in free text, in JSON, and at the end of a line that is too long */
+    CHECK(logbook_start_init() == ESP_OK && logbook_secret_init() == ESP_OK);
+    static const char *const secret[] = {"a-test-password", "surveyor7", "corr3ct horse", "c3VydmV5b3I3OmNvcnIzY3QgaG9yc2U=", "BCDF-GHJK", "7f3kQm2vXr9TzLp4WbNc8YhSd6JgEa1u", "490154203237518"};
+    logbook_secret_set(LOGBOOK_NTRIP_USER, "an old name");
+    logbook_secret_set(LOGBOOK_NTRIP_USER, secret[1]);
+    logbook_secret_set(LOGBOOK_NTRIP_PASSWORD, secret[2]);
+    logbook_secret_set(LOGBOOK_NTRIP_LOGIN, secret[3]);
+    char *pem = read_certificate("mower");
+    const char *key = strstr(pem, "PRIVATE KEY-----\n");
+    CHECK(key);
+    key += strlen("PRIVATE KEY-----\n");
+    char line_of_key[65];
+    snprintf(line_of_key, sizeof line_of_key, "%.64s", key);
+    sim_run(20);
+    sim_broker_clear_log();
+    sim_run(1);
+    for (size_t i = 0; i <= sizeof secret / sizeof *secret; i++) {
+        const char *s = i < sizeof secret / sizeof *secret ? secret[i] : line_of_key;
+        ESP_LOGE(TAG, "first %u: it is %s here", (unsigned)i, s);
+        ESP_LOGE(TAG, "{\"value\":\"%s\"}", s);
+        for (int room = 120; room < 200; room += 9) {
+            ESP_LOGE(TAG, "%.*s %s", room, "words and words and words and words and words and words and words and words and words and words and words and words and words and "
+                     "words and words and words and words and words and words and words", s);
+        }
+        for (int room = 350; room < 400; room += 11) ESP_LOGE(TAG, "%.*s %s", room, "- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - "
+                     "- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - "
+                     "- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - ", s);
+        sim_run(18);
+    }
+    ESP_LOGE(TAG, "%s", pem);
+    ESP_LOGE(TAG, "it can be %s", strstr(pem, "-----BEGIN"));
+    sim_run(20);
+    LOGGED("first 0: it is *** here");
+    LOGGED("first 7: it is *** here");
+    CHECK(read_log(&missing) > 125 && missing == 0);
+    for (size_t i = 0; i < sizeof secret / sizeof *secret; i++) {
+        char start[9];
+        snprintf(start, sizeof start, "%.8s", secret[i]);
+        if (logged(start)) fprintf(stderr, "secret %u is in the log\n", (unsigned)i);
+        CHECK(!logged(start));
+    }
+    line_of_key[8] = 0;
+    CHECK(!logged(line_of_key) && !logged("PRIVATE") && !logged("MII"));
+    free(pem);
+
+    /* A line that comes while another one is written is lost, and it leaves a gap. */
+    sim_broker_clear_log();
+    ESP_LOGE(TAG, "before");
+    type("status", 0.1);
+    int lost, lost_before;
+    CHECK(sscanf(strstr(sim_output(), "\nlog: "), "\nlog: 1 lines wait for the server, %d lost", &lost_before) == 1);
+    logbook_level_set(LOGBOOK_INFO, 0); /* without an end, the hook asks for the time only while it writes */
+    sim_time_asked = write_another;
+    ESP_LOGE(TAG, "around");
+    ESP_LOGE(TAG, "after");
+    logbook_level_set(LOGBOOK_WARNING, 0);
+    sim_run(20);
+    CHECK(read_log(&missing) == 3 && missing == 1 && !logged("in the middle"));
+
+    /* A flood while a person drives through the server, with the line at its limit. */
+    order("manual_start\"");
+    steer_both(0, 0.2, 2);
+    sim_broker_clear_log();
+    sim_clear();
+    const double turns = sim_shaft[0].turns;
+    for (int i = 0; i < 200; i++) {
+        for (int n = 0; n < 20; n++) ESP_LOGE(TAG, "line %d of a flood", i * 20 + n);
+        if (i % 50 == 0) sim_clear(); /* the console of the test is full after some seconds */
+        steer_both(0, 0.2, 0.1);
+    }
+    CHECK_NEAR((sim_shaft[0].turns - turns) / 20, 0.2 * 66 / (3.14159 * 0.30), 0.3);
+    CHECK(!strstr(sim_broker_events(), "drive_timeout") && strlen(sim_broker_log()) <= 16384);
+    sim_broker_clear();
+    double seconds = esp_timer_get_time() * 1e-6;
+    sim_broker_send("{\"id\":\"flood\",\"cmd\":\"stop\"}", false);
+    for (int i = 0; i < 100 && !answered("\"id\":\"flood\""); i++) sim_run(0.01);
+    CHECK(all_off() && esp_timer_get_time() * 1e-6 - seconds <= 0.25);
+    type("status", 0.1);
+    int waiting;
+    CHECK(sscanf(strstr(sim_output(), "\nlog: "), "\nlog: %d lines wait for the server, %d lost", &waiting, &lost) == 2);
+    CHECK(waiting > 150 && waiting < 400 && lost > 3500 && lost < 4000);
+    for (int i = 0; i < 200 && waiting; i++) {
+        type("status", 1);
+        CHECK(sscanf(strstr(sim_output(), "\nlog: "), "\nlog: %d lines", &waiting) == 1);
+    }
+    LOGGED("line 3999 of a flood");
+    const int came = read_log(&missing);
+    CHECK(waiting == 0 && came + missing <= 4000 && came + missing > 3980); /* the first lines can be lost before the first message */
+
+    /* Lines from a time without a connection come later, in their order and with the time when they were made. */
+    sim_run(10);
+    sim_broker_clear_log();
+    sim_broker_answers = false;
+    for (int i = 0; i < 40; i++) {
+        ESP_LOGW(TAG, "offline line %d", i);
+        sim_run(1);
+    }
+    CHECK(!sim_broker_log()[0]);
+    sim_broker_answers = true;
+    wait_login(65);
+    sim_run(40);
+    CHECK(read_log(&missing) >= 40 && missing == 0);
+    LOGGED("offline line 0\"");
+    LOGGED("offline line 39\"");
+    CHECK(!logged("\"time\":null"));
+    CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
+}
+
 /* How many events of the server have this text */
 static int events(const char *text)
 {
@@ -2185,6 +2379,7 @@ static void event_tests(void)
     CHECK(sim_broker_event_copies == 11);
     sim_broker_answers = false;
     drive_until_timeout();
+    ESP_LOGE("test", "the last line before the end");
     sim_restart = stop_for_events_restart;
     command("restart\"");
     sim_run(3);
@@ -2199,6 +2394,8 @@ static void event_restart_tests(void)
     CHECK(events("{\"boot\":1,\"seq\":8,\"event\":\"drive_timeout\"") == 1 && events("{\"boot\":1,\"seq\":9,\"event\":\"drive_timeout\"") == 1);
     CHECK(events("\"boot\":1,") == 2 && events("\"boot\":2,") == 1);
     check_events(2, 1);
+    LOGGED("the last line before the end");
+    CHECK(strncmp(sim_broker_log(), "{\"boot\":1,\"index\":", 18) == 0);
     CHECK(strstr(sim_broker_events(), "\"seq\":9,") < strstr(sim_broker_events(), "\"boot\":2,"));
     CHECK(sim_mutex_errors == 0);
 }
@@ -2558,6 +2755,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "measurements") == 0) measurement_tests();
         else if (strcmp(only, "place") == 0) place_tests();
         else if (strcmp(only, "streams") == 0) stream_tests();
+        else if (strcmp(only, "logs") == 0) log_tests();
         else if (strcmp(only, "events") == 0) event_tests();
         else if (strcmp(only, "events_restart") == 0) event_restart_tests();
         else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);

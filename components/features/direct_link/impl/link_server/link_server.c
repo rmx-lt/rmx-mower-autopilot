@@ -15,6 +15,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "link_encryption.h"
+#include "logbook_secret.h"
 #include "lwip/sockets.h"
 #include "name_server.h"
 #include "page_server.h"
@@ -249,10 +250,12 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = control_receive_init();
     if (err == ESP_OK) err = control_connection_init();
     if (err == ESP_OK) err = storage_password_init();
+    if (err == ESP_OK) err = logbook_secret_init();
     if (err != ESP_OK) return err;
     control_connection_watch(CONTROL_LINK, tell_condition);
     err = storage_password_get(password);
     if (err == ESP_ERR_NOT_FOUND) ESP_LOGW(TAG, "no Wi-Fi network: no password is stored. Type wifi <password>");
+    if (err == ESP_OK) logbook_secret_set(LOGBOOK_WIFI_PASSWORD, password);
     if (err == ESP_OK) err = access_point_driver_open("mower", password);
     struct ifreq network = {0};
     if (err == ESP_OK) err = access_point_driver_ioctl_interface(network.ifr_name);

@@ -355,7 +355,7 @@ The mower logs in to `mqtt.rmx.lt`, port 8884, with its login certificate. Then 
 - While a motor runs, the repair of the internet connection can wait ([above](#repair-of-the-internet-connection)). Then the connection to the server waits too, and driving over Wi-Fi goes on.
 - A login is refused when the server ends the connection after the mower accepted the certificate of the server. The mower counts a TLS alert and also a TCP reset at that moment, because the broker closes the connection right after its alert, and the reset can hide it.
 - The mower reports protocol version 0.4, because it has no command `geometry` and its position is the place of the antenna. The server shows the mower, and sends it no commands except `ota`, not even `stop`. This firmware answers `ota` with `unknown_cmd` until the update is built.
-- The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, but no telemetry and no events yet.
+- The mower reads `cmd` and `drive`, and answers commands on `cmd/ack`. The status, the state and these answers go to the server, with the measurements ([below](#the-measurements-for-the-server)). No events yet.
 - `stop` from the server also works in the moments when the mower counts the server as lost. The mower ignores every other command then, and the server sends it again after 5 s.
 - The mower ignores a command that the broker kept from an earlier time. Without this rule, such a command would run at each login.
 - With less than 148 KB of free memory, the mower does not log in. The connection takes about 68 KB while it opens, and the rest stays free for the link over Wi-Fi. These numbers are estimates, and nobody measured them on the board yet.
@@ -413,6 +413,29 @@ To read the tasks, ESP-IDF stops the scheduler of both cores while it looks thro
 | Internal memory that is always in use, from two builds | 0.5 KB | 1.2 KB |
 | Internal memory from the heap, estimate | 0.4 KB for 30 tasks, and 8 bytes for each queue and mutex | 1.4 KB more, and up to 12 KB for a moment while the mower writes the answer to `tasks` |
 | Time, estimate | Less than 0.1 % of a core | 1 ms every 10 s |
+
+### The measurements for the server
+
+The mower sends the list of its measurements (the catalogue, [Mower-Protocol §16](Mower-Protocol#16-metrics)) each time that the link to the server starts, and then the values. The table in `metric_table.c` is the one source for both: the name, the unit, the period, the range and the warning levels. After a change of the table, a host test fails until the revision has a new number, because the server reads the catalogue again only then.
+
+- In `manual` and `fault`, most values come each second. In `idle`, no value comes more often than each 10 s. The signal of LTE and the data use come each minute.
+- Not in the catalogue: the current and the power of the battery (not measured), the path (no paths yet), the data of the corrections (no caster yet), and the external memory (this firmware does not use it). So the server shows its keys `path.point` and `path.points` as missing.
+- Over the Wi-Fi of the mower, the telemetry stays the same: 5 times per second, and only the values that a person needs to drive.
+- Only the newest message waits. When the line is slow, older values are lost, and the answers to commands go first.
+- The range and the warning levels are for this mower: battery 10 to 15 V with a warning below 11.3 V, because the lowest voltage of all tests with full load was 11.34 V.
+- `usage.total` counts the IP packets on the mobile connection, without PPP and the multiplexer of the modem. `usage.mqtt` counts whole MQTT packets, without the encryption. A topic that carried nothing since the last message is left out.
+- `direct.rssi` is the signal of the device that uses the link, up to 10 s old. The question to the Wi-Fi chip can take 5 s, so it runs in the task of the page with the code. Version 2.13.1 of `esp_hosted` restarts the mower when the chip does not answer this question. `access_point_driver.c` prevents it.
+
+What it costs, measured on a computer with the real server and broker on 2026-12-23, one minute each. The check of the internet connection each minute and the clock add about 0.03 MB per hour (estimate).
+
+| | Up | Down | Together |
+|---|---|---|---|
+| At rest, per hour | 0.35 MB | 0.08 MB | 0.43 MB, about 310 MB in 30 days without a break |
+| A person drives through the server, per hour | 3.8 MB | 5.6 MB | 9.4 MB. Most of it is the 10 setpoints per second |
+
+Driving did not get slower: the motors stop 424 ms after the last setpoint without a delay on the line, and 501 ms with 80 ms in each direction. Before, it was 428 and 500 ms.
+
+The firmware grew from 1,302,112 to 1,310,080 bytes, and the static internal memory from 107,616 to 108,656 bytes. While the mower writes a message, it needs up to 8 KB for a moment.
 
 ### How a command is handled
 

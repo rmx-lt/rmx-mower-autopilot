@@ -588,11 +588,13 @@ static gnss_position_t position(double seconds)
     return p;
 }
 
-static bool nothing_known(const gnss_position_t *p)
+static bool no_place(const gnss_position_t *p)
 {
     return p->fix == GNSS_FIX_NONE && isnan(p->latitude) && isnan(p->longitude) && isnan(p->height) && isnan(p->accuracy) &&
            isnan(p->correction_age) && isnan(p->speed) && isnan(p->direction);
 }
+
+static bool nothing_known(const gnss_position_t *p) { return !p->answers && p->satellites == 0 && no_place(p); }
 
 static void gnss_tests(void)
 {
@@ -618,7 +620,7 @@ static void gnss_tests(void)
     CHECK_NEAR(p.direction, 271.5, 1e-4);
     CHECK_NEAR(p.correction_age, 1.2, 1e-6);
     type("status", 0.1);
-    SAID("position: rtk_fixed, 28 satellites, accuracy 0.050 m, speed 0.40 m/s, direction 272 degrees, corrections 1.2 s old");
+    SAID("position: rtk_fixed, 28 satellites, accuracy 0.050 m, speed 0.40 m/s, direction 271.5 degrees, corrections 1.2 s old");
     static const double tracks[] = {0, 90, 180, 359.9, 0.1}; /* a turn, also through north */
     for (size_t i = 0; i < sizeof tracks / sizeof *tracks; i++) {
         sim_gnss_track = tracks[i];
@@ -638,7 +640,7 @@ static void gnss_tests(void)
     /* Without the antenna */
     sim_gnss_kind = NULL;
     p = position(0.5);
-    CHECK(nothing_known(&p));
+    CHECK(p.answers && no_place(&p));
     type("status", 0.1);
     SAID("position: none, 28 satellites\n");
     sim_gnss_kind = "SINGLE";
@@ -658,9 +660,68 @@ static void gnss_tests(void)
     sim_gnss_restart();
     p = position(1.3);
     CHECK(nothing_known(&p));
+    type("status", 0.1);
+    SAID("position: the GNSS module does not answer\n");
+    sim_run(2);
+    SAID("the module does not answer");
+    sim_clear();
     sim_run(20);
+    CHECK(!said("the module")); /* only once */
     sim_gnss_connected = true;
     CHECK(position(4).fix == GNSS_FIX_SINGLE);
+    SAID("the module answers again");
+    CHECK(!said("12.345") && !said("45.678"));
+}
+
+/* A person at the USB port and the app over the link see the same, and the mower drives without the module. */
+static void position_report_tests(void)
+{
+    sim_link_open(NULL);
+    sim_gnss_kind = "NARROW_INT";
+    sim_gnss_speed = 0.4;
+    sim_gnss_track = 271.5;
+    sim_gnss_correction_age = 1.2;
+    sim_run(0.5);
+    type("position", 0.5);
+    SAID("latitude 12.34567891, longitude -45.67891234, height 60.210 m\nposition: rtk_fixed, 28 satellites, accuracy 0.050 m, "
+         "speed 0.40 m/s, direction 271.5 degrees, corrections 1.2 s old\n");
+    HEARD("\"position.lat\":12.34567891,\"position.lon\":-45.67891234,\"position.heading\":271.5,\"position.alt\":60.210,"
+          "\"position.speed\":0.40,\"gnss.fix\":4,\"gnss.sats\":28,\"gnss.accuracy\":0.050,\"gnss.correction_age\":1.2,");
+
+    /* Backward: the front of the mower points the other way. */
+    command("manual_start\"");
+    steer(-0.3, 0, 1.5);
+    sim_clear();
+    steer(-0.3, 0, 0.5);
+    HEARD("\"position.heading\":91.5,");
+
+    sim_gnss_kind = NULL;
+    steer(0.3, 0, 1);
+    sim_clear();
+    steer(0.3, 0, 0.5);
+    HEARD("\"position.lat\":null,\"position.lon\":null,\"position.heading\":null,\"position.alt\":null,\"position.speed\":null,"
+          "\"gnss.fix\":0,\"gnss.sats\":28,\"gnss.accuracy\":null,\"gnss.correction_age\":null,");
+    sim_gnss_kind = "SINGLE";
+
+    sim_gnss_connected = false;
+    sim_gnss_restart();
+    steer(0.3, 0, 1.5);
+    sim_clear();
+    steer(0.3, 0, 3);
+    HEARD("\"position.lat\":null,");
+    HEARD("\"gnss.fix\":null,\"gnss.sats\":null,");
+    CHECK(!heard("\"gnss.fix\":0") && !heard("\"event\""));
+    CHECK_NEAR(sim_shaft[0].speed, 0.3 * 66 / (3.14159 * 0.30), 1);
+    command("stop\"");
+    HEARD("\"ok\":true");
+    type("position", 0.1);
+    SAID("position: the GNSS module does not answer\n");
+    sim_gnss_connected = true;
+    sim_run(4);
+    sim_clear();
+    sim_run(0.5);
+    HEARD("\"position.lat\":12.34567891,");
+    CHECK(all_off());
 }
 
 int main(void)
@@ -709,6 +770,7 @@ int main(void)
     certificate_tests();
     link_tests();
     link_certificate_tests();
+    position_report_tests();
 
     /* Each motor alone, in the direction of its sign, with the duty that was asked for. */
     const struct { const char *line; int shaft; double sign; } one[] = {

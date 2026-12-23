@@ -10,6 +10,7 @@ static const struct {
     int values;
 } s_commands[] = {
     {"help", TEST_COMMAND_HELP, false, 0},     {"status", TEST_COMMAND_STATUS, false, 0},
+    {"position", TEST_COMMAND_POSITION, false, 0},
     {"stop", TEST_COMMAND_STOP, false, 0},     {"run", TEST_COMMAND_RUN, true, 0},
     {"button", TEST_COMMAND_BUTTON, true, 0},  {"duty", TEST_COMMAND_DUTY, false, 4},
     {"drive", TEST_COMMAND_DRIVE, false, 4},   {"settings", TEST_COMMAND_SETTINGS, false, 0},

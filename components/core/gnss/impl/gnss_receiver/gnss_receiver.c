@@ -1,4 +1,5 @@
 #include <math.h>
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -7,6 +8,7 @@
 #include "gnss_start.h"
 #include "gnss_uart_driver.h"
 
+#define TAG "gnss"
 #define READ_MS 100
 #define TOO_OLD_US 1000000
 #define TRY_US 3000000
@@ -30,6 +32,7 @@ static gnss_position_t position_of(const gnss_message_t *m)
 {
     static const gnss_fix_t fix[] = {GNSS_FIX_NONE, GNSS_FIX_SINGLE, GNSS_FIX_DGPS, GNSS_FIX_RTK_FLOAT, GNSS_FIX_RTK_FIXED};
     gnss_position_t p = s_unknown;
+    p.answers = true;
     p.fix = fix[m->kind];
     p.satellites = m->satellites;
     if (p.fix == GNSS_FIX_NONE) return p;
@@ -50,9 +53,14 @@ static void run(void *arg)
     static gnss_message_reader_t reader;
     static char data[256];
     int64_t setup_us = 0;
+    bool silent = false;
     while (true) {
         const int64_t now = esp_timer_get_time();
         if (!setup_us || (now - s_position_us >= TRY_US && now - setup_us >= TRY_US)) {
+            if (setup_us && !silent) {
+                silent = true;
+                ESP_LOGW(TAG, "the module does not answer");
+            }
             gnss_uart_driver_write(s_setup, sizeof s_setup - 1);
             setup_us = now;
         }
@@ -60,6 +68,8 @@ static void run(void *arg)
         for (size_t i = 0; i < size; i++) {
             gnss_message_t message;
             if (!gnss_message_read(&reader, data[i], &message)) continue;
+            if (silent) ESP_LOGI(TAG, "the module answers again");
+            silent = false;
             const gnss_position_t position = position_of(&message);
             portENTER_CRITICAL(&s_lock);
             s_position = position;

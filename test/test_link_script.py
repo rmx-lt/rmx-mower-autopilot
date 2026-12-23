@@ -1,7 +1,9 @@
 """Runs tools/link_test.py against the firmware on the simulated mower. usage: python test_link_script.py <sim_mower> <certificates>
 The encryption is the one of this script, because the simulated mower has no sockets."""
+import concurrent.futures
 import json
 import pathlib
+import socket
 import ssl
 import subprocess
 import sys
@@ -14,7 +16,24 @@ SCRIPT = pathlib.Path(__file__).parent.parent / "tools" / "link_test.py"
 CERTIFICATES = pathlib.Path(sys.argv[2])
 
 
-def run(mower_program, *faults, at_full_power=None):
+def usb(latitude):
+    """The answer of the mower over USB, on a TCP port that pyserial can open."""
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def answer():
+        connection, _ = server.accept()
+        with connection:
+            heard = b""
+            while b"position\r\n" not in heard:
+                heard += connection.recv(100)
+            connection.sendall(f"latitude {latitude}, longitude -45.67891234, height 60.210 m\r\nposition: single, 28 satellites\r\n".encode())
+            connection.recv(100)
+
+    threading.Thread(target=answer, daemon=True).start()
+    return f"socket://127.0.0.1:{server.getsockname()[1]}"
+
+
+def run(mower_program, *faults, at_full_power=None, options=()):
     mower = subprocess.Popen([mower_program], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1)
     client = []
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -69,7 +88,7 @@ def run(mower_program, *faults, at_full_power=None):
                origins=["https://app.rmx.lt", None]) as server, tempfile.TemporaryDirectory() as folder:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         out = subprocess.run([sys.executable, str(SCRIPT), "--address", f"127.0.0.1:{server.socket.getsockname()[1]}", "--ca",
-                              str(CERTIFICATES / "ca.pem"), "--cert", str(CERTIFICATES / "next.pem"), "--yes"],
+                              str(CERTIFICATES / "ca.pem"), "--cert", str(CERTIFICATES / "next.pem"), "--yes", *options],
                              cwd=folder, capture_output=True, text=True, timeout=120)
         log = next(pathlib.Path(folder, "logs").glob("*-link.jsonl")).read_text(encoding="utf-8")
         server.shutdown()
@@ -78,15 +97,26 @@ def run(mower_program, *faults, at_full_power=None):
     return out.returncode, out.stdout, log
 
 
-code, text, log = run(sys.argv[1])
+with concurrent.futures.ThreadPoolExecutor() as pool:
+    whole = pool.submit(run, sys.argv[1], options=["--usb", usb("12.34567900")])
+    blocked = pool.submit(run, sys.argv[1], "BLOCK 1")
+    keeps = pool.submit(run, sys.argv[1], at_full_power="KEEP 2")
+    elsewhere = pool.submit(run, sys.argv[1], options=["--usb", usb("12.34577891")])
+
+code, text, log = whole.result()
 assert code == 0 and "RESULT: PASS" in text
 assert '"event": "drive_timeout"' in log and '"mode": "manual"' in log
 assert "until 2037-01-01" in text and "PRIVATE" not in log + text
+assert "USB and the link are 0.01 m apart" in text and '"gnss.fix": 1' in log
+assert "12.345" not in log + text and "45.678" not in log + text and "position.alt" not in log
 
-code, text, log = run(sys.argv[1], "BLOCK 1")
+code, text, log = blocked.result()
 assert code == 1 and "forward: FAIL" in text and "motor_stall" in log
 assert '"cmd": "stop"' in log.splitlines()[-3] + log.splitlines()[-2] + log.splitlines()[-1] + "".join(log.splitlines()[-12:])
 
-code, text, log = run(sys.argv[1], at_full_power="KEEP 2")
+code, text, log = keeps.result()
 assert code == 1 and "stop: FAIL: the wheels or the blade still run" in text
+
+code, text, log = elsewhere.result()
+assert code == 1 and "the position: FAIL: USB and the link are 11.1 m apart" in text
 print("link script: all passed")

@@ -292,6 +292,7 @@ static void print_help(void)
     for (unsigned i = 0; (sequence = test_sequence_get(i)); i++) printf("  %-12s %s\n", sequence->name, sequence->about);
     printf("stop                                     also the button\n"
            "status\n"
+           "position                                 status without the rest, with the place: do not publish it\n"
            "log                                      the last record as CSV\n"
            "duty <left %%> <right %%> <blade %%> <s>\n"
            "drive <m/s> <rad/s> <blade RPM> <s>      positive turn = left\n"
@@ -302,15 +303,20 @@ static void print_help(void)
            "cert                                     then the key and the certificates in PEM format, and the line end\n");
 }
 
-/* Without the place, because people copy the status into public issues. */
-static void print_position(void)
+/* The status is without the place, because people copy it into public issues. */
+static void print_position(bool place)
 {
     static const char *const fix[] = {"none", "single", "dgps", "rtk_float", "rtk_fixed"};
     gnss_position_t p;
     gnss_read(&p);
+    if (!p.answers) {
+        printf("position: the GNSS module does not answer\n");
+        return;
+    }
+    if (place && p.fix != GNSS_FIX_NONE) printf("latitude %.8f, longitude %.8f, height %.3f m\n", p.latitude, p.longitude, p.height);
     printf("position: %s, %u satellites", fix[p.fix], p.satellites);
     if (p.fix != GNSS_FIX_NONE) printf(", accuracy %.3f m, speed %.2f m/s", p.accuracy, p.speed);
-    if (!isnan(p.direction)) printf(", direction %.0f degrees", p.direction);
+    if (!isnan(p.direction)) printf(", direction %.1f degrees", p.direction);
     if (!isnan(p.correction_age)) printf(", corrections %.1f s old", p.correction_age);
     printf("\n");
 }
@@ -324,7 +330,7 @@ static void print_status(void)
     printf("shaft turns: left %.2f, right %.2f, blade %.2f\n", s_motion.turns[0], s_motion.turns[1], s_motion.turns[2]);
     printf("top speed %.2f m/s, top turn rate %.2f rad/s\n", s_motion.top_speed, s_motion.top_turn_rate);
     printf("battery %.2f V, level %.0f %%\nbutton: %s\n", s_battery.average, s_battery.level, button ? button->name : "none");
-    print_position();
+    print_position(false);
 }
 
 static void print_settings(void)
@@ -460,6 +466,7 @@ static void obey(const char *line)
     switch (c.kind) {
     case TEST_COMMAND_HELP: print_help(); break;
     case TEST_COMMAND_STATUS: print_status(); break;
+    case TEST_COMMAND_POSITION: print_position(true); break;
     case TEST_COMMAND_SETTINGS: print_settings(); break;
     case TEST_COMMAND_LOG: print_log(); break;
     case TEST_COMMAND_SET: change(c.name, c.value[0]); break;

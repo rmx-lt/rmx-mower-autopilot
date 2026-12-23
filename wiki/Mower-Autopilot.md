@@ -188,9 +188,10 @@ The link is at `wss://<name in the certificate>/link`, port 443. Its messages ar
 | `--name mower-02.direct.rmx.lt` | The certificate is for another name than `mower-01.direct.rmx.lt` |
 | `--ca <folder>/ca.pem` | The mower has a test certificate. Without this option, only a certificate of a public issuer is accepted |
 | `--cert <folder>/next.pem` | The test also replaces the certificate of the mower |
+| `--usb COM5` | The test also compares the position with the one over USB. It shows only the distance between the two |
 | `--yes` | No question before the start |
 
-It tests the answer of the mower, refused commands, forward, backward, a turn, the blade at two speeds, everything at full power, `stop`, setpoints that stop arriving, and a closed link. It also opens other connections while the mower drives, and six new clients one after the other. It takes about 45 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
+It tests the answer of the mower, refused commands, forward, backward, a turn, the blade at two speeds, everything at full power, `stop`, setpoints that stop arriving, a closed link, and the position. It also opens other connections while the mower drives, and six new clients one after the other. It takes about 45 seconds and ends at the first step that fails. It sends `stop` at the end, after an error and on Ctrl+C.
 
 Every message goes to `logs/<time>-link.jsonl` with its time, also the delay of each setpoint. The Wi-Fi password is not in it, because the script never knows it. The text of a certificate is not in it either.
 
@@ -215,17 +216,20 @@ The firmware reads the place of the GNSS antenna 10 times per second. `status` o
 position: single, 14 satellites, accuracy 1.500 m, speed 0.02 m/s
 ```
 
+`position` shows the same line with the latitude, the longitude and the height before it. The telemetry over the Wi-Fi of the mower has the same values, 5 times per second, with the names of [Mower-Protocol §16.5](Mower-Protocol#165-metrics-of-the-firmware).
+
 | Value | Meaning |
 |---|---|
 | Quality | `none`, `single` (satellites only), `dgps`, `rtk_float` or `rtk_fixed` (about 2 cm). The names are the ones of [Mower-Protocol §16.4](Mower-Protocol#164-keys) |
 | Accuracy | One standard deviation of the horizontal error, as the module estimates it |
-| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, and below 3 times the error of the speed that the module estimates, because then it is only noise. A still antenna with weak reception showed up to 0.6 m/s (2026-12-23). When the mower drives backward, it points backward |
+| Direction | The direction of movement, clockwise from north. It is unknown below 0.1 m/s, and below 3 times the error of the speed that the module estimates, because then it is only noise. A still antenna with weak reception showed up to 0.6 m/s (2026-12-23). When the mower drives backward, it points backward. The telemetry has the heading instead, where the front of the mower points |
 | Corrections | The age of the RTK corrections. It is not shown without corrections |
 
-- `status` does not show the latitude and the longitude, because people copy it into public issues.
+- `status` does not show the latitude and the longitude, because people copy it into public issues. The log and the file of `tools/link_test.py` do not have them either. Do not publish what `position` shows.
 - All values come from one message of the module, `BESTNAVA`. Its checksum has 32 bits, and a damaged message is ignored.
 - After 1 s without a good message, the position is unknown. The last known position is never kept longer.
 - After 3 s without a good message, the firmware tells the module again to send. So a module that starts later, or restarts, needs no help.
+- When the module does not answer, `status` and `position` say `the GNSS module does not answer`, the log says it once, and the telemetry has `null` for the quality and the satellites. Everything else works. With an antenna that sees no satellites, the quality is `none`.
 - It is the place of the antenna, not of the drive axle.
 
 ## Check the GNSS module

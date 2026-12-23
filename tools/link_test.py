@@ -4,15 +4,19 @@ usage: python tools/link_test.py          the laptop is in the Wi-Fi network of 
        --name mower-02.direct.rmx.lt      the name in the certificate of the mower
        --ca ca.pem                        for a test certificate. Without it, only a certificate of a public CA is accepted
        --cert new.pem                     also replaces the certificate of the mower: one file with the key, then the certificates
+       --usb COM5                         also compares the position with the one over USB
        --address 127.0.0.1:8000           another address
        --yes                              no question before the start
 
-Needs websockets, which the Python of ESP-IDF has. Ctrl+C stops the mower.
+Needs websockets, and pyserial for --usb. The Python of ESP-IDF has both. Ctrl+C stops the mower.
 Every message goes to logs/<time>-link.jsonl, which git ignores: one JSON object per line, t is the time in seconds.
+The place of the mower is never shown and never in the log.
 """
 import argparse
 import json
+import math
 import pathlib
+import re
 import socket
 import ssl
 import statistics
@@ -37,8 +41,18 @@ def check(condition, text):
         raise Failed(text)
 
 
+def without_place(message):
+    """The place of the mower is the home of a person, and logs are copied."""
+    metrics = message["data"].get("metrics")
+    if not metrics:
+        return message
+    kept = {key: value for key, value in metrics.items() if key not in ("position.lat", "position.lon", "position.alt")}
+    return {**message, "data": {**message["data"], "metrics": kept}}
+
+
 class Link:
     def __init__(self, options, log):
+        self.usb = options.usb
         self.name, self.new_certificate, self.log, self.start = options.name, options.cert, log, time.monotonic()
         host, _, port = options.address.partition(":")
         self.address = (host, int(port or 443))
@@ -70,7 +84,7 @@ class Link:
         try:
             for text in ws:
                 message = json.loads(text)
-                self.write("received", message)
+                self.write("received", without_place(message))
                 if ws is self.ws:
                     self.received.append((time.monotonic(), message["type"], message["data"]))
         except Exception as e:
@@ -127,7 +141,7 @@ class Link:
             time.sleep(max(0, asked + 0.1 - time.monotonic()))
         rows = [m[2]["metrics"] for m in self.received[:] if m[1] == "telemetry" and m[0] > end - 1]
         check(rows, "no telemetry for 1 s")
-        return {key: statistics.mean(r[key] for r in rows) for key in rows[0] if rows[0][key] is not None}
+        return {key: statistics.mean(r[key] for r in rows) for key in rows[0] if all(r[key] is not None for r in rows)}
 
     def mode(self):
         return self.last("state")["mode"]
@@ -322,12 +336,52 @@ def again(link):
     rest(link, "the wheels or the blade still run after the link closed")
 
 
+def usb_place(name):
+    """What the command `position` says over USB: (latitude, longitude), or None without a position."""
+    import serial
+    port = serial.serial_for_url(name, baudrate=115200, timeout=1, do_not_open=True)
+    port.dtr = port.rts = False  # both off: opening does not reset the board
+    with port:
+        port.write(b"\r\n")  # ends a line that noise on the cable began
+        time.sleep(0.1)
+        port.reset_input_buffer()
+        port.write(b"position\r\n")
+        text, end = "", time.monotonic() + 3
+        while "position: " not in text and time.monotonic() < end:
+            text += port.readline().decode("utf-8", "replace")
+    check("position: " in text, "no answer to `position` over USB")
+    found = re.search(r"latitude (\S+), longitude (\S+),", text)
+    return found and (float(found[1]), float(found[2]))
+
+
+def position(link):
+    link.mark()
+    m = link.last("telemetry")["metrics"]
+    if m["gnss.fix"] is None:
+        raise Failed("the GNSS module does not answer")
+    text = f"{('none', 'single', 'dgps', 'rtk_float', 'rtk_fixed')[m['gnss.fix']]}, {m['gnss.sats']} satellites"
+    if m["gnss.accuracy"] is not None:
+        text += f", accuracy {m['gnss.accuracy']:.3f} m"
+    if not link.usb:
+        return text + ". Not compared with USB, it needs --usb"
+    usb = usb_place(link.usb)
+    m = link.last("telemetry")["metrics"]
+    check((usb is None) == (m["position.lat"] is None), "only one of USB and the link has a position")
+    if usb is None:
+        return text + ". USB has no position either"
+    north, east = m["position.lat"] - usb[0], (m["position.lon"] - usb[1]) * math.cos(math.radians(usb[0]))
+    apart = math.hypot(north, east) * 111320
+    check(apart < 1, f"USB and the link are {apart:.1f} m apart")
+    return text + f". USB and the link are {apart:.2f} m apart"
+
+
 STEPS = (("the mower answers", answers), ("wrong commands are refused", refused), ("manual mode", manual),
          ("forward", lambda l: drive(l, 0.3)), ("backward", lambda l: drive(l, -0.3)), ("turn left on the spot", turn),
          ("another connection opens meanwhile", second_connection),
          ("blade at two speeds", blade), ("wheels and blade at full power", full), ("stop", stop),
          ("six new clients", new_clients), ("a new certificate", new_certificate),
-         ("the setpoints stop", silence), ("close the link and open it again", again))
+         ("the setpoints stop", silence), ("close the link and open it again", again),
+         ("the position", position))
 
 
 def run(link):
@@ -356,6 +410,7 @@ def main():
     parser.add_argument("--address", default="192.168.4.1")
     parser.add_argument("--ca")
     parser.add_argument("--cert")
+    parser.add_argument("--usb")
     parser.add_argument("--yes", action="store_true")
     options = parser.parse_args()
     if not options.yes:

@@ -6,7 +6,6 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "firmware_file.h"
-#include "firmware_signature.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -33,7 +32,6 @@ static const char *TAG = "update";
 static const result_t GOOD, CANCELLED = {"cancelled", "Stopped by a command"};
 
 static TaskHandle_t s_task;
-static const char *s_key;
 static SemaphoreHandle_t s_mutex; /* everything below */
 static phase_t s_phase;
 static bool s_cancelled, s_standing;
@@ -137,13 +135,9 @@ static result_t install(void)
     static firmware_file_t file;
     file = (firmware_file_t){0};
     if (!s_message) return (result_t){"failed", "The mower has no memory for updates"};
-    if (!s_key[0]) return (result_t){"failed", "This firmware has no key for updates"};
     if (storage_firmware_begin() != ESP_OK) return (result_t){"failed", "The flash cannot be written"};
     result_t result = download(&file);
     if (!firmware_file_finish(&file) && !result.error) result = (result_t){"bad_image", "The file is damaged"};
-    if (!result.error && !firmware_signature_is_good(s_part.data, s_part.length, file.signed_hash, s_key)) {
-        result = (result_t){"bad_image", "The signature is wrong"};
-    }
     if (result.error) {
         storage_firmware_drop();
         return result;
@@ -237,10 +231,9 @@ static void run(void *arg)
     }
 }
 
-esp_err_t update_start_init(const char *key_sha256, unsigned priority, uint32_t stack_size)
+esp_err_t update_start_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
-    s_key = key_sha256;
     esp_err_t err = storage_boot_init();
     if (err == ESP_OK) err = storage_update_init();
     if (err == ESP_OK) err = storage_firmware_init();

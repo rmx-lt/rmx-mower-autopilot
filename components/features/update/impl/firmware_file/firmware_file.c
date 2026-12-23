@@ -51,15 +51,6 @@ bool firmware_file_is_version(const firmware_file_part_t *first, const char *pro
            strncmp((const char *)d + APP_PROJECT, project, NAME) == 0 && strncmp((const char *)d + APP_VERSION, version, NAME) == 0;
 }
 
-static bool sum_so_far(const psa_hash_operation_t *sum, uint8_t out[32])
-{
-    psa_hash_operation_t copy = psa_hash_operation_init();
-    size_t length;
-    const bool good = psa_hash_clone(sum, &copy) == PSA_SUCCESS && psa_hash_finish(&copy, out, 32, &length) == PSA_SUCCESS;
-    psa_hash_abort(&copy);
-    return good;
-}
-
 bool firmware_file_add(firmware_file_t *f, const firmware_file_part_t *part)
 {
     if (f->next == 0) {
@@ -73,7 +64,6 @@ bool firmware_file_add(firmware_file_t *f, const firmware_file_part_t *part)
     if (f->size == 0 || f->count != (f->size - 1) / FIRMWARE_FILE_PART + 1 || f->next >= f->count) return false;
     const uint32_t left = f->size - f->next * FIRMWARE_FILE_PART;
     if (part->length != (left < FIRMWARE_FILE_PART ? left : FIRMWARE_FILE_PART)) return false;
-    if (f->next == f->count - 1 && !sum_so_far(&f->sum, f->signed_hash)) return false;
     f->next++;
     return psa_hash_update(&f->sum, part->data, part->length) == PSA_SUCCESS;
 }

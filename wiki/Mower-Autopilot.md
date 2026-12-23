@@ -639,78 +639,33 @@ Every connection gives its commands to `control`, and only carries the messages.
 
 ## Update through the server
 
-The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB. The firmware has no key yet, so it refuses every update. Only the simulated mower ran it, not the real board.
+The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB. Until now, only the simulated mower ran it, not the real board.
 
 1. The mower stops the motors and waits until the three shafts stand. From now until the end of the update, no motor can start: all commands except `stop` and `network` get `busy`, also from the phone and over USB.
 2. It downloads the file in parts of 4096 bytes into the firmware place that does not run. After a loss of the connection, it goes on at the same part. After 5 minutes without a connection, the update ends. After the error `internal` of the server, it asks for the part again, because a server that shuts down sends this error.
-3. It checks the project, the version, the size, the SHA-256 of the file and the signature.
+3. It checks the project, the version, the size and the SHA-256 of the file. Then ESP-IDF checks the image: the chip and the SHA-256 that the build puts at its end.
 4. It restarts into the new version. The new version is on trial until it is logged in, the server is online, and the broker accepted all its topics.
 5. If the new version does not reach the server within 5 minutes, or restarts before that, the old version starts again. It then sends `rolled_back`.
 
 `stop` cancels the update before the restart. Below -105 dBm, the mower refuses it with `low_signal`. The battery is never a reason to refuse it. After a cancel, a failure or a loss of power, the old version runs, because the other place gets selected only after all checks.
 
-The way back is a function of the bootloader (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), and an update does not replace the bootloader. So each board needs one flash over USB with this firmware or a later one before its first update.
+The way back is a function of the bootloader (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), and an update does not replace the bootloader. So each board needs one flash over USB before its first update, with a firmware that has no signature check.
 
-### Signature
+The firmware has no signature, because who controls the server can drive the mower anyway ([decision](https://github.com/rmx-lt/rmx-mower-autopilot/issues/164)). Never switch on the hardware Secure Boot (`CONFIG_SECURE_BOOT`). It burns eFuses, and nobody can undo that.
 
-A new version must be signed in the format Secure Boot V2 with RSA-3072. The mower checks the signature itself against the fingerprint of the public key in [`main/firmware_key.h`](https://github.com/rmx-lt/rmx-mower-autopilot/blob/development/main/firmware_key.h). The server has the same value as `FIRMWARE_KEY_SHA256` ([Server-App](Server-App)). A firmware from USB does not need a signature.
-
-```
-espsecure sign-data --version 2 --keyfile <key>.pem --output <version>.bin build/rmx_mower_autopilot.bin
-espsecure digest-sbv2-public-key --keyfile <key>.pem --output digest.bin
-```
-
-- Never switch on the hardware Secure Boot (`CONFIG_SECURE_BOOT`). It burns eFuses, and nobody can undo that.
-- Do not use `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`. With it, each firmware without a signature aborts at its start, so a normal build over USB restarts without end.
-- To change the key, make a version with the new fingerprint and sign it with the old key. The versions after it need the new key.
-
-`test_update` runs the update on the simulated mower against a server that the test plays, with throwaway keys. A file that `espsecure` signed passed the check of the mower and the one of the server on 2026-12-23. On the same day, the update code ran as a Linux program with the real esp-mqtt, a real Mosquitto and the real server code: a good update of 1.3 MB, a restart of the server and 45 s without a line in the middle, a wrong key, and a version that cannot connect and goes back after 5 minutes.
+`test_update` runs the update on the simulated mower against a server that the test plays. On 2026-12-23, the update code ran as a Linux program with the real esp-mqtt, a real Mosquitto and the real server code: a good update of 1.3 MB, a restart of the server and 45 s without a line in the middle, and a version that cannot connect and goes back after 5 minutes.
 
 ## Publish a version
 
-A merge to `production` builds the firmware, signs it and uploads it to the server. No other build is ever uploaded. The setup below is not done yet, so no version is published yet.
+A merge to `production` builds the firmware and makes the GitHub release `v<version>` with the image and the ELF file. The server reads the releases by itself and puts the new version into the list of the app ([Server-App](Server-App)). It needs no secret and no setup.
 
 1. In a PR to `development`, put a new version into the file `VERSION`, for example `0.2.0`.
 2. Merge `development` into `production`. The check `new-version` of this PR fails if the version is published already. A PR that changes only the wiki does not need a new version.
-3. The workflow [`publish.yml`](https://github.com/rmx-lt/rmx-mower-autopilot/blob/development/.github/workflows/publish.yml) runs. After it, the version is in the list of the app, and the GitHub release `v<version>` holds the ELF file, which crash reports need.
+3. The workflow [`publish.yml`](https://github.com/rmx-lt/rmx-mower-autopilot/blob/development/.github/workflows/publish.yml) runs. Crash reports need the ELF file of the release.
 
 Builds on a PC and the test builds of CI have the name that git gives them, for example `53092c6`, so they never look like a published version.
 
-If the workflow fails, its last line says why. "Re-run failed jobs" is always safe:
-
-| The line says | What to do |
-|---|---|
-| `the server gave no good answer` | Run the failed job again. It sends the same file, and a version that the server has already from this file is a success |
-| `published already`, or `from another upload` | Put a new version into `VERSION` |
-| `the key does not fit the fingerprint` | The secret and `main/firmware_key.h` are of different keys. Correct the wrong one |
-| `an earlier run for another commit left the draft release` | Put a new version into `VERSION`. If the server does not have the version, you can delete the draft instead |
-
-The build gets no secret, because it runs code of many others. The key exists only in the job `sign`: the script writes it into a private file, never shows it, and removes the file at the end. The token exists only in the job `upload`. Both secrets are in the environment `production`, which only the branch `production` can use. So a pull request, also from a fork, cannot reach them.
-
-### Set it up once
-
-1. Make the key on the PC of the owner. Keep a copy on an offline medium:
-
-   ```powershell
-   . C:/Espressif/tools/Microsoft.v6.1.PowerShell_profile.ps1
-   mkdir "$env:USERPROFILE/.rmx-firmware-key"
-   espsecure generate-signing-key --version 2 --scheme rsa3072 "$env:USERPROFILE/.rmx-firmware-key/key.pem"
-   espsecure digest-sbv2-public-key --keyfile "$env:USERPROFILE/.rmx-firmware-key/key.pem" --output "$env:USERPROFILE/.rmx-firmware-key/digest.bin"
-   [Convert]::ToHexString([IO.File]::ReadAllBytes("$env:USERPROFILE/.rmx-firmware-key/digest.bin")).ToLower()
-   ```
-
-2. Put the text of the last command, the fingerprint, into `main/firmware_key.h` with a PR, and into `FIRMWARE_KEY_SHA256` of the server ([Server-App](Server-App)). It is public.
-3. In the settings of the repo, make the environment `production`. Under "Deployment branches and tags", select "Selected branches and tags" and add only the branch `production`.
-4. Put the key into this environment. This command does not show it:
-
-   ```powershell
-   Get-Content -Raw "$env:USERPROFILE/.rmx-firmware-key/key.pem" | gh secret set FIRMWARE_SIGNING_KEY --env production --repo rmx-lt/rmx-mower-autopilot
-   ```
-
-5. On the server, make the token with `docker compose exec -T app /app/rmx-server create-upload-token autopilot-ci`, and put it into the secret `FIRMWARE_UPLOAD_TOKEN` of the same environment.
-6. Make the check `new-version` required for `production`, in `tools/rulesets/` of [blade-of-grass](https://github.com/rmx-lt/blade-of-grass).
-
-If the key is lost or stolen, each mower needs a firmware with a new fingerprint over USB. To change the key while you still have the old one, follow [Signature](#signature) by hand: the workflow refuses a key that does not fit `main/firmware_key.h`.
+If the workflow fails, its last line says why. "Re-run failed jobs" is always safe: the release is a draft until both files are in it, and a new run replaces the draft. After `published already`, put a new version into `VERSION`.
 
 ## Check the GNSS module
 

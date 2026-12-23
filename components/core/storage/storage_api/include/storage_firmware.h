@@ -18,7 +18,7 @@ esp_err_t storage_firmware_begin(void);
 
 esp_err_t storage_firmware_write(const void *data, size_t size);
 
-/* Ends the writing. ESP_ERR_INVALID_ARG if the image is damaged. It does not check the signature. */
+/* Ends the writing. ESP_ERR_INVALID_ARG if the image is damaged. */
 esp_err_t storage_firmware_finish(void);
 
 /* Ends the writing without a use. */

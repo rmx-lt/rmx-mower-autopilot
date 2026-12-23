@@ -6,4 +6,4 @@ feature: update
 layer: product_functions
 description: "Runs one update from the command to its final answer, across the restart."
 idf_requires: [freertos, esp_timer, log, esp_app_format, esp_system]
-uses: [firmware_file.h, firmware_signature.h, storage_firmware.h, storage_update.h, storage_boot.h]
+uses: [firmware_file.h, storage_firmware.h, storage_update.h, storage_boot.h]

@@ -10,7 +10,6 @@
 #include "certificate_request.h"
 #include "check.h"
 #include "firmware_file.h"
-#include "firmware_signature.h"
 #include "code_message.h"
 #include "code_page.h"
 #include "code_state.h"
@@ -555,39 +554,6 @@ static void file_tests(void)
     data[5] = 1;
     f = (firmware_file_t){0};
     CHECK(firmware_file_add(&f, &a) && firmware_file_add(&f, &b) && !firmware_file_finish(&f));
-}
-
-static bool is_signed(const uint8_t *image, size_t size, const char *key)
-{
-    uint8_t hash[32];
-    size_t n;
-    CHECK(psa_hash_compute(PSA_ALG_SHA_256, image, size - 4096, hash, sizeof hash, &n) == PSA_SUCCESS);
-    return firmware_signature_is_good(image + size - 4096, 4096, hash, key);
-}
-
-static void signature_tests(void)
-{
-    static uint8_t image[0x20000];
-    size_t size = read_firmware("1.1.0", image, sizeof image);
-    CHECK(is_signed(image, size, FIRMWARE_KEY_SHA256));
-    CHECK(!is_signed(image, size, "") && !is_signed(image, size, "00"));
-    CHECK(!firmware_signature_is_good(image + size - 4096, 4095, image + size - 4096 + 4, FIRMWARE_KEY_SHA256));
-    /* One bit in the content, the hash, the key, the exponent or the signature */
-    const size_t block = size - 4096, places[] = {1000, block, block + 1, block + 4, block + 36, block + 419, block + 420, block + 812, block + 1195};
-    for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
-        image[places[i]] ^= 1;
-        CHECK(!is_signed(image, size, FIRMWARE_KEY_SHA256));
-        image[places[i]] ^= 1;
-    }
-    /* A new content with its right hash and the old signature */
-    uint8_t hash[32];
-    size_t n;
-    image[1000] ^= 1;
-    CHECK(psa_hash_compute(PSA_ALG_SHA_256, image, block, hash, sizeof hash, &n) == PSA_SUCCESS);
-    memcpy(image + block + 4, hash, sizeof hash);
-    CHECK(!is_signed(image, size, FIRMWARE_KEY_SHA256));
-    size = read_firmware("other_key", image, sizeof image);
-    CHECK(!is_signed(image, size, FIRMWARE_KEY_SHA256));
 }
 
 static void request_tests(void)
@@ -1162,6 +1128,5 @@ int main(void)
     gnss_tests();
     frame_tests();
     file_tests();
-    signature_tests();
     puts("logic: all passed");
 }

@@ -167,6 +167,13 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-128 | Damaged report | A damaged report does not go to the server. The mower deletes it at the start and logs an error. |
 | F-REQ-129 | Forced crash | A command over USB crashes the firmware for a test. No other connection has it. It is refused while a motor runs or somebody drives. |
 
+## Corrections
+
+| ID | Title | Requirement |
+|---|---|---|
+| F-REQ-130 | Login of the caster | The server gives the mower the address and the login of the NTRIP caster, and can remove them. Only the server can do this. They stay after a restart. A wrong value changes nothing. The mower answers `done` only after they are in flash, and `failed` while a motor runs. |
+| F-REQ-131 | Secret password | The password of the caster is in no log, no answer, no state and no text over USB. |
+
 ## Quality
 
 | ID | Title | Requirement |

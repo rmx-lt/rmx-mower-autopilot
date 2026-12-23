@@ -25,6 +25,8 @@ typedef enum {
     CONTROL_MESSAGE_NETWORK,
     CONTROL_MESSAGE_GEOMETRY,
     CONTROL_MESSAGE_RESTART,
+    CONTROL_MESSAGE_NTRIP_SET,
+    CONTROL_MESSAGE_NTRIP_CLEAR,
     CONTROL_MESSAGE_MONITOR_START,
     CONTROL_MESSAGE_MONITOR_STOP,
     CONTROL_MESSAGE_LOG_LEVEL
@@ -39,6 +41,13 @@ typedef struct {
     bool without_control; /* also from the side that is not in control */
 } control_message_rule_t;
 
+#define CONTROL_MESSAGE_CASTER_TEXT 65 /* with the zero at the end */
+
+typedef struct {
+    char host[CONTROL_MESSAGE_CASTER_TEXT], mountpoint[CONTROL_MESSAGE_CASTER_TEXT], user[CONTROL_MESSAGE_CASTER_TEXT], password[CONTROL_MESSAGE_CASTER_TEXT];
+    unsigned port;
+} control_message_caster_t;
+
 typedef struct {
     control_message_kind_t kind;
     control_message_rule_t rule; /* also if a parameter is bad */
@@ -50,7 +59,9 @@ typedef struct {
     enum { CONTROL_MESSAGE_KEEP, CONTROL_MESSAGE_SET, CONTROL_MESSAGE_DEFAULT } change[CONTROL_MESSAGE_LIMITS];
     float limit[CONTROL_MESSAGE_LIMITS];
     int part, parts;
-    char *data; /* The caller frees it. NULL: none. Of cert: it can hold a private key, never print it. Of monitor_start: its list of metrics */
+    /* The next two can hold a secret: never print them. control_message_free_command wipes them */
+    char *data;                       /* of cert, or the list of metrics of monitor_start, or NULL */
+    control_message_caster_t *caster; /* of ntrip_set, or NULL */
     char session[65]; /* of the monitor commands. Empty: all */
     int level;        /* of log_level: 1 for error, to 4 for debug */
     unsigned seconds; /* 0: no end */
@@ -132,6 +143,8 @@ typedef struct {
 } control_message_state_t;
 
 void control_message_read_command(const char *json, control_message_command_t *out);
+
+void control_message_free_command(control_message_command_t *command);
 
 bool control_message_read_setpoint(const char *json, control_message_setpoint_t *out);
 

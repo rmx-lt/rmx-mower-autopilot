@@ -2,7 +2,7 @@
 version: 1
 core:
   - id: storage
-    description: The settings, the Wi-Fi password, the certificates and the last test record in flash. Its one component is the only writer of this data.
+    description: The settings, the Wi-Fi password, the login of the caster, the certificates and the last test record in flash. Its one component is the only writer of this data.
     requirements: [F-REQ-030]
     api:
       - {header: storage_settings.h, implemented_by: flash_store}
@@ -15,6 +15,8 @@ core:
       - {header: storage_fill.h, implemented_by: flash_store}
       - {header: storage_certificate.h, implemented_by: flash_store}
       - {header: storage_identity.h, implemented_by: flash_store}
+      - {header: storage_caster.h, implemented_by: flash_store}
+      - {header: storage_caster_edit.h, implemented_by: flash_store}
   - id: certificate
     description: "The key of the mower, its login certificate and the certificate of the direct link: it checks new ones, keeps them, and gives them to their users."
     requirements: [F-REQ-044, F-REQ-090, F-REQ-095, F-REQ-098]
@@ -99,7 +101,7 @@ features:
       - {header: drive_test.h, implemented_by: test_runner}
   - id: control
     description: The modes and commands of the mower, the same for each side that controls it.
-    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057, F-REQ-059, F-REQ-117, F-REQ-118, F-REQ-121, F-REQ-088, F-REQ-089]
+    requirements: [F-REQ-050, F-REQ-051, F-REQ-052, F-REQ-053, F-REQ-054, F-REQ-055, F-REQ-056, F-REQ-057, F-REQ-059, F-REQ-117, F-REQ-118, F-REQ-121, F-REQ-088, F-REQ-089, F-REQ-130, F-REQ-131]
     api:
       - {header: control_start.h, implemented_by: control_task}
       - {header: control.h, implemented_by: control_task}

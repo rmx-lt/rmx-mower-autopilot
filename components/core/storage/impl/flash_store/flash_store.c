@@ -6,6 +6,8 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "storage_boot.h"
+#include "storage_caster.h"
+#include "storage_caster_edit.h"
 #include "storage_certificate.h"
 #include "storage_edit.h"
 #include "storage_fill.h"
@@ -20,6 +22,7 @@
 #define PASSWORD_KEY "wifi_password"
 #define PASSWORD_MIN 12
 #define BOOT_KEY "boot"
+#define CASTER_KEY "caster"
 #define OLD_CERTIFICATE_KEY "certificate" /* of the link, from firmware without the partition of the identity */
 #define IDENTITY "identity"
 #define IDENTITY_KEY "key"
@@ -149,6 +152,42 @@ esp_err_t storage_password_edit_set(const char *password)
         if (password[i] < ' ' || password[i] > '~') return ESP_ERR_INVALID_ARG;
     }
     const esp_err_t err = nvs_set_str(s_nvs, PASSWORD_KEY, password);
+    return err == ESP_OK ? nvs_commit(s_nvs) : err;
+}
+
+esp_err_t storage_caster_init(void) { return storage_settings_init(); }
+
+bool storage_caster_get(storage_caster_t *out)
+{
+    size_t size = sizeof *out;
+    return nvs_get_blob(s_nvs, CASTER_KEY, out, &size) == ESP_OK && size == sizeof *out;
+}
+
+esp_err_t storage_caster_edit_init(void) { return storage_settings_init(); }
+
+esp_err_t storage_caster_edit_set(const char *host, unsigned port, const char *mountpoint, const char *user, const char *password)
+{
+    storage_caster_t both[2] = {0}; /* the old one and the new one */
+    const char *const text[] = {host, mountpoint, user, password};
+    char *const to[] = {both[1].host, both[1].mountpoint, both[1].user, both[1].password};
+    esp_err_t err = ESP_OK;
+    for (int i = 0; i < 4; i++) {
+        if (strlen(text[i]) < STORAGE_CASTER_TEXT) strcpy(to[i], text[i]);
+        else err = ESP_ERR_INVALID_ARG;
+    }
+    both[1].port = port;
+    if (err == ESP_OK && !(storage_caster_get(&both[0]) && memcmp(&both[0], &both[1], sizeof both[0]) == 0)) {
+        err = nvs_set_blob(s_nvs, CASTER_KEY, &both[1], sizeof both[1]);
+        if (err == ESP_OK) err = nvs_commit(s_nvs);
+    }
+    for (size_t i = 0; i < sizeof both; i++) ((volatile char *)both)[i] = 0;
+    return err;
+}
+
+esp_err_t storage_caster_edit_clear(void)
+{
+    const esp_err_t err = nvs_erase_key(s_nvs, CASTER_KEY);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
 

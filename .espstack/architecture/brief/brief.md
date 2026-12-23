@@ -265,9 +265,16 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. The server has the whole report, and only then the mower deletes its copy.
 4. A developer reads which function crashed.
 
+### SC-50 The mower gets the login of the caster
+
+1. The mower logs in to the server for the first time. The server sends the address and the login of the NTRIP caster.
+2. The mower stores them and answers `done`. After a restart they are still there.
+3. A motor runs when they come. The mower answers `failed`, and the server sends them again later.
+4. The server has no caster any more. It sends `ntrip_clear`, and the mower forgets them.
+
 ## Out of scope
 
-- NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
+- The rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.

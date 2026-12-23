@@ -32,7 +32,7 @@ flowchart TD
     a_gnss_module_gnss_uart["position messages"]
   end
   subgraph n_flash_memory["flash"]
-    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record<br/>crash report"]
+    a_flash_memory_flash_spi["stored data<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>test record<br/>crash report"]
   end
   subgraph n_gateway_board["gateway board"]
     a_gateway_board_bridge_uart["bridge frames"]
@@ -81,7 +81,7 @@ flowchart TD
     n_motor_link["motor link"]
     subgraph n_flash_storage["flash storage"]
       n_crash_store["crash store<hr/>crash report"]
-      n_flash_store["flash store<hr/>settings<br/>Wi-Fi password<br/>certificates<br/>boot counter<br/>test record"]
+      n_flash_store["flash store<hr/>settings<br/>Wi-Fi password<br/>login of the caster<br/>certificates<br/>boot counter<br/>test record"]
       n_crash_store ~~~ n_flash_store
     end
     subgraph n_control["control"]

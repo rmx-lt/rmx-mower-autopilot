@@ -40,6 +40,7 @@
 #include "motion.h"
 #include "mower_mode.h"
 #include "storage_boot.h"
+#include "storage_caster_edit.h"
 #include "storage_edit.h"
 #include "storage_fill.h"
 #include "storage_list.h"
@@ -440,6 +441,20 @@ static const char *take_certificate(const control_message_command_t *c, const ch
     return NULL;
 }
 
+/* The server sends them only once, until it gets "done". So this waits for the flash, and the flash waits for the motors. */
+static const char *keep_caster(const control_message_caster_t *c, const char **text)
+{
+    motion_read(&s_motion);
+    if (s_mode.test != MOWER_MODE_NO_TEST || !motors_off()) {
+        *text = "A test over USB runs, or the motors are not off yet";
+        return "failed";
+    }
+    const esp_err_t err = c ? storage_caster_edit_set(c->host, c->port, c->mountpoint, c->user, c->password) : storage_caster_edit_clear();
+    if (err == ESP_OK) return NULL;
+    *text = "The flash does not take the settings";
+    return "failed";
+}
+
 static control_message_part_t part(bool answers) { return answers ? CONTROL_MESSAGE_ANSWERS : CONTROL_MESSAGE_SILENT; }
 
 static char *write_status(void)
@@ -575,6 +590,8 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
     case CONTROL_MESSAGE_CERT: return take_certificate(c, text, result);
     case CONTROL_MESSAGE_RESTART: return plan_restart(text);
+    case CONTROL_MESSAGE_NTRIP_SET: return keep_caster(c->caster, text);
+    case CONTROL_MESSAGE_NTRIP_CLEAR: return keep_caster(NULL, text);
     case CONTROL_MESSAGE_STATUS: return tell(write_status, text, result);
     case CONTROL_MESSAGE_TASKS: return tell(write_tasks, text, result);
     case CONTROL_MESSAGE_MEMORY: return tell(write_memory, text, result);
@@ -611,19 +628,19 @@ static void receive_command(control_side_t side, const char *json)
         const remembered_t *r = &s_remembered[i];
         if (r->side != side || strcmp(r->id, command.id) != 0) continue;
         if (r->ack && s_send[side]) s_send[side]("cmd/ack", r->ack);
-        free(command.data);
+        control_message_free_command(&command);
         return;
     }
     /* Control does not notice that a closed side is gone. The sender repeats what got no answer. */
     if (!s_send[side] && command.kind != CONTROL_MESSAGE_STOP) {
-        free(command.data);
+        control_message_free_command(&command);
         return;
     }
     const char *text = NULL;
     control_message_result_t result = {0};
     const char *error = refuse(side, &command);
     if (!error) error = obey(side, &command, &text, &result);
-    free(command.data);
+    control_message_free_command(&command);
     const bool only_read = result.json && command.kind != CONTROL_MESSAGE_LOG_LEVEL;
     if (strcmp(command.cmd, "monitor_start") == 0) result.json = control_message_write_budget(STREAM_TABLE_BUDGET, monitor_task_used()); /* also with an error */
     char *ack = control_message_write_ack(&command, error, text, result, clock_now());
@@ -719,6 +736,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size, unsigned mo
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_boot_init();
     if (err == ESP_OK) err = storage_fill_init();
+    if (err == ESP_OK) err = storage_caster_edit_init();
     if (err == ESP_OK) err = gateway_link_power_init();
     if (err == ESP_OK) err = gateway_link_version_init();
     if (err == ESP_OK) err = certificate_edit_init();

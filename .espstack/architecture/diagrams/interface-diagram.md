@@ -164,6 +164,8 @@ flowchart LR
     h_storage_fill["storage_fill.h"]
     h_storage_certificate["storage_certificate.h"]
     h_storage_identity["storage_identity.h"]
+    h_storage_caster["storage_caster.h"]
+    h_storage_caster_edit["storage_caster_edit.h"]
     n_flash_store["flash store"]
   end
   subgraph e_certificate["certificate (core)"]
@@ -277,6 +279,7 @@ flowchart LR
   n_control_task --> h_storage_list
   n_control_task --> h_storage_boot
   n_control_task --> h_storage_fill
+  n_control_task --> h_storage_caster_edit
   n_control_task --> h_certificate
   n_control_task --> h_certificate_edit
   n_control_task --> h_internet
@@ -390,6 +393,7 @@ flowchart LR
   n_test_runner --> h_button_driver
   n_test_runner --> h_storage_settings
   n_test_runner --> h_storage_edit
+  n_test_runner --> h_storage_caster
   n_test_runner --> h_storage_list
   n_test_runner --> h_storage_log
   n_test_runner --> h_storage_password_edit
@@ -424,6 +428,8 @@ flowchart LR
   n_flash_store ==>|implements| h_storage_fill
   n_flash_store ==>|implements| h_storage_certificate
   n_flash_store ==>|implements| h_storage_identity
+  n_flash_store ==>|implements| h_storage_caster
+  n_flash_store ==>|implements| h_storage_caster_edit
   n_certificate_keeper ==>|implements| h_certificate
   n_certificate_keeper ==>|implements| h_certificate_edit
   n_certificate_keeper ==>|implements| h_certificate_name
@@ -462,7 +468,7 @@ flowchart LR
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
   class e_motion,e_battery,e_drive_test,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet,e_geometry,e_kept_text,e_logbook,e_crash_report entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_battery_now,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_control_event,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_geometry,h_kept_text,h_logbook_start,h_logbook_send,h_logbook_level,h_logbook_secret,h_logbook_count,h_crash_report_start,h_crash_report,h_crash_report_send api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_battery_now,h_drive_test,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_control_event,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_identity,h_storage_caster,h_storage_caster_edit,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_geometry,h_kept_text,h_logbook_start,h_logbook_send,h_logbook_level,h_logbook_secret,h_logbook_count,h_crash_report_start,h_crash_report,h_crash_report_send api
   classDef main stroke-width:3px
   class n_main main
 ```

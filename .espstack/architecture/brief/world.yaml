@@ -26,7 +26,7 @@ context:
     - {from: system, to: gateway, data: "modem bytes, power key, questions"}
     - {from: gateway, to: system, data: "modem bytes, modem state, pause, version"}
     - {from: system, to: server, data: "certificate request, question for the certificates, status, state"}
-    - {from: server, to: system, data: "one-time code, certificates, server status"}
+    - {from: server, to: system, data: "one-time code, certificates, server status, login of the caster"}
 hardware:
   processor: ESP32-P4
   description: >-

@@ -523,16 +523,17 @@ void esp_system_abort(const char *details)
 }
 int GPIO;
 void __real_esp_panic_handler(void *info) {}
-static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[4];
+static struct { nvs_handle_t nvs; char key[16], data[16384]; size_t size; } s_blob[6];
 static int find_blob(nvs_handle_t nvs, const char *key)
 {
-    for (int i = 0; i < 4; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
+    for (int i = 0; i < 6; i++) if (s_blob[i].size && s_blob[i].nvs == nvs && strcmp(s_blob[i].key, key) == 0) return i;
     return -1;
 }
 esp_err_t nvs_get_blob(nvs_handle_t nvs, const char *key, void *out, size_t *size)
 {
     const int i = find_blob(nvs, key);
     if (i < 0) return ESP_ERR_NVS_NOT_FOUND;
+    if (out && *size < s_blob[i].size) return ESP_ERR_INVALID_SIZE;
     if (out) memcpy(out, s_blob[i].data, s_blob[i].size);
     *size = s_blob[i].size;
     return ESP_OK;

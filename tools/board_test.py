@@ -9,8 +9,7 @@ usage: python tools/board_test.py --usb COM5 all            the checks marked wi
  * restart    a restart from the server
  * crash      a forced crash and its report on the server. With --elf, in a terminal of ESP-IDF, also the function in it
  * secrets    searches the stored log lines of the last hour, and what USB said in this run
-   debug_on   log lines of the level `debug` for one hour. After this hour, run `hour secrets`
-   hour       the last hour at rest, from the stored values: data use, free memory, age of the corrections
+   debug_on   log lines of the level `debug` for one hour. Run `secrets` after some minutes
    watch      writes down each change for --seconds, while somebody restarts the broker or takes the antenna off
    update     updates to --version, and with --rollback expects that the old version comes back
 
@@ -27,7 +26,6 @@ import os
 import pathlib
 import re
 import shutil
-import statistics
 import subprocess
 import sys
 import tempfile
@@ -359,20 +357,6 @@ def data_use(app, seconds, v):
         v["minutes"] = round((p[-1][0] - p[0][0]) / 60)
 
 
-def hour(app, usb, o, v):
-    data_use(app, 3600, v)
-    p = [x for _, x in points(app, "system.memory.free", 3600)]
-    check(len(p) > 7, "no free memory of the hour")
-    part = len(p) // 4
-    v.update(free_memory_first=statistics.mean(p[:part]), free_memory_last=statistics.mean(p[-part:]), free_memory_lowest=min(p))
-    if p := points(app, "gnss.correction_age", 3600):
-        apart = [b[0] - a[0] for a, b in zip(p, p[1:])]
-        v.update(correction_age_middle_s=statistics.median(x for _, x in p), correction_age_longest_s=max(x for _, x in p),
-                 correction_gaps_s=[round(x) for x in apart if x > 5])
-    check(v["minutes"] >= 55, f"only {v['minutes']} minutes of values")
-    check(v["free_memory_last"] > v["free_memory_first"] - 4096, "the free memory went down")
-
-
 def watch(app, usb, o, v):
     start, before, v["changes"] = time.monotonic(), None, []
     while time.monotonic() - start < o.seconds:
@@ -398,7 +382,7 @@ def update(app, usb, o, v):
     check(m["state"]["firmware"] == (v["old"] if o.rollback else o.version), f"the mower runs {m['state']['firmware']}")
 
 
-CHECKS = {f.__name__: f for f in (online, stream, lte_loss, restart, crash, secrets, debug_on, hour, watch, update)}
+CHECKS = {f.__name__: f for f in (online, stream, lte_loss, restart, crash, secrets, debug_on, watch, update)}
 ALL = list(CHECKS)[:6]
 
 

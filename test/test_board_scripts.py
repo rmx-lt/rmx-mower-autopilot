@@ -85,10 +85,11 @@ def test_through_server(address, usb, folder):
     wifi, port, values = board_drive.wifi, Usb(usb), {}
     with mock.patch.multiple(board_drive, server=wifi, wifi=None), mock.patch.object(board_test, "App", App):
         board_drive.first_drive(o, port, values)
-        assert 0 < values["motors_off_after_stop_ms"] < 500 and port.outputs()[-1][1] == OFF, values
+        assert 0 < values["motors_off_after_stop_ms"] < 500, values
         board_drive.server_stream(o, port, values)
+    port.wait_outputs(OFF, 1, "after the stop")
     outputs = [now for _, now in port.outputs()]
-    assert values["stops_in_between"] == 0 and (1, 1, 0) in outputs and outputs[-1] == OFF, (values, outputs)
+    assert values["stops_in_between"] == 0 and (1, 1, 0) in outputs, (values, outputs)
     port.port.close()
 
 

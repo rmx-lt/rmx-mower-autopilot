@@ -4,6 +4,8 @@
 #include "bridge_frame.h"
 #include "certificate_check.h"
 #include "check.h"
+#include "firmware_file.h"
+#include "firmware_signature.h"
 #include "gnss_message.h"
 #include "gnss_seal.h"
 #include "motor_guard.h"
@@ -458,6 +460,89 @@ static void frame_tests(void)
     CHECK(bridge_frame_is_version((const uint8_t *)longest, 96) && !bridge_frame_is_version((const uint8_t *)longest, 97));
 }
 
+static void file_tests(void)
+{
+    static uint8_t m[FIRMWARE_FILE_MESSAGE];
+    char text[64], hash[32];
+    size_t n;
+    firmware_file_write_request(text, sizeof text, "c0", "1.2.3.bin", 7);
+    CHECK(strcmp(text, "{\"request_id\":\"c0\",\"file\":\"1.2.3.bin\",\"chunk\":7}") == 0);
+
+    /* The example of the header on wiki Mower-Protocol 12.2: a file of 4100 bytes, its second part */
+    const uint8_t header[24] = {'R', 'M', 'F', 'W', 1, 1, 64, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0x04, 0x10, 0, 0, 4, 0, 0, 0};
+    memcpy(m, header, sizeof header);
+    CHECK(psa_hash_compute(PSA_ALG_SHA_256, (const uint8_t *)"c0", 2, (uint8_t *)hash, sizeof hash, &n) == PSA_SUCCESS);
+    memcpy(m + 24, hash, 8);
+    firmware_file_part_t p;
+    CHECK(firmware_file_read_part(m, 68, "c0", &p));
+    CHECK(p.number == 1 && p.count == 2 && p.size == 4100 && p.length == 4 && p.data == m + 64 && p.hash == m + 32);
+    CHECK(!firmware_file_read_part(m, 68, "c1", &p) && !firmware_file_read_part(m, 67, "c0", &p) && !firmware_file_read_part(m, 63, "c0", &p));
+    for (int i = 0; i < 8; i++) {
+        m[i] ^= 1;
+        CHECK(!firmware_file_read_part(m, 68, "c0", &p));
+        m[i] ^= 1;
+    }
+    CHECK(firmware_file_read_error("{\"request_id\":\"c0\",\"error\":{\"code\":\"not_found\"}}", "c0"));
+    const char *const other[] = {"", "{}", "[]", "{\"request_id\":\"c0\"}", "{\"request_id\":\"c1\",\"error\":{}}", "{\"request_id\":1,\"error\":{}}"};
+    for (size_t i = 0; i < sizeof other / sizeof *other; i++) CHECK(!firmware_file_read_error(other[i], "c0"));
+
+    /* Parts out of order, too many, of another file or with a wrong length */
+    static uint8_t data[4100];
+    uint8_t whole[32];
+    CHECK(psa_hash_compute(PSA_ALG_SHA_256, data, sizeof data, whole, sizeof whole, &n) == PSA_SUCCESS);
+    const firmware_file_part_t a = {0, 2, 4100, whole, data, 4096}, b = {1, 2, 4100, whole, data + 4096, 4};
+    firmware_file_t f = {0};
+    CHECK(firmware_file_add(&f, &a) && !firmware_file_is_whole(&f) && !firmware_file_add(&f, &a));
+    firmware_file_part_t wrong = b;
+    wrong.length = 3;
+    CHECK(!firmware_file_add(&f, &wrong));
+    wrong = b;
+    wrong.size = 4099;
+    CHECK(!firmware_file_add(&f, &wrong));
+    CHECK(firmware_file_add(&f, &b) && firmware_file_is_whole(&f) && !firmware_file_add(&f, &b) && firmware_file_finish(&f));
+    const firmware_file_part_t bad[] = {{0, 1, 0, whole, data, 0}, {0, 3, 4100, whole, data, 4096}, {0, 0, 4100, whole, data, 4096}, {1, 2, 4100, whole, data, 4}};
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        f = (firmware_file_t){0};
+        CHECK(!firmware_file_add(&f, &bad[i]) && !firmware_file_finish(&f));
+    }
+    data[5] = 1;
+    f = (firmware_file_t){0};
+    CHECK(firmware_file_add(&f, &a) && firmware_file_add(&f, &b) && !firmware_file_finish(&f));
+}
+
+static bool is_signed(const uint8_t *image, size_t size, const char *key)
+{
+    uint8_t hash[32];
+    size_t n;
+    CHECK(psa_hash_compute(PSA_ALG_SHA_256, image, size - 4096, hash, sizeof hash, &n) == PSA_SUCCESS);
+    return firmware_signature_is_good(image + size - 4096, 4096, hash, key);
+}
+
+static void signature_tests(void)
+{
+    static uint8_t image[0x20000];
+    size_t size = read_firmware("1.1.0", image, sizeof image);
+    CHECK(is_signed(image, size, FIRMWARE_KEY_SHA256));
+    CHECK(!is_signed(image, size, "") && !is_signed(image, size, "00"));
+    CHECK(!firmware_signature_is_good(image + size - 4096, 4095, image + size - 4096 + 4, FIRMWARE_KEY_SHA256));
+    /* One bit in the content, the hash, the key, the exponent or the signature */
+    const size_t block = size - 4096, places[] = {1000, block, block + 1, block + 4, block + 36, block + 419, block + 420, block + 812, block + 1195};
+    for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
+        image[places[i]] ^= 1;
+        CHECK(!is_signed(image, size, FIRMWARE_KEY_SHA256));
+        image[places[i]] ^= 1;
+    }
+    /* A new content with its right hash and the old signature */
+    uint8_t hash[32];
+    size_t n;
+    image[1000] ^= 1;
+    CHECK(psa_hash_compute(PSA_ALG_SHA_256, image, block, hash, sizeof hash, &n) == PSA_SUCCESS);
+    memcpy(image + block + 4, hash, sizeof hash);
+    CHECK(!is_signed(image, size, FIRMWARE_KEY_SHA256));
+    size = read_firmware("other_key", image, sizeof image);
+    CHECK(!is_signed(image, size, FIRMWARE_KEY_SHA256));
+}
+
 int main(void)
 {
     CHECK(psa_crypto_init() == PSA_SUCCESS);
@@ -473,5 +558,7 @@ int main(void)
     name_tests();
     gnss_tests();
     frame_tests();
+    file_tests();
+    signature_tests();
     puts("logic: all passed");
 }

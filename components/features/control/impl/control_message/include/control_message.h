@@ -19,7 +19,8 @@ typedef enum {
     CONTROL_MESSAGE_CLEAR_FAULT,
     CONTROL_MESSAGE_SPEED_LIMIT,
     CONTROL_MESSAGE_CERT,
-    CONTROL_MESSAGE_NETWORK
+    CONTROL_MESSAGE_NETWORK,
+    CONTROL_MESSAGE_OTA
 } control_message_kind_t;
 
 typedef struct {
@@ -32,6 +33,8 @@ typedef struct {
     enum { CONTROL_MESSAGE_KEEP, CONTROL_MESSAGE_SET, CONTROL_MESSAGE_DEFAULT } change[CONTROL_MESSAGE_LIMITS];
     float limit[CONTROL_MESSAGE_LIMITS];
     int part, parts;
+    char version[32], file[129]; /* of ota */
+    uint32_t size;               /* 0: not told */
     char *data; /* of cert, or NULL. The caller frees it. It can hold a private key: never print it */
 } control_message_command_t;
 
@@ -42,12 +45,16 @@ typedef struct {
     const char *error; /* NULL: none */
 } control_message_lte_t;
 
-/* limits, or a key with its number, or the internet connection, or nothing */
+typedef struct { const char *version, *previous, *partition; } control_message_update_t;
+
+/* limits, or a key with its number, or the internet connection, or an update, or nothing */
 typedef struct {
     const float *limits;
     const char *key;
     uint32_t number;
     const control_message_lte_t *lte;
+    const control_message_update_t *update;
+    bool accepted; /* the final ack comes later */
 } control_message_result_t;
 
 typedef struct {
@@ -58,6 +65,7 @@ typedef struct {
 typedef struct {
     uint32_t boot;
     const char *firmware;
+    const char *previous; /* NULL: none */
     const char *partition;
     const char *mode;
     const char *control; /* NULL: nobody */

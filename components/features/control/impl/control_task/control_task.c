@@ -24,10 +24,13 @@
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_settings.h"
+#include "update.h"
 
 #define TICK_MS 20
 #define TICKS_PER_TELEMETRY 10
 #define PI 3.14159265f
+#define STANDS 0.5f /* turns per second of a shaft */
+#define UPDATE_SIGNAL_DBM -105 /* below it, a download breaks off again and again */
 #define REMEMBERED 64 /* shortcut: more commands than this in 2 minutes drop the oldest id. Raise it if a side sends that many */
 
 typedef struct {
@@ -48,6 +51,7 @@ typedef struct {
     const char *fault;
     float limit[CONTROL_MESSAGE_LIMITS];
     uint32_t cert_until;
+    char previous[32];
     unsigned new_certs; /* the side that sent one gets the state, also if the end is the same */
 } shown_t;
 
@@ -64,6 +68,8 @@ static float s_new_limit[CONTROL_MESSAGE_LIMITS]; /* not in flash yet, or negati
 static certificate_edit_t s_new_cert; /* the parts that came over the link */
 static unsigned s_new_certs;
 static shown_t s_shown;
+static update_status_t s_update;
+static bool s_update_told; /* its final ack is sent, and the flash does not know it yet */
 static motion_status_t s_motion;
 static battery_status_t s_battery;
 static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
@@ -102,6 +108,7 @@ static shown_t show(void)
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) now.limit[i] = limit(i);
     now.cert_until = certificate_until();
     now.new_certs = s_new_certs;
+    strcpy(now.previous, s_update.previous);
     return now;
 }
 
@@ -112,6 +119,7 @@ static void send_state(control_side_t only)
     control_message_state_t state = {
         .boot = storage_boot_count(),
         .firmware = esp_app_get_description()->version,
+        .previous = s_update.previous[0] ? s_update.previous : NULL,
         .partition = esp_ota_get_running_partition()->label,
         .mode = mode[s_mode.mode],
         .control = control[s_mode.control],
@@ -125,6 +133,7 @@ static void send_state(control_side_t only)
 
 static void send_changes(void)
 {
+    update_read(&s_update);
     const shown_t now = show();
     if (memcmp(&now, &s_shown, sizeof now) == 0) return;
     s_shown = now;
@@ -215,6 +224,7 @@ static const char *move(control_side_t side, mower_mode_command_t command, const
         *text = s_fault.text;
         return s_fault.code;
     }
+    if (command == MOWER_MODE_STOP) update_cancel();
     const mower_mode_kind_t before = s_mode.mode;
     const mower_mode_result_t result = mower_mode_obey(&s_mode, side, command);
     if (command == MOWER_MODE_STOP || s_mode.mode != before) motion_stop();
@@ -269,8 +279,39 @@ static const control_message_lte_t *read_lte(void)
     return &lte;
 }
 
+/* Also after the motors got no power any more, the blade turns for a while. Without the motor bus, nobody knows it. */
+static bool shafts_stand(void)
+{
+    for (int i = 0; i < MOTION_SHAFTS; i++) if (s_motion.bus_ready && fabsf(s_motion.speed[i]) > STANDS) return false;
+    return motors_off();
+}
+
+static const char *start_update(const control_message_command_t *c, const char **text, control_message_result_t *result)
+{
+    if (s_mode.mode != MOWER_MODE_IDLE) return "wrong_mode";
+    if (s_mode.test != MOWER_MODE_NO_TEST) {
+        *text = "A test over USB runs";
+        return "failed";
+    }
+    if (strcmp(c->version, esp_app_get_description()->version) == 0) return "same_version";
+    internet_status_t internet;
+    internet_read(&internet);
+    if (internet.signal_dbm && internet.signal_dbm < UPDATE_SIGNAL_DBM) return "low_signal";
+    motion_stop();
+    update_order_t order = {.size = c->size};
+    strcpy(order.id, c->id);
+    strcpy(order.version, c->version);
+    strcpy(order.file, c->file);
+    update_begin(&order);
+    result->accepted = true;
+    return NULL;
+}
+
+static bool may_run_during_update(control_message_kind_t kind) { return kind == CONTROL_MESSAGE_STOP || kind == CONTROL_MESSAGE_NETWORK; }
+
 static const char *obey(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
 {
+    if (side != CONTROL_SERVER && c->id[0] && strcmp(c->cmd, "ota") == 0) return "unknown_cmd";
     if (c->kind == CONTROL_MESSAGE_BAD) return "bad_request";
     if (c->kind == CONTROL_MESSAGE_UNKNOWN) return "unknown_cmd";
     if (c->expires_at) {
@@ -278,7 +319,10 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
         if (!now) return "no_clock";
         if (now > c->expires_at) return "expired";
     }
+    update_read(&s_update);
+    if (s_update.busy && !may_run_during_update(c->kind)) return "busy";
     switch (c->kind) {
+    case CONTROL_MESSAGE_OTA: return s_update.id[0] ? "busy" : start_update(c, text, result);
     case CONTROL_MESSAGE_STOP: return move(side, MOWER_MODE_STOP, text);
     case CONTROL_MESSAGE_MANUAL_START: return move(side, MOWER_MODE_MANUAL_START, text);
     case CONTROL_MESSAGE_MANUAL_STOP: return move(side, MOWER_MODE_MANUAL_STOP, text);
@@ -305,14 +349,60 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
     return NULL;
 }
 
+static remembered_t *find(control_side_t side, const char *id)
+{
+    for (int i = 0; id[0] && i < REMEMBERED; i++) {
+        if (s_remembered[i].side == side && strcmp(s_remembered[i].id, id) == 0) return &s_remembered[i];
+    }
+    return NULL;
+}
+
+/* Sends the ack and keeps it for the same id. */
+static void answer(control_side_t side, const char *id, char *ack)
+{
+    if (ack && s_send[side]) s_send[side]("cmd/ack", ack);
+    if (!id[0]) {
+        free(ack);
+        return;
+    }
+    remembered_t *r = find(side, id);
+    if (!r) r = &s_remembered[s_next_remembered++ % REMEMBERED];
+    free(r->ack);
+    r->side = side;
+    r->ack = ack;
+    strcpy(r->id, id);
+}
+
+static void answer_update(control_message_result_t result)
+{
+    control_message_command_t ota = {.cmd = "ota"};
+    strcpy(ota.id, s_update.id);
+    answer(CONTROL_SERVER, ota.id, control_message_write_ack(&ota, s_update.error, s_update.text, result, clock_now()));
+}
+
+static void follow_update(void)
+{
+    update_motors_set(shafts_stand());
+    update_read(&s_update);
+    if (!s_update.ended) return;
+    if (!s_update_told && s_send[CONTROL_SERVER]) {
+        const control_message_update_t done = {esp_app_get_description()->version, s_update.previous, esp_ota_get_running_partition()->label};
+        send_changes(); /* the server then knows the new version before the final ack */
+        answer_update((control_message_result_t){.update = s_update.error ? NULL : &done});
+        s_update_told = true;
+    }
+    if (!s_update_told || s_mode.mode == MOWER_MODE_MANUAL || s_mode.test != MOWER_MODE_NO_TEST || !motors_off()) return;
+    update_close();
+    s_update_told = false;
+}
+
 static void receive_command(control_side_t side, const char *json)
 {
     control_message_command_t command;
     control_message_read_command(json, &command);
-    for (int i = 0; command.id[0] && i < REMEMBERED; i++) {
-        const remembered_t *r = &s_remembered[i];
-        if (r->side != side || strcmp(r->id, command.id) != 0) continue;
-        if (r->ack && s_send[side]) s_send[side]("cmd/ack", r->ack);
+    const remembered_t *known = find(side, command.id);
+    if (known) {
+        if (known->ack && s_send[side]) s_send[side]("cmd/ack", known->ack);
         free(command.data);
         return;
     }
@@ -320,17 +410,7 @@ static void receive_command(control_side_t side, const char *json)
     control_message_result_t result = {0};
     const char *error = obey(side, &command, &text, &result);
     free(command.data);
-    char *ack = control_message_write_ack(&command, error, text, result, clock_now());
-    if (ack && s_send[side]) s_send[side]("cmd/ack", ack);
-    if (!command.id[0]) {
-        free(ack);
-        return;
-    }
-    remembered_t *r = &s_remembered[s_next_remembered++ % REMEMBERED];
-    free(r->ack);
-    r->side = side;
-    r->ack = ack;
-    strcpy(r->id, command.id);
+    answer(side, command.id, control_message_write_ack(&command, error, text, result, clock_now()));
 }
 
 /* A write to the flash stops both cores for a moment, so it waits until the motors are off. */
@@ -355,6 +435,7 @@ static void run(void *arg)
         expire(esp_timer_get_time());
         if (s_mode.moving) drive();
         save_limits();
+        follow_update();
         send_changes();
         if (tick % TICKS_PER_TELEMETRY == 0) send_telemetry();
         control_wake_t wake_side[CONTROL_SIDES];
@@ -380,10 +461,13 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
+    if (err == ESP_OK) err = update_init();
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
     if (!s_mutex) return ESP_ERR_NO_MEM;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) s_new_limit[i] = -1;
+    update_read(&s_update);
+    if (s_update.id[0]) answer_update((control_message_result_t){.accepted = true}); /* the server can send the command again */
     s_shown = show();
     return xTaskCreate(run, "control", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
@@ -429,7 +513,8 @@ esp_err_t control_local_init(void) { return control_init(); }
 bool control_local_take(void)
 {
     lock();
-    const bool taken = mower_mode_lend(&s_mode);
+    update_read(&s_update);
+    const bool taken = !s_update.busy && mower_mode_lend(&s_mode);
     unlock();
     return taken;
 }

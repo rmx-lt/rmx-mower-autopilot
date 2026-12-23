@@ -19,5 +19,8 @@
 /* The bytes of the modem wait at most 350 ms, also while the link is busy. */
 #define TASK_MODEM_PRIORITY 7
 #define TASK_MODEM_STACK 4096
+/* The check of a new firmware takes seconds. */
+#define TASK_UPDATE_PRIORITY 3
+#define TASK_UPDATE_STACK 8192
 #define TASK_INTERNET_PRIORITY 4
 #define TASK_INTERNET_STACK 6144

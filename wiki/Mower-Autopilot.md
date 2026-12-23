@@ -314,6 +314,35 @@ Results on the real boards on 2026-12-23, with the motors off:
 | Open connection without data (a test build pretended it) | About 100 s at most, by the limits in the firmware | After 1.4 s more, in the same session of the modem |
 | Gateway board restarted with its reset pin | Not offline | The connection stayed open, and the next check of the host passed |
 
+## Update through the server
+
+The command `ota` ([Mower-Protocol §6](Mower-Protocol#6-firmware-update)) replaces the firmware without USB. The firmware can do all steps below, but it has no connection to the server yet ([rmx-mower-autopilot#78](https://github.com/rmx-lt/rmx-mower-autopilot/issues/78), [rmx-mower-autopilot#79](https://github.com/rmx-lt/rmx-mower-autopilot/issues/79)) and no key, so it refuses every update. Only the simulated mower ran it, not the real board.
+
+1. The mower stops the motors and waits until the three shafts stand. From now until the end of the update, no motor can start: all commands except `stop` and `network` get `busy`, also from the phone and over USB.
+2. It downloads the file in parts of 4096 bytes into the firmware place that does not run. After a loss of the connection, it goes on at the same part. After 5 minutes without a connection, the update ends.
+3. It checks the project, the version, the size, the SHA-256 of the file and the signature.
+4. It restarts into the new version. The new version is on trial until it reaches the server.
+5. If the new version does not reach the server within 5 minutes, or restarts before that, the old version starts again. It then sends `rolled_back`.
+
+`stop` cancels the update before the restart. Below -105 dBm, the mower refuses it with `low_signal`. The battery is never a reason to refuse it. After a cancel, a failure or a loss of power, the old version runs, because the other place gets selected only after all checks.
+
+The way back is a function of the bootloader (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), and an update does not replace the bootloader. So each board needs one flash over USB with this firmware or a later one before its first update.
+
+### Signature
+
+A new version must be signed in the format Secure Boot V2 with RSA-3072. The mower checks the signature itself against the fingerprint of the public key in [`main/firmware_key.h`](https://github.com/rmx-lt/rmx-mower-autopilot/blob/development/main/firmware_key.h). The server has the same value as `FIRMWARE_KEY_SHA256` ([Server-App](Server-App)). A firmware from USB does not need a signature.
+
+```
+espsecure sign-data --version 2 --keyfile <key>.pem --output <version>.bin build/rmx_mower_autopilot.bin
+espsecure digest-sbv2-public-key --keyfile <key>.pem --output digest.bin
+```
+
+- Never switch on the hardware Secure Boot (`CONFIG_SECURE_BOOT`). It burns eFuses, and nobody can undo that.
+- Do not use `CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT`. With it, each firmware without a signature aborts at its start, so a normal build over USB restarts without end.
+- To change the key, make a version with the new fingerprint and sign it with the old key. The versions after it need the new key.
+
+`test_update` runs the update on the simulated mower against a server that the test plays, with throwaway keys. A file that `espsecure` signed passed the check of the mower and the one of the server on 2026-12-23.
+
 ## Check the GNSS module
 
 `tools/gnss_check` is a small test program. It connects the USB port to the GNSS module: each line that you type goes to the module, and everything that the module sends is printed. Use it when the mower has no position, to find a wrong wire. The wiring is on [Mower-Hardware](Mower-Hardware#gnss-module).

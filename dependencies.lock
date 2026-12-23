@@ -37,6 +37,6 @@ direct_dependencies:
 - espressif/cjson
 - espressif/esp_hosted
 - espressif/esp_modem
-manifest_hash: 3c0ec96ac5093cbcdb12988495d8acb1d296e6987a8fbaca7d34bad2ef040bba
+manifest_hash: 54480208a30c8e1a265c087bf45cb77a5111ce2bc4856ff8a1e86dd456493f2c
 target: esp32p4
 version: 3.0.0

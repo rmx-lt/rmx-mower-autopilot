@@ -13,12 +13,14 @@
 #include "storage_password.h"
 #include "storage_password_edit.h"
 #include "storage_settings.h"
+#include "storage_update.h"
 
 #define SECTOR 4096
 #define PASSWORD_KEY "wifi_password"
 #define PASSWORD_MIN 12
 #define BOOT_KEY "boot"
 #define CERTIFICATE_KEY "certificate"
+#define UPDATE_KEY "update"
 
 /* Names are NVS keys: at most 15 characters. */
 static const storage_list_item_t s_table[SETTING_COUNT] = {
@@ -159,6 +161,20 @@ char *storage_certificate_get(void)
 esp_err_t storage_certificate_set(const char *text)
 {
     const esp_err_t err = nvs_set_blob(s_nvs, CERTIFICATE_KEY, text, strlen(text));
+    return err == ESP_OK ? nvs_commit(s_nvs) : err;
+}
+
+esp_err_t storage_update_init(void) { return storage_settings_init(); }
+
+void storage_update_get(storage_update_t *out)
+{
+    size_t size = sizeof *out;
+    if (nvs_get_blob(s_nvs, UPDATE_KEY, out, &size) != ESP_OK || size != sizeof *out) memset(out, 0, sizeof *out);
+}
+
+esp_err_t storage_update_set(const storage_update_t *update)
+{
+    const esp_err_t err = nvs_set_blob(s_nvs, UPDATE_KEY, update, sizeof *update);
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
 

@@ -446,9 +446,9 @@ static void link_tests(void)
 
     /* USB cannot start a test or write the flash now, but it can stop. */
     type("run long", 0.1);
-    SAID("driven over the link");
+    SAID("driven over the link, or an update runs");
     type("set kp 1", 0.1);
-    SAID("driven over the link");
+    SAID("driven over the link, or an update runs");
     steer(0.2, 0, 0.5);
     type("stop", 0.05);
     CHECK(all_off());
@@ -562,7 +562,7 @@ static void link_tests(void)
     /* The log keeps the test task busy, so nobody drives meanwhile. */
     command("manual_start\"");
     type("log", 0.1);
-    SAID("driven over the link");
+    SAID("driven over the link, or an update runs");
 
     /* The button stops the mower while the link drives. */
     steer(0.2, 0, 1);

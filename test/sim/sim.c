@@ -1,6 +1,7 @@
 #include "sim.h"
 #include "sim_gnss.h"
 #include "sim_gateway.h"
+#include "sim_firmware.h"
 #include <math.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -356,10 +357,11 @@ esp_err_t adc_cali_raw_to_voltage(adc_cali_handle_t h, int raw, int *mv) { *mv =
 /* ---- flash */
 
 static struct { char key[16]; uint32_t value; char text[64]; } s_nvs[40];
+static struct { char key[16]; size_t size; char data[8192]; } s_blob[4];
 static uint8_t s_log[1 << 20];
-static const esp_partition_t s_partition = {sizeof s_log, "test_log"}, s_running = {0x3F0000, "ota_0"};
+static const esp_partition_t s_partition = {sizeof s_log, "test_log"};
 
-static void saving(void)
+void sim_saving(void)
 {
     for (int i = 0; i < 3; i++) if (sim_power(i) != 0) sim_saves_while_moving++;
 }
@@ -367,7 +369,7 @@ const char *esp_err_to_name(esp_err_t err) { static char text[16]; snprintf(text
 esp_err_t nvs_flash_init(void) { return ESP_OK; }
 esp_err_t nvs_flash_erase(void) { return ESP_OK; }
 esp_err_t nvs_open(const char *space, int mode, nvs_handle_t *out) { *out = 1; return ESP_OK; }
-esp_err_t nvs_commit(nvs_handle_t nvs) { saving(); return ESP_OK; }
+esp_err_t nvs_commit(nvs_handle_t nvs) { sim_saving(); return ESP_OK; }
 static int slot(const char *key)
 {
     int i = 0;
@@ -405,28 +407,37 @@ esp_err_t nvs_set_str(nvs_handle_t nvs, const char *key, const char *value)
     return ESP_OK;
 }
 bool sim_flash_full;
-static char s_blob[8192]; /* only one */
-static size_t s_blob_size;
+static int blob(const char *key)
+{
+    int i = 0;
+    while (s_blob[i].key[0] && strcmp(s_blob[i].key, key) != 0) i++;
+    return i;
+}
 esp_err_t nvs_get_blob(nvs_handle_t nvs, const char *key, void *out, size_t *size)
 {
-    if (!s_blob_size) return ESP_ERR_NVS_NOT_FOUND;
-    if (out) memcpy(out, s_blob, s_blob_size);
-    *size = s_blob_size;
+    const int i = blob(key);
+    if (!s_blob[i].key[0]) return ESP_ERR_NVS_NOT_FOUND;
+    if (out && *size < s_blob[i].size) return ESP_ERR_INVALID_SIZE;
+    if (out) memcpy(out, s_blob[i].data, s_blob[i].size);
+    *size = s_blob[i].size;
     return ESP_OK;
 }
 esp_err_t nvs_set_blob(nvs_handle_t nvs, const char *key, const void *value, size_t size)
 {
-    if (sim_flash_full || size > sizeof s_blob) return ESP_FAIL;
-    memcpy(s_blob, value, size);
-    s_blob_size = size;
+    const int i = blob(key);
+    if (sim_flash_full || size > sizeof s_blob[i].data) return ESP_FAIL;
+    strcpy(s_blob[i].key, key);
+    memcpy(s_blob[i].data, value, size);
+    s_blob[i].size = size;
     return ESP_OK;
 }
+void sim_nvs_write(FILE *to) { fwrite(s_nvs, sizeof s_nvs, 1, to); fwrite(s_blob, sizeof s_blob, 1, to); }
+bool sim_nvs_read(FILE *from) { return fread(s_nvs, sizeof s_nvs, 1, from) && fread(s_blob, sizeof s_blob, 1, from); }
 const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return &s_partition; }
-const esp_partition_t *esp_ota_get_running_partition(void) { return &s_running; }
 esp_err_t esp_partition_erase_range(const esp_partition_t *p, size_t offset, size_t size)
 {
     if (offset % 4096 || size % 4096 || offset + size > p->size) return ESP_ERR_INVALID_ARG;
-    saving();
+    sim_saving();
     memset(s_log + offset, 0xFF, size);
     return ESP_OK;
 }

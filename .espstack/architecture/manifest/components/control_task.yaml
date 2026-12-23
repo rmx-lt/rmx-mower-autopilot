@@ -11,6 +11,7 @@ uses:
   - control_message.h
   - motion.h
   - battery_last.h
+  - gnss.h
   - storage_settings.h
   - storage_edit.h
   - storage_list.h

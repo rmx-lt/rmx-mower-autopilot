@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -11,6 +12,7 @@ typedef enum { GNSS_FIX_NONE, GNSS_FIX_SINGLE, GNSS_FIX_DGPS, GNSS_FIX_RTK_FLOAT
 
 /* Of the antenna, all from one measurement. NAN: unknown. */
 typedef struct {
+    bool answers;           /* false: no good message from the module, and nothing below is known */
     gnss_fix_t fix;
     unsigned satellites;    /* used for the position */
     double latitude;        /* degrees, float is too coarse for 2 cm */

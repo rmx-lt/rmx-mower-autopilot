@@ -130,6 +130,7 @@ flowchart LR
   n_control_task --> h_control_message
   n_control_task --> h_motion
   n_control_task --> h_battery_last
+  n_control_task --> h_gnss
   n_control_task --> h_storage_settings
   n_control_task --> h_storage_edit
   n_control_task --> h_storage_list

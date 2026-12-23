@@ -23,7 +23,7 @@ core:
       - {header: certificate_text.h, implemented_by: certificate_keeper}
   - id: gnss
     description: The position of the antenna from the GNSS module, with its quality and the direction of movement.
-    requirements: [F-REQ-080, F-REQ-081, F-REQ-082, F-REQ-083, F-REQ-084]
+    requirements: [F-REQ-080, F-REQ-081, F-REQ-082, F-REQ-083, F-REQ-084, F-REQ-085, F-REQ-086, F-REQ-087]
     api:
       - {header: gnss_start.h, implemented_by: gnss_receiver}
       - {header: gnss.h, implemented_by: gnss_receiver}

@@ -92,12 +92,15 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 1. The mower starts and tells the GNSS module to send its measurements.
 2. The person types `status` and sees the quality of the position, the satellites, the accuracy, the speed and the direction. `status` does not show the place, because people copy it into public issues.
 3. The mower stands still. The direction is unknown.
+4. The person types `position` and also sees the latitude, the longitude and the height.
+5. The phone opens the link and gets the same values with the wheel speeds, 5 times per second.
 
 ### SC-21 No satellites, or no module
 
 1. The antenna is covered or not connected. The quality becomes `none`, and the position is unknown.
 2. The module sends nothing. After 1 s the position is unknown, and never the last one that was known.
 3. The mower tells the module again and again to send. When it answers, the position comes back without help. Everything else works during all of this.
+4. `status` and the log say that the module does not answer. In the telemetry, the quality and the satellites are `null`. With an antenna without satellites they are `none` and a number.
 
 ## Out of scope
 

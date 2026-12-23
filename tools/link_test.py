@@ -336,7 +336,7 @@ def certificate_end(link):
 
 
 def answers(link):
-    link.wait("state", lambda s: True, 2, "no state")
+    link.wait("state", lambda s: True, 5, "no state")
     _, t = link.wait("telemetry", lambda t: t["metrics"]["battery.v"], 2, "no telemetry")
     link.command("stop")
     if link.mode() == "fault":

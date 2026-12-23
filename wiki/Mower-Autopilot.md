@@ -241,7 +241,26 @@ Both scripts read the battery voltage before and after each test. A test below 1
 
 `tools/board_drive.py` types `stop` over USB at the end of each test, also after an error, and reads that the three outputs are off. A second program, the guard, does the same when the first one hangs or is gone. It also ends the test and takes the PC back to its earlier Wi-Fi network. If the stop is not confirmed, switch the mower off by hand.
 
-The scripts ran on 2026-12-23 against the simulated mower and against a local server. `update`, `wifi_restart` and the change of the Wi-Fi of the PC did not run yet.
+The driving tests ran on 2026-12-23 only against the simulated mower and a local server. `update`, `wifi_restart` and the change of the Wi-Fi of the PC did not run yet.
+
+Results of `board_test` on the real mower and the live server on 2026-12-23, over LTE, without motors, with firmware 8977247 and a battery of 12.0 to 12.1 V:
+
+| What | Measured |
+|---|---|
+| Measurements | All 34 of the catalogue came and have a history. `position.heading` has no value while the mower stands, and `direct.rssi` has none without a phone |
+| Free memory at rest, with the server and the corrections | 155 to 163 KB. The lowest value was 127 KB |
+| Least unused stack of our tasks | `gnss` 2.7 KB, `motion` 2.8 KB, `modem` and `gateway` 3.3 KB, `corrections` 3.4 KB, `monitor` 4.5 KB, `server` 5.0 KB, `mqtt_task` 9.2 KB |
+| `battery.v` with 100 values per second for one minute | 6020 values, no gap |
+| Radio off for one minute | Offline on the server after 23 s. Online 13 s after the radio was on again. No log line was missing, and the corrections came back |
+| Log line without others before it | On the server after 3.9 to 4.9 s |
+| `restart` from the server | Online again after 53 s, one event `boot`, and the login of the NTRIP server was still stored |
+| Forced crash | Online again after 53 s. The report of 29 KB was on the server after 61 s and named `crash_on_command` |
+| Restart of the broker | Online again 4.6 s after the server showed the mower as offline |
+| Secrets | None in 357 stored log lines and none over USB, also not the place of the mower and the login of the NTRIP server |
+| Ports 80 and 443 from the internet | No answer |
+| Restarts of the GNSS module, failures of the I2C bus | None in the stored log lines of 15 starts |
+
+The longest motor control cycle was 3.5 to 5.1 ms. It was 15 ms once after each loss of LTE of one minute, when the encrypted connections opened again. In the first 4.5 s of each start, it is 131 ms once, before anybody can drive.
 
 ### Firmware of the C6
 

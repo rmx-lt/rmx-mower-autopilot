@@ -160,7 +160,9 @@ class App(Server):
 
 def supply(usb):
     """The battery voltage. Below 11 V the GNSS module restarts and the I2C bus fails, so no result counts."""
-    volts = float(usb.ask("status", r"^battery ([\d.]+) V")[1])
+    asked = len(usb.lines)
+    usb.ask("status", "^time: ")  # the last line: the rest of an answer would look like the answer to the next question
+    volts = next(float(m[1]) for _, text in usb.lines[asked:] if (m := re.match(r"battery ([\d.]+) V", text)))
     check(volts >= LOWEST_V, f"the battery has {volts} V. No test counts below {LOWEST_V} V")
     return volts
 
@@ -229,6 +231,13 @@ def stream(app, usb, o, v):
     check(v["samples"] > 95 * (o.seconds - 1), f"only {v['samples']} samples")
 
 
+def log_limit(lines):
+    """The seconds until the last of these waiting lines must be on the server. The mower sends messages of up to 2048 bytes, and
+    16 KB per minute at most: wiki Mower-Protocol 19.1. A line without others before it needs 5 s at most."""
+    size = sum(len(x["part"]) + len(x["text"]) + 80 for x in lines)
+    return 6 + size // 2048 * 8.6  # the clock of the server is known to 0.5 s
+
+
 def offline_lines(app, boot, start, end):
     """The lines of this start of the mower that it wrote between two times of this PC."""
     return [x for x in app.lines(time.time() - start + 5) if x["boot"] == boot and start < when(x["time"]) - app.ahead < end]
@@ -264,6 +273,8 @@ def lte_loss(app, usb, o, v):
         return next((x for x in app.lines(300) if x["boot"] == boot and x["text"] == "online" and when(x["time"]) - app.ahead > back - 1), None)
     line, _ = wait(30, "no log line of the new login", online_line, 0.2)
     v["line_after_s"] = round(time.time() + app.ahead - when(line["time"]), 1)
+    v["line_limit_s"] = log_limit([x for x in app.lines(time.time() - start + 5) if x["boot"] == boot and x["line"] <= line["line"]
+                                   and when(x["time"]) - app.ahead > start])
     app.send("log_level", level=level)
     lines, _ = wait(30, "no log line from the time without LTE", lambda: usb_status(usb).get("lines_waiting") == "0" and offline_lines(app, boot, start, back))
     v.update(lines_from_offline=len(lines), lines_missing=sum(x["missing_before"] for x in lines), new_events=once(app, boot, known))
@@ -271,7 +282,7 @@ def lte_loss(app, usb, o, v):
         _, v["corrections_after_s"] = wait(90, "the corrections did not come back", lambda: usb_status(usb).get("corrections") == "on")
     v["usb"] = usb_status(usb)
     check(v["lines_missing"] == 0, "log lines are missing")
-    check(v["line_after_s"] < 6, "a line needed more than 5 s")  # the clock of the server is known to 0.5 s
+    check(v["line_after_s"] < v["line_limit_s"], "a line came later than the contract allows")
 
 
 def started_again(app, usb, boot, asked, v):

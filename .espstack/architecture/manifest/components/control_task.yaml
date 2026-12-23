@@ -21,7 +21,7 @@ uses:
   - storage_list.h
   - storage_boot.h
   - storage_fill.h
-  - storage_caster.h
+  - storage_caster_edit.h
   - certificate.h
   - certificate_edit.h
   - internet.h

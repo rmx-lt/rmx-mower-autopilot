@@ -16,6 +16,7 @@ core:
       - {header: storage_certificate.h, implemented_by: flash_store}
       - {header: storage_identity.h, implemented_by: flash_store}
       - {header: storage_caster.h, implemented_by: flash_store}
+      - {header: storage_caster_edit.h, implemented_by: flash_store}
   - id: certificate
     description: "The key of the mower, its login certificate and the certificate of the direct link: it checks new ones, keeps them, and gives them to their users."
     requirements: [F-REQ-044, F-REQ-090, F-REQ-095, F-REQ-098]

@@ -27,6 +27,7 @@ uses:
   - button_driver.h
   - storage_settings.h
   - storage_edit.h
+  - storage_caster.h
   - storage_list.h
   - storage_log.h
   - storage_password_edit.h

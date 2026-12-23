@@ -219,9 +219,14 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. The line ends. The mower stays in the mode `manual`, and it moves again only with new setpoints.
 4. Meanwhile, a phone on the Wi-Fi of the mower can stop it, and can start to drive after that.
 
+### SC-35 A person asks how the mower is
+
+1. A person far away sends `status`, `tasks`, `memory` or `network` while another person drives over the Wi-Fi of the mower.
+2. The mower answers from its last measurement. The drive goes on without a change.
+3. A part does not answer, for example the GNSS module. `status` shows this part as `false`, and the other values stay.
+
 ## Out of scope
 
-- The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.
 - NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
 - Events and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/91 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.

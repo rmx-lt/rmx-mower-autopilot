@@ -66,6 +66,8 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-053 | One side in control | The phone, the server and the tests over USB never drive at the same time. `stop` works from each of them at any time. |
 | F-REQ-054 | The same on every connection | A command has the same effect, errors and answer on each connection. Only the exceptions of wiki Mower-Protocol §5.1 are different. |
 | F-REQ-055 | Restart by command | `restart` works in `idle` and in `fault`, on each connection. The mower answers first. Before it restarts, the motors are off, no test runs and changed speed limits are stored. |
+| F-REQ-056 | Condition | `status`, `tasks`, `memory` and `network` tell the condition of the mower in each mode, on each connection, also to the side that is not in control. An answer has at most 4096 bytes. A value that is not known is `null`. No answer holds a secret, an address, the name of a Wi-Fi client, or an identity of the modem or the SIM card. |
+| F-REQ-057 | Condition without a disturbance | The mower measures the load, the tasks and the memory every 10 s, also when nobody asks. A question reads the last measurement, so any number of questions changes nothing for the motors. |
 
 ## Position
 

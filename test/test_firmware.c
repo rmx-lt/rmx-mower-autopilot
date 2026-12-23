@@ -9,6 +9,7 @@
 #include "certificate_name.h"
 #include "certificate_new.h"
 #include "certificate_text.h"
+#include "cJSON.h"
 #include "check.h"
 #include "control.h"
 #include "certificate_login.h"
@@ -1317,6 +1318,150 @@ static void server_command_tests(void)
     CHECK(sim_mutex_errors == 0);
 }
 
+/* The last answer without its id and what changes with the time, as text to free */
+static char *read_answer(const char *text)
+{
+    const char *last = NULL;
+    for (const char *c = text; (c = strstr(c, "{\"id\":")); c++) last = c;
+    CHECK(last);
+    cJSON *ack = cJSON_Parse(last);
+    CHECK(ack);
+    cJSON_DeleteItemFromObject(ack, "id");
+    cJSON_DeleteItemFromObject(ack, "time");
+    cJSON_DeleteItemFromObject(cJSON_GetObjectItem(cJSON_GetObjectItem(ack, "result"), "lte"), "seconds");
+    char *plain = cJSON_PrintUnformatted(ack);
+    cJSON_Delete(ack);
+    return plain;
+}
+
+static void steer_from(control_side_t side)
+{
+    static int seq;
+    char text[64];
+    snprintf(text, sizeof text, "{\"seq\":%d,\"v\":0.2,\"w\":0}", ++seq);
+    control_receive_message(side, "drive", text); /* the topic for it comes with issue 86 */
+    sim_run(0.05);
+}
+
+/* The same commands from each side, in the same modes, with the same answers and the same state after each. */
+static void same_command_tests(void)
+{
+    static const struct { const char *cmd, *answer; } step[] = {
+        {"stop\"", "\"state\":\"done\""},
+        {"manual_stop\"", "wrong_mode"},
+        {"blade\",\"on\":false", "wrong_mode"},
+        {"clear_fault\"", "wrong_mode"},
+        {"network\"", "\"lte\":{\"up\":true"},
+        {"dance\"", "unknown_cmd"},
+        {"ota\",\"version\":\"1.2.3\"", "unknown_cmd"},
+        {"path_start\"", "unknown_cmd"},
+        {"speed_limit\"", "bad_request"},
+        {"speed_limit\",\"limits\":{\"manual\":-1}", "bad_request"},
+        {"speed_limit\",\"limits\":{\"manual\":0.6,\"edge\":null}", "\"manual\":0.6"},
+        {"manual_start\",\"expires_at\":1", "expired"},
+        {"manual_start\"", "\"state\":\"done\""},
+        {"manual_start\"", "wrong_mode"},
+        {"restart\"", "wrong_mode"},
+        {"clear_fault\"", "wrong_mode"},
+        {"blade\",\"on\":true,\"rpm\":900", "setpoints"},
+        {NULL, "drive"},
+        {"blade\",\"on\":true", "bad_request"},
+        {NULL, "drive"},
+        {"blade\",\"on\":true,\"rpm\":900", "\"state\":\"done\""},
+        {NULL, "drive"},
+        {"speed_limit\",\"limits\":{\"manual\":0.7}", "\"manual\":0.7"},
+        {"blade\",\"on\":false", "\"state\":\"done\""},
+        {"manual_stop\"", "\"state\":\"done\""},
+        {"manual_start\"", "\"state\":\"done\""},
+        {NULL, "fault"},
+        {"manual_start\"", "wrong_mode"},
+        {"stop\"", "\"state\":\"done\""},
+        {"clear_fault\"", "\"state\":\"done\""},
+        {"clear_fault\"", "wrong_mode"},
+    };
+    enum { STEPS = sizeof step / sizeof *step };
+    char *answer[STEPS] = {0}, *mode[STEPS] = {0};
+    wait_online(30);
+    log_in();
+    CHECK(sim_link_open(NULL));
+    for (int from_server = 0; from_server < 2; from_server++) {
+        const control_side_t side = from_server ? CONTROL_SERVER : CONTROL_LINK;
+        for (int i = 0; i < STEPS; i++) {
+            if (!step[i].cmd && strcmp(step[i].answer, "drive") == 0) {
+                for (int n = 0; n < 10; n++) steer_from(side);
+                CHECK(sim_shaft[0].speed > 1);
+                continue;
+            }
+            if (!step[i].cmd) {
+                sim_shaft[0].blocked = true;
+                for (int n = 0; n < 60; n++) steer_from(side);
+                sim_shaft[0].blocked = false;
+                CHECK(reported("\"mode\":\"fault\"") && all_off());
+                continue;
+            }
+            if (from_server) order(step[i].cmd);
+            else command(step[i].cmd);
+            sim_run(0.25);
+            char *now = read_answer(from_server ? sim_broker_answers_text() : sim_link_output());
+            if (!strstr(now, step[i].answer) || (from_server && strcmp(now, answer[i]) != 0)) {
+                fprintf(stderr, "%s: %s, over Wi-Fi %s\n", step[i].cmd, now, answer[i] ? answer[i] : "not yet");
+                CHECK(!"the same answer");
+            }
+            cJSON *state = cJSON_Parse(sim_broker_state());
+            const char *word = cJSON_GetStringValue(cJSON_GetObjectItem(state, "mode"));
+            if (from_server) CHECK(strcmp(word, mode[i]) == 0);
+            else mode[i] = strdup(word);
+            cJSON_Delete(state);
+            if (from_server) free(now);
+            else answer[i] = now;
+        }
+    }
+
+    /* The other side cannot restart a mower that somebody drives. */
+    command("manual_start\"");
+    order("restart\"");
+    ANSWERED("not_in_control");
+    command("stop\"");
+    CHECK(sim_mutex_errors == 0);
+}
+
+static const char *s_restarted_by;
+static void end_at_restart(void)
+{
+    CHECK(storage_settings_get(SETTING_LIMIT_MANUAL) == 0.55f && sim_saves_while_moving == 0);
+    printf("restart from %s: all passed\n", s_restarted_by);
+    fflush(stdout);
+    _Exit(0);
+}
+
+/* The mower answers, waits until everything stands and the limits are stored, and restarts. Ends the program. */
+static void restart_command_tests(const char *side)
+{
+    const bool from_server = strcmp(side, "server") == 0;
+    s_restarted_by = side;
+    wait_online(30);
+    log_in();
+    CHECK(sim_link_open(NULL));
+    type("run steps", 0.5);
+    if (from_server) order("restart\"");
+    else command("restart\"");
+    if (from_server) ANSWERED("A test over USB runs");
+    else HEARD("A test over USB runs");
+    type("stop", 4);
+    if (from_server) order("restart\"");
+    else command("restart\"");
+    if (from_server) ANSWERED("\"cmd\":\"restart\",\"ok\":true,\"state\":\"done\"");
+    else HEARD("\"cmd\":\"restart\",\"ok\":true,\"state\":\"done\"");
+    sim_restart = end_at_restart;
+    /* A person starts to drive in this second. */
+    command("speed_limit\",\"limits\":{\"manual\":0.55}");
+    command("manual_start\"");
+    steer(0.2, 0, 0.5);
+    CHECK(sim_shaft[0].speed > 1);
+    steer(0.2, 0, 2);
+    CHECK(!"a restart");
+}
+
 static void server_tests(void)
 {
     wait_online(30);
@@ -1580,6 +1725,8 @@ int main(int count, char **arguments)
         else if (strcmp(only, "enrollment") == 0) enrollment_tests();
         else if (strcmp(only, "server") == 0) server_tests();
         else if (strcmp(only, "server_commands") == 0) server_command_tests();
+        else if (strcmp(only, "same_commands") == 0) same_command_tests();
+        else if (strcmp(only, "restart_command") == 0) restart_command_tests(arguments[2]);
         else restart_tests();
         printf("%s: all passed\n", only);
         fflush(stdout);

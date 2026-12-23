@@ -26,6 +26,7 @@ extern bool sim_wifi_broken;
 extern int sim_mutex_errors;
 extern uint32_t sim_free_memory;
 extern bool sim_flash_full;
+extern void (*sim_restart)(void); /* must not return. NULL: a restart is an error */
 void sim_store_old_certificate(const char *text); /* before sim_boot: what firmware without the partition of the identity stored */
 bool sim_has_old_certificate(void);
 void sim_flash_file(const char *path, bool save); /* the keys and the certificates, for a restart in another process */

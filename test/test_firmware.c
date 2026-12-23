@@ -1499,6 +1499,32 @@ static void server_drive_tests(void)
     steer_both(0.2, 0, 40);
     SAID("lost");
     CHECK(sim_shaft[0].speed > 1 && !heard("drive_timeout") && !heard("\"type\":\"state\""));
+
+    /* The line is still dead. The mode changes, and the server restarts: the state after that is the new one. */
+    CHECK(reported("\"mode\":\"manual\""));
+    command("stop\"");
+    sim_broker_server = false;
+    sim_broker_answers = true;
+    wait_login(65);
+    sim_run(1);
+    CHECK(strcmp(sim_broker_status(), "online") == 0 && reported("\"mode\":\"manual\"")); /* not before the server is there */
+    sim_broker_server = true;
+    sim_run(0.3);
+    CHECK(reported("\"mode\":\"idle\""));
+
+    /* The broker restarts again and again while a person drives over Wi-Fi: no gap, and the state comes after each one. */
+    command("manual_start\"");
+    steer_both(0.2, 0, 1);
+    sim_clear();
+    for (int i = 0; i < 4; i++) {
+        const int states = sim_broker_states;
+        sim_broker_kick = true;
+        for (int n = 0; n < 650 && sim_broker_states == states; n++) steer_both(0.2, 0, 0.1);
+        CHECK(sim_broker_states == states + 1 && reported("\"mode\":\"manual\",\"control\":\"link\""));
+    }
+    CHECK(sim_shaft[0].speed > 1 && !heard("drive_timeout"));
+    order("stop\"");
+    CHECK(all_off());
     CHECK(sim_mutex_errors == 0 && sim_saves_while_moving == 0);
 }
 

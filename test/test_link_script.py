@@ -138,7 +138,8 @@ if __name__ == "__main__":
     assert '"event": "drive_timeout"' in log and '"mode": "manual"' in log
     assert "until 2037-01-01" in text and "PRIVATE" not in log + text
     assert "USB and the link are 0.0" in text and '"gnss.fix": 1' in log
-    assert "12.345" not in log + text and "45.678" not in log + text and "position.alt" not in log
+    # A time in the log has three decimals, so it can be 12.345
+    assert "12.3456" not in log + text and "45.6789" not in log + text and "position.alt" not in log
 
     for desk in (over_wifi, over_second):
         code, text, log = desk.result()

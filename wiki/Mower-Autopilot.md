@@ -42,7 +42,7 @@ The flash has 16 MB. The layout is in [`partitions.csv`](https://github.com/rmx-
 | `ota_0` | 0x20000 | 4032 KB | Firmware |
 | `test_log` | 0x410000 | 1 MB | The last test record |
 | `ota_1` | 0x510000 | 4032 KB | Firmware, from the first update without USB on |
-| `coredump` | 0x900000 | 256 KB | Crash report. Not written yet: [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95) |
+| `coredump` | 0x900000 | 256 KB | The report of the last crash, until the server has it ([Crash reports](#crash-reports)) |
 | `identity` | 0x940000 | 64 KB | NVS (key-value storage) for the private key of the mower, its login certificate, and the certificate of the direct link with its key |
 | free | 0x950000 | 6848 KB | |
 
@@ -415,7 +415,7 @@ The commands `status`, `tasks`, `memory` and `network` ([Mower-Protocol §8.1](M
 - The first answer after a start holds the load since the start. Each later one holds the load of the last 10 s.
 - `count` is the number of all tasks. The list holds the 32 with the least free stack.
 - `psram` is 0 in each field, because this firmware does not use the external memory.
-- `ntrip` is `null` until [rmx-mower-autopilot#81](https://github.com/rmx-lt/rmx-mower-autopilot/issues/81), and `crash_report` is `false` until [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95), because the firmware has neither of them yet.
+- `ntrip` is `null` until [rmx-mower-autopilot#81](https://github.com/rmx-lt/rmx-mower-autopilot/issues/81), because the firmware does not have it yet.
 - The mower does not keep these answers for a repeated question, because 64 of them would fill the memory. A question that comes twice gets a new answer.
 
 To read the tasks, ESP-IDF stops the scheduler of both cores while it looks through the unused part of each stack. The estimate is 1 ms, once in 10 s. The motion task runs every 3 ms and measures its own time step, so a step that is 1 ms late changes nothing. The log says how long it took (`meter: reading 30 tasks took ... us`), and `longest cycle` in `status` over USB shows the longest step of the motion task. The measurement on the board is a step of [rmx-mower-autopilot#115](https://github.com/rmx-lt/rmx-mower-autopilot/issues/115).
@@ -491,6 +491,29 @@ It works on one line and cannot know a short secret that has none of these forms
 The tests ran on a computer. Simulated: 200 lines per second for 20 s, while a person drove through the server. The wheels kept their speed, and `stop` worked within 0.25 s. With the real server, a warning was there after 1.3 s, and 60 lines from a time without a connection came later, in their order and without a gap.
 
 The firmware grew from 1,326,128 to 1,331,920 bytes, and the static internal memory from 109,028 to 109,772 bytes. The low-power memory was free memory before, so the free memory is 16 KB less.
+
+### Crash reports
+
+When the firmware crashes, the motor outputs go off first. Then ESP-IDF writes a crash report (a core dump) to the partition `coredump`, and the board restarts. The report holds the registers and the stacks of all tasks, and no other memory. The server fetches it in parts ([Mower-Protocol §19.3](Mower-Protocol#193-crash-report)).
+
+- The mower deletes the report only after the server says that it has all of it, and only while nobody drives. Nobody can start to drive in this moment.
+- A newer crash replaces the report, also when the server does not have it yet.
+- At the start, the mower deletes a damaged report and logs an error.
+- ESP-IDF writes the report on a stack of its own, so a crash because of a full stack also leaves one.
+
+To read a report:
+
+1. Download it from the page of the mower in the app.
+2. Find the ELF file (the build result with the names of the functions) of the firmware that crashed. The report names the start of its SHA-256. A new build of the same code can have another one, so keep the ELF file of each firmware that you flash.
+3. In a terminal of ESP-IDF, run `python tools/crash_report.py <report> build/rmx_mower_autopilot.elf`. When names of tasks are missing, run it again, because the first start of GDB can be too slow.
+
+Do not publish a report or this text, because the stacks can hold secrets.
+
+To make a crash for a test, type `crash` over USB. No other connection has this command. The mower refuses it while a motor runs, a test runs or somebody drives.
+
+The tests ran on a computer. With the real server and a cut line in the middle, a report of 40 KB arrived whole, and the mower deleted it only after that. In a simulated ESP32-C3, two real crashes gave reports that name the function that crashed. The time that a report needs on the board is not measured yet.
+
+The firmware grew from 1,331,920 to 1,344,704 bytes, and the static internal memory from 109,772 to 113,816 bytes. Of these, 1.9 KB are the stack for the report.
 
 ### How a command is handled
 

@@ -69,6 +69,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-056 | Condition | `status`, `tasks`, `memory` and `network` tell the condition of the mower in each mode, on each connection, also to the side that is not in control. An answer has at most 4096 bytes. A value that is not known is `null`. No answer holds a secret, an address, the name of a Wi-Fi client, or an identity of the modem or the SIM card. |
 | F-REQ-057 | Condition without a disturbance | The mower measures the load, the tasks and the memory every 10 s, also when nobody asks. A question reads the last measurement, so any number of questions changes nothing for the motors. |
 | F-REQ-058 | Sizes | `geometry` tells the shape of the mower, its wheels, blade and antenna, in each mode and on each connection. The sizes are constants of the firmware, and the mower drives with the same values. No setting holds a size. |
+| F-REQ-059 | Events | The mower tells each start with its reason, each fault and its end, a lost and a regained RTK fix, and a drive without setpoints. A change of the fix counts after 1 s, and only after the mower had an RTK fix once. |
 
 ## Position
 
@@ -151,6 +152,10 @@ The agent wrote these requirements on 2026-12-23 from wiki Mower-Protocol §2 to
 | F-REQ-113 | Measurements for the server | The mower sends each measurement at the period of the catalogue, and in `idle` not more often than each 10 s. A value that it does not know is `null`. A message that cannot go out is lost: it never waits, and it never holds up a command, an answer or a setpoint. |
 | F-REQ-114 | Data use | The mower counts the bytes on the mobile connection and the bytes of each MQTT topic since its start, in both directions. |
 | F-REQ-115 | Signal of the phone | The mower reports the signal of the device on its Wi-Fi each 10 s. With more than one device, it is the one that uses the link. |
+| F-REQ-116 | Each event once | An event waits in the mower until the broker has it. A lost connection, a lost answer and a restart do not lose it. A repeated event has the same numbers, so the server takes it once. When more than 4 KB wait, the oldest one goes. |
+| F-REQ-117 | Streams | On request, the mower sends chosen measurements up to 100 times per second, on each connection. All streams together have at most 400 values per second. A stream ends by itself, on request, and with the connection that asked for it. |
+| F-REQ-118 | A stream disturbs nothing | A stream never holds up the control of the motors, a stop, a setpoint, or an answer. A sample that cannot go out is lost. |
+| F-REQ-119 | Kept over a restart | Texts that wait for the server stay in memory over a restart, also after a crash. After a loss of power, or when their memory is damaged, they are gone, and the mower starts without them. |
 
 ## Quality
 

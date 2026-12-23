@@ -239,10 +239,21 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 3. The mower turns on the spot, and then stands. The front on the map turns with the mower, and the place stays.
 4. The app draws the mower to scale, with the sizes that the mower told.
 
+### SC-38 Something happens while the line is gone
+
+1. A wheel is blocked while the mower has no internet. The mower stops, and its state is `fault`.
+2. The internet comes back. The app shows the fault once, with the time when it happened.
+3. The firmware crashes and starts again. The app shows the start with its reason, and also what the mower could not send before.
+
+### SC-39 A person watches a value
+
+1. A person opens the chart of the battery voltage in the app. The mower sends 100 values per second.
+2. A second person drives over the Wi-Fi of the mower. The steering and the stop are as fast as before.
+3. The first person closes the chart, or loses the connection. The stream ends without help.
+
 ## Out of scope
 
 - NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- Events and fast measurements over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
 - RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.
 - The driving page for the phone: it is part of the app, https://github.com/rmx-lt/rmx-server-app/issues/199. The mower serves only the page with the one-time code.

@@ -6,5 +6,7 @@ feature: control
 layer: algorithms
 description: "The streams that run: which measurements are due, the limit of all streams together, when each one ends, and its messages."
 idf_requires: [espressif/cjson]
-uses: [metric_table.h]
-interfaces: [{header: stream_table.h}]
+uses: [metric_table_stream.h, metric_table_types.h]
+interfaces:
+  - {header: stream_table.h, includes: [stream_table_types.h]}
+  - {header: stream_table_types.h}

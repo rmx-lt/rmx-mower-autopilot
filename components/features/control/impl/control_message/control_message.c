@@ -10,6 +10,9 @@
 #define MAX_PARTS 8
 #define MAX_PART 2048
 #define MAX_RPM 3000
+#define HOLD_S 10
+#define MAX_HOLD_S 60
+#define MAX_RATE 1000
 #define IDLE CONTROL_MESSAGE_IN_IDLE
 #define MANUAL CONTROL_MESSAGE_IN_MANUAL
 #define FAULT CONTROL_MESSAGE_IN_FAULT
@@ -63,6 +66,30 @@ static bool read_blade(const cJSON *root, control_message_command_t *out)
     return true;
 }
 
+static bool read_id(const cJSON *root, const char *key, char out[65])
+{
+    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, key));
+    const size_t length = id ? strlen(id) : 0;
+    if (!length || length > 64 || strspn(id, ID_CHARACTERS) != length) return false;
+    memcpy(out, id, length + 1);
+    return true;
+}
+
+static bool read_stream(const cJSON *root, control_message_command_t *out)
+{
+    const cJSON *metrics = cJSON_GetObjectItemCaseSensitive(root, "metrics"), *hold = cJSON_GetObjectItemCaseSensitive(root, "hold");
+    out->rate = read_count(cJSON_GetObjectItemCaseSensitive(root, "rate"), MAX_RATE);
+    out->hold = hold ? cJSON_IsNumber(hold) ? hold->valuedouble : 0 : HOLD_S;
+    if (!read_id(root, "session", out->session) || !out->rate || !(out->hold > 0 && out->hold <= MAX_HOLD_S) || !cJSON_IsArray(metrics)) return false;
+    out->data = cJSON_PrintUnformatted(metrics);
+    return out->data;
+}
+
+static bool read_session(const cJSON *root, control_message_command_t *out)
+{
+    return !cJSON_GetObjectItemCaseSensitive(root, "session") || read_id(root, "session", out->session);
+}
+
 static const struct {
     const char *name;
     control_message_kind_t kind;
@@ -82,14 +109,13 @@ static const struct {
     {"network", CONTROL_MESSAGE_NETWORK, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
     {"geometry", CONTROL_MESSAGE_GEOMETRY, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, NULL},
     {"restart", CONTROL_MESSAGE_RESTART, {CONTROL_MESSAGE_EACH_SIDE, IDLE | FAULT, false}, NULL},
+    {"monitor_start", CONTROL_MESSAGE_MONITOR_START, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_stream},
+    {"monitor_stop", CONTROL_MESSAGE_MONITOR_STOP, {CONTROL_MESSAGE_EACH_SIDE, ANY, true}, read_session},
 };
 
 static control_message_kind_t read_kind(const cJSON *root, control_message_command_t *out)
 {
-    const char *id = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "id"));
-    const size_t length = id ? strlen(id) : 0;
-    if (!length || length >= sizeof out->id || strspn(id, ID_CHARACTERS) != length) return CONTROL_MESSAGE_BAD;
-    memcpy(out->id, id, length + 1);
+    if (!read_id(root, "id", out->id)) return CONTROL_MESSAGE_BAD;
     const char *cmd = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "cmd"));
     if (!cmd) return CONTROL_MESSAGE_BAD;
     strncpy(out->cmd, cmd, sizeof out->cmd - 1);
@@ -284,6 +310,14 @@ char *control_message_write_geometry(void)
     return print(root);
 }
 
+char *control_message_write_budget(unsigned budget, unsigned used)
+{
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddNumberToObject(root, "budget", budget);
+    cJSON_AddNumberToObject(root, "used", used);
+    return print(root);
+}
+
 static char *finish(cJSON *root, double time)
 {
     char number[24];
@@ -334,13 +368,16 @@ char *control_message_write_state(const control_message_state_t *state, double t
     return finish(root, time);
 }
 
-char *control_message_write_event(uint32_t boot, unsigned seq, const char *event, const char *code, const char *text, double time)
+char *control_message_write_event(uint32_t boot, unsigned seq, const control_message_event_t *event, double time)
 {
     cJSON *root = cJSON_CreateObject();
     cJSON_AddNumberToObject(root, "boot", boot);
     cJSON_AddNumberToObject(root, "seq", seq);
-    cJSON_AddStringToObject(root, "event", event);
-    if (code) cJSON_AddStringToObject(root, "code", code);
-    if (text) cJSON_AddStringToObject(root, "message", text);
+    cJSON_AddStringToObject(root, "event", event->event);
+    if (event->code) cJSON_AddStringToObject(root, "code", event->code);
+    if (event->text) cJSON_AddStringToObject(root, "message", event->text);
+    if (event->firmware) cJSON_AddStringToObject(root, "firmware", event->firmware);
+    if (event->reason) cJSON_AddStringToObject(root, "reason", event->reason);
+    if (event->fix) cJSON_AddStringToObject(root, "fix", event->fix);
     return finish(root, time);
 }

@@ -75,7 +75,7 @@ static void physics(double dt)
 struct sim_timer { esp_timer_create_args_t args; int64_t at; } s_timer[4];
 static int s_timers;
 
-static struct { const char *name; void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[16];
+static struct { const char *name; void (*run)(void *); void *arg; unsigned priority; int64_t wake; pthread_t thread; } s_task[20];
 static int s_gateway_reader = -1; /* the task that waits for a byte of the gateway board */
 static int s_tasks, s_turn = -1; /* -1: the test itself */
 static __thread int s_me = -1;
@@ -107,7 +107,10 @@ static void *thread_main(void *arg)
 
 int xTaskCreatePinnedToCore(void (*run)(void *), const char *name, uint32_t stack, void *arg, unsigned priority, TaskHandle_t *out, int core)
 {
-    const int i = s_tasks++;
+    int i = 0;
+    while (i < s_tasks && s_task[i].run) i++;
+    CHECK(i < 20);
+    if (i == s_tasks) s_tasks++;
     s_task[i].name = name;
     s_task[i].run = run;
     s_task[i].arg = arg;
@@ -116,6 +119,26 @@ int xTaskCreatePinnedToCore(void (*run)(void *), const char *name, uint32_t stac
     pthread_create(&s_task[i].thread, NULL, thread_main, (void *)(intptr_t)i);
     *out = &s_task[i];
     return pdPASS;
+}
+
+void vTaskDelete(TaskHandle_t task)
+{
+    CHECK(!task);
+    pthread_detach(pthread_self());
+    pthread_mutex_lock(&s_mutex);
+    s_task[s_me].run = NULL;
+    s_task[s_me].wake = INT64_MAX;
+    s_turn = -1;
+    pthread_cond_broadcast(&s_changed);
+    pthread_mutex_unlock(&s_mutex);
+    pthread_exit(NULL);
+}
+
+int sim_running(const char *task)
+{
+    int count = 0;
+    for (int i = 0; i < s_tasks; i++) count += s_task[i].run && strcmp(s_task[i].name, task) == 0;
+    return count;
 }
 
 /* Forty tasks: the ones of ESP-IDF fill up the list. The first two are the idle tasks, busy for 12 % and 30 %. */
@@ -499,6 +522,26 @@ void sim_flash_file(const char *path, bool save)
 {
     FILE *file = fopen(path, save ? "wb" : "rb");
     if (!file || (save ? fwrite(s_blob, sizeof s_blob, 1, file) : fread(s_blob, sizeof s_blob, 1, file)) != 1) abort();
+    fclose(file);
+}
+
+#ifdef _WIN32
+static __attribute__((section("kept$a"))) uint32_t s_kept_start[1] = {0};
+static __attribute__((section("kept$z"))) uint32_t s_kept_end[1] = {0};
+#else
+extern uint32_t s_kept_start[] __asm__("__start_kept"), s_kept_end[] __asm__("__stop_kept");
+#endif
+void sim_memory_file(const char *path, bool save)
+{
+    FILE *file = fopen(path, save ? "wb" : "rb");
+    uint32_t boot = 0;
+    nvs_get_u32(NVS, "boot", &boot);
+    if (!file || (save ? fwrite(&boot, sizeof boot, 1, file) : fread(&boot, sizeof boot, 1, file)) != 1) abort();
+    nvs_set_u32(NVS, "boot", boot);
+    uint32_t *volatile start = s_kept_start; /* two arrays for the compiler, and one memory */
+    const size_t size = (char *)s_kept_end - (char *)start;
+    CHECK(size > 1000);
+    if ((save ? fwrite(start, 1, size, file) : fread(start, 1, size, file)) != size) abort();
     fclose(file);
 }
 const esp_partition_t *esp_partition_find_first(int type, int subtype, const char *label) { return &s_partition; }

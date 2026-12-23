@@ -82,6 +82,8 @@ flowchart LR
     n_control_task["control task"]
     subgraph n_metric_table["metric table"]
       h_metric_table["metric_table.h"]
+      h_metric_table_stream["metric_table_stream.h"]
+      h_metric_table_types["metric_table_types.h"]
     end
     subgraph n_monitor_task["monitor task"]
       h_monitor_task["monitor_task.h"]
@@ -91,6 +93,7 @@ flowchart LR
     end
     subgraph n_stream_table["stream table"]
       h_stream_table["stream_table.h"]
+      h_stream_table_types["stream_table_types.h"]
     end
     subgraph n_system_meter["system meter"]
       h_system_meter["system_meter.h"]
@@ -298,7 +301,8 @@ flowchart LR
   n_modem_test --> h_gateway_link_power_key
   n_modem_test --> h_internet_pause
   n_monitor_task --> h_stream_table
-  n_monitor_task --> h_metric_table
+  n_monitor_task --> h_stream_table_types
+  n_monitor_task --> h_metric_table_types
   n_motion_control --> h_motor_bus_close
   n_motion_control --> h_motor_output_driver
   n_motion_control --> h_motor_output_driver_close
@@ -325,7 +329,8 @@ flowchart LR
   n_server_link_task --> h_enrollment_login
   n_server_link_task --> h_internet
   n_server_link_task --> h_internet_clock
-  n_stream_table --> h_metric_table
+  n_stream_table --> h_metric_table_stream
+  n_stream_table --> h_metric_table_types
   n_test_runner --> h_test_command
   n_test_runner --> h_test_sequence
   n_test_runner --> h_modem_test
@@ -402,6 +407,9 @@ flowchart LR
   n_internet_task ==>|implements| h_internet_motors
   n_geometry_table ==>|implements| h_geometry
   n_kept_text_ring ==>|implements| h_kept_text
+  h_metric_table -.-> h_metric_table_types
+  h_metric_table_stream -.-> h_metric_table_types
+  h_stream_table -.-> h_stream_table_types
   h_battery -.-> h_battery_last
   h_control_receive -.-> h_control
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3

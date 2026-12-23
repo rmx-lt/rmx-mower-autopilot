@@ -66,7 +66,7 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 ### SC-10 The phone is gone
 
 1. The Wi-Fi ends while the mower drives.
-2. The wheels and the blade stop after 0.5 s.
+2. The wheels and the blade stop after 0.4 s.
 3. After 5 s the mower is idle again. The phone connects again and starts the manual mode.
 
 ### SC-11 Two sides want control
@@ -212,11 +212,17 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The laptop sends right and wrong commands and setpoints over this connection, and reads the motor outputs over USB.
 3. The laptop shows for each step if it passed, and how long the mower needs to stop after the last setpoint.
 
+### SC-34 A person drives through the server
+
+1. A person starts the manual mode in the app, far away from the mower, and steers. The setpoints come about 10 times per second.
+2. The line gets worse. Late setpoints are dropped, and the motors and the blade stop 0.4 s after the last good one.
+3. The line ends. The mower stays in the mode `manual`, and it moves again only with new setpoints.
+4. Meanwhile, a phone on the Wi-Fi of the mower can stop it, and can start to drive after that.
+
 ## Out of scope
 
 - The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.
 - NTRIP, and the rest of the server link: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/16.
-- Driving over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/86.
 - Events and telemetry over the server link: https://github.com/rmx-lt/rmx-mower-autopilot/issues/91 and https://github.com/rmx-lt/rmx-mower-autopilot/issues/92.
 - The place of the drive axle from the place of the antenna, and RTK corrections: epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/64 and its follow-ups.
 - Paths and firmware update: https://github.com/rmx-lt/rmx-mower-autopilot/issues/12.

@@ -189,6 +189,7 @@ static void command_tests(void)
     c = test_command_parse("wifi 012345678901234567890123456789012345678901234567890123456789012");
     CHECK(c.kind == TEST_COMMAND_WIFI && strlen(c.name) == 63);
     CHECK(test_command_parse("cert").kind == TEST_COMMAND_CERT);
+    CHECK(test_command_parse("position").kind == TEST_COMMAND_POSITION);
     const char *const bad[] = {"", "cert now", "run", "run steps now", "duty 1 2 3", "duty 1 2 3 x", "duty 1 2 3 nan", "duty 1 2 3 4 5",
                                "set kp", "stopp", "wifi", "wifi two words",
                                "wifi 0123456789012345678901234567890123456789012345678901234567890123"};

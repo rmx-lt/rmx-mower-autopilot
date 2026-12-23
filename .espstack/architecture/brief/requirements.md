@@ -63,7 +63,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 
 ## Position
 
-The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/rmx-mower-autopilot/issues/71 and wiki Mower-Protocol §16, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
+The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/rmx-mower-autopilot/issues/71, https://github.com/rmx-lt/rmx-mower-autopilot/issues/72 and wiki Mower-Protocol §16, as https://github.com/rmx-lt/blade-of-grass/issues/160 allows.
 
 | ID | Title | Requirement |
 |---|---|---|
@@ -72,6 +72,9 @@ The agent wrote these requirements on 2026-12-23 from https://github.com/rmx-lt/
 | F-REQ-082 | Direction | The direction of movement is known while the antenna moves, and unknown while it stands still. |
 | F-REQ-083 | No false position | A damaged or cut message never changes the position. After 1 s without a good message, the position is unknown. |
 | F-REQ-084 | Module missing or restarted | Without the GNSS module, the rest of the firmware works. When the module starts later or again, the position comes back without help. |
+| F-REQ-085 | Position for a person and for the app | One command over USB shows the place with 8 decimals, and the quality. Each telemetry message has the same values, and `null` for a value that is not known. The heading in it is where the front of the mower points, also when the mower drives backward. |
+| F-REQ-086 | A silent module is reported | A module that sends no good message looks different from a module without satellites, over USB and in the telemetry. The log says when the module becomes silent for 3 s, and when it answers again. |
+| F-REQ-087 | The place stays private | Only the command for the place and the telemetry show the place. The log, `status` and the test records never do. |
 
 ## Quality
 

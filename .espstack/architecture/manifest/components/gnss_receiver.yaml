@@ -4,6 +4,6 @@ id: gnss_receiver
 subsystem: positioning
 feature: gnss
 layer: product_functions
-description: Tells the module to send, keeps the last position, and forgets it when no good message comes.
-idf_requires: [freertos, esp_timer]
+description: Tells the module to send, keeps the last position, forgets it when no good message comes, and reports a silent module.
+idf_requires: [freertos, esp_timer, log]
 uses: [gnss_message.h, gnss_uart_driver.h]

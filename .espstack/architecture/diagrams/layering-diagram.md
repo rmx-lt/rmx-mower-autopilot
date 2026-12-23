@@ -62,6 +62,7 @@ flowchart TD
   n_control_task --- n_control_message
   n_control_task --- n_motion_control
   n_control_task --- n_battery_monitor
+  n_control_task --- n_gnss_receiver
   n_control_task --- n_flash_store
   n_control_task --- n_certificate_keeper
   n_encoder_driver --- n_motor_bus
@@ -107,7 +108,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_certificate_keeper,n_motor_bus,n_control_task large
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_motor_bus,n_control_task large
 ```
 
 | Layer | Holds |

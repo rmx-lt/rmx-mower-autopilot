@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, certificate_keeper, motor_bus, control_task, gnss_receiver.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, motor_bus, control_task.
 
 ```mermaid
 flowchart TD
@@ -66,6 +66,7 @@ flowchart TD
   n_control_task --> n_control_message
   n_control_task --> n_motion_control
   n_control_task --> n_battery_monitor
+  n_control_task --> n_gnss_receiver
   n_control_task --> n_flash_store
   n_control_task --> n_certificate_keeper
   n_encoder_driver --> n_motor_bus
@@ -118,7 +119,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_certificate_keeper,n_motor_bus,n_control_task,n_gnss_receiver shared
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_motor_bus,n_control_task shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
   class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates owner
 ```

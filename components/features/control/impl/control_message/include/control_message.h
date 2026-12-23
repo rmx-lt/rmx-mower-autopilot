@@ -59,7 +59,14 @@ typedef struct {
 } control_message_state_t;
 
 typedef struct {
+    double latitude, longitude; /* NAN: unknown, as each float here */
+    float heading, height, speed, accuracy, correction_age;
+    int fix, satellites; /* negative: unknown */
+} control_message_position_t;
+
+typedef struct {
     uint32_t boot;
+    control_message_position_t position;
     float volts, level;
     float speed[2]; /* m/s, left and right */
     float rpm[3];   /* left wheel, right wheel, blade */

@@ -14,6 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "gnss.h"
 #include "motion.h"
 #include "mower_mode.h"
 #include "storage_boot.h"
@@ -121,12 +122,30 @@ static void send_changes(void)
     send_state(CONTROL_NONE);
 }
 
+static control_message_position_t read_position(bool backward)
+{
+    gnss_position_t p;
+    gnss_read(&p);
+    return (control_message_position_t){
+        .latitude = p.latitude,
+        .longitude = p.longitude,
+        .heading = backward ? fmodf(p.direction + 180, 360) : p.direction,
+        .height = p.height,
+        .speed = p.speed,
+        .accuracy = p.accuracy,
+        .correction_age = p.correction_age,
+        .fix = p.answers ? (int)p.fix : -1,
+        .satellites = p.answers ? (int)p.satellites : -1,
+    };
+}
+
 static void send_telemetry(void)
 {
     const float around = PI * storage_settings_get(SETTING_WHEEL_DIAMETER), ratio = storage_settings_get(SETTING_WHEEL_RATIO);
     const float left = s_motion.speed[MOTION_LEFT] / ratio, right = s_motion.speed[MOTION_RIGHT] / ratio;
     const control_message_telemetry_t telemetry = {
         .boot = storage_boot_count(),
+        .position = read_position(left + right < 0),
         .volts = s_battery.average,
         .level = s_battery.level,
         .speed = {left * around, right * around},
@@ -324,6 +343,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (s_task) return ESP_OK;
     esp_err_t err = motion_init();
     if (err == ESP_OK) err = battery_last_init();
+    if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = storage_settings_init();
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();

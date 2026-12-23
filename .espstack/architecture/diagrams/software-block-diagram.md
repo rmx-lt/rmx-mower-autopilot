@@ -122,6 +122,7 @@ flowchart TD
   n_certificates --- n_flash_storage
   n_control --- n_drive
   n_control --- n_power
+  n_control --- n_positioning
   n_control --- n_flash_storage
   n_certificates --- n_control
   n_encoder --- n_motor_link

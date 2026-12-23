@@ -9,8 +9,8 @@
 void app_main(void)
 {
     ESP_ERROR_CHECK(motion_start_init(TASK_MOTION_PRIORITY, TASK_MOTION_STACK));
-    ESP_ERROR_CHECK(control_start_init(TASK_CONTROL_PRIORITY, TASK_CONTROL_STACK));
     ESP_ERROR_CHECK(gnss_start_init(TASK_GNSS_PRIORITY, TASK_GNSS_STACK));
+    ESP_ERROR_CHECK(control_start_init(TASK_CONTROL_PRIORITY, TASK_CONTROL_STACK));
     ESP_ERROR_CHECK(drive_test_init(TASK_TEST_PRIORITY, TASK_TEST_STACK));
     direct_link_init(TASK_LINK_PRIORITY, TASK_LINK_STACK); /* driving and the tests work without Wi-Fi */
 }

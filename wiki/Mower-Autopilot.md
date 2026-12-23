@@ -28,7 +28,7 @@ cmake --build build/test
 ctest --test-dir build/test --output-on-failure -j 4
 ```
 
-`test_firmware` runs the whole firmware against a simulated mower. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
+`test_firmware` runs the whole firmware against a simulated mower. `first_code`, `lost_answer`, `enrollment` and `restart` run it against a simulated server that gives certificates. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
 
 ## Flash layout
 
@@ -36,14 +36,14 @@ The flash has 16 MB. The layout is in [`partitions.csv`](https://github.com/rmx-
 
 | Partition | Start | Size | Content |
 |---|---|---|---|
-| `nvs` | 0x9000 | 24 KB | The settings, the Wi-Fi password, the certificate of the direct link and its key |
+| `nvs` | 0x9000 | 24 KB | The settings and the Wi-Fi password. Also the certificate of the direct link and its key, if an older firmware stored them |
 | `phy_init` | 0xF000 | 4 KB | Not used |
 | `otadata` | 0x10000 | 8 KB | Which firmware starts. Empty: `ota_0` |
 | `ota_0` | 0x20000 | 4032 KB | Firmware |
 | `test_log` | 0x410000 | 1 MB | The last test record |
 | `ota_1` | 0x510000 | 4032 KB | Firmware, from the first update without USB on |
 | `coredump` | 0x900000 | 256 KB | Crash report. Not written yet: [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95) |
-| `identity` | 0x940000 | 64 KB | NVS (key-value storage) for the certificates and keys from the server. Not used yet: [rmx-mower-autopilot#77](https://github.com/rmx-lt/rmx-mower-autopilot/issues/77) |
+| `identity` | 0x940000 | 64 KB | NVS (key-value storage) for the private key of the mower, its login certificate, and the certificate of the direct link with its key |
 | free | 0x950000 | 6848 KB | |
 
 - `idf.py flash` writes the firmware to `ota_0` and empties `otadata`, so the board starts the firmware that you flashed. It does not touch `nvs`, `test_log` and `identity`.
@@ -113,17 +113,29 @@ Without a password, or when the C6 does not answer, there is no network and ever
 
 The mower gives the client an address without a router, so a phone keeps its mobile internet. The mower also answers DNS questions: its own name gets `192.168.4.1`, and every other name is refused.
 
-### Certificate of the link
+### Certificates by one-time code
 
-The link is encrypted, so the mower needs a certificate and its private key. Without them the network is open, but every connection to the link is refused. The name in the certificate is the name of the mower on the link, for example `mower-01.direct.rmx.lt`.
+The mower needs two certificates from the server. The link is encrypted with the link certificate, for a name such as `mower-01.direct.rmx.lt`. With the login certificate, the mower logs in to the server. Without the link certificate the network is open, but every connection to the link is refused.
 
-1. Get the files in PEM format: the private key, the certificate of the mower, and the intermediate certificates. Together they have at most 8192 bytes.
-2. Run `python tools/mower_test.py COM5 cert <key file> <certificate file> <intermediate file>`. One file with everything in this order also works.
-3. Read the answer. The next connection uses the new certificate, without a restart.
+1. Join the Wi-Fi network of the mower and open `http://192.168.4.1`. The mower needs its internet connection for this.
+2. Wait until the page shows a code. Open the link next to it. A phone opens it over its mobile internet.
+3. Log in to the app, choose the name of the mower and approve the code.
+4. Wait until the page shows the name of the mower. The next connection uses the new certificate, without a restart.
 
-The mower checks that it can read everything, that the key fits the certificate, and that the name is under `direct.rmx.lt`. If a check fails, it says which one, and the old certificate stays. The key is not shown on the terminal or in the log.
+The rules are in [Mower-Protocol §18](Mower-Protocol#18-certificates-by-one-time-code). What this firmware adds:
 
-Later the app replaces the certificate over the link with the command `cert` ([Mower-Protocol §17.6](Mower-Protocol#176-certificate-of-the-link)). There, the name must be the name of the stored certificate. Over USB, any name under `direct.rmx.lt` is accepted.
+- The mower makes its private key at the first start. The random numbers for it come from the ADC (the converter that also measures the battery), so the key is made before the battery measurement starts.
+- The key and the certificates are in the partition `identity`. They stay after new firmware and after `idf.py flash`. An erase of the whole flash removes them, and then the mower needs a new code.
+- Both certificates are one entry in the flash, so a loss of power never leaves a new one next to an old one.
+- The mower stores certificates only when nobody controls it, because a write to the flash stops both processor cores for a moment. While somebody drives, the page still shows the code.
+- With less than 80 KB of free memory, the mower waits and does not ask the server.
+- Firmware before this change stored the link certificate in `nvs`, from a command over USB that does not exist any more. This firmware still reads it there. The first new certificate goes into `identity`, and the old one is removed. After that, the older firmware finds no certificate.
+
+`login refused` over USB acts as if the server refused the login certificate. After three times the mower asks for new certificates. `login worked` ends this. The real login follows in [rmx-mower-autopilot#78](https://github.com/rmx-lt/rmx-mower-autopilot/issues/78).
+
+The app can also replace only the link certificate, over the link with the command `cert` ([Mower-Protocol §17.6](Mower-Protocol#176-certificate-of-the-link)). There, the name must be the name of the stored certificate.
+
+The mower checks that it can read everything, that the keys fit the certificates, and that the names are right. If a check fails, it says which one, and the old certificates stay. No key, code or certificate request is on the terminal or in the log.
 
 Use a key of the type ECDSA P-256. The chip computes this curve in hardware, and a new connection takes about 100 ms. With an RSA key it took 0.75 s, and the setpoints of an open link would stop.
 

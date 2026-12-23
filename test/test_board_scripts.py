@@ -10,11 +10,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from unittest import mock
 
 from test_link_script import CERTIFICATES, simulated
 
 TOOLS = pathlib.Path(__file__).parent.parent / "tools"
 sys.path.insert(0, str(TOOLS))
+import board_drive  # noqa: E402
 import board_test  # noqa: E402
 from link_test import OFF, Usb  # noqa: E402
 
@@ -61,6 +63,31 @@ def test_guard(address, usb, folder):
     got = result(folder, "guard")
     assert got["error"] == "the runner is gone" and got["values"]["motors_off"], got
     assert changes(usb) == [OFF], "the test still drives"
+
+
+def test_server_stream(address, usb, folder):
+    """It drives through the server and never opens the Wi-Fi. A stand-in for the server reads the stream."""
+    class App:
+        def __init__(self, *_):
+            pass
+
+        def stream(self, metrics, rate, seconds, meanwhile):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                meanwhile()
+                time.sleep(0.01)
+            return {"gaps": 0}
+
+        def send(self, cmd):
+            return {"internal": dict.fromkeys(("free", "min_free", "largest"), 0), "tasks": []}
+
+    o = argparse.Namespace(name="mower-01", address=address, ca=str(CERTIFICATES / "ca.pem"), server="", seconds=2)
+    wifi, port, values = board_drive.wifi, Usb(usb), {}
+    with mock.patch.multiple(board_drive, server=wifi, wifi=None), mock.patch.object(board_test, "App", App):
+        board_drive.server_stream(o, port, values)
+    outputs = [now for _, now in port.outputs()]
+    assert values["stops_in_between"] == 0 and (1, 1, 0) in outputs and outputs[-1] == OFF, (values, outputs)
+    port.port.close()
 
 
 def test_supply():
@@ -157,7 +184,7 @@ if __name__ == "__main__":
     test_supply()
     test_log_limit()
     test_stored()
-    for test in (test_drive, test_guard):
+    for test in (test_drive, test_guard, test_server_stream):
         with simulated(sys.argv[1]) as (address, usb), tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
             test(address, usb, folder)
         print(f"{test.__name__}: passed", flush=True)

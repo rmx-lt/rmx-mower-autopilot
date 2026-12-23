@@ -13,6 +13,7 @@ usage: python tools/board_drive.py --usb COM5 --motors-may-run <test>
   lte_drop      LTE goes away during a drive through the server: the time to the stop, and the event comes once
   drop_crash    the same, with a forced crash before LTE comes back
   stream        4 x 100 values per second, the most that the mower allows, to the server during a drive over the Wi-Fi. Needs the second connection too
+  server_stream the same during a drive through the server. It needs no second connection
 
 Each test ends with a stop of all motors over USB, also after an error, Ctrl+C or the time limit. A second program, the guard, does the
 same when this one hangs or is gone. It also takes the PC back to its earlier Wi-Fi network. If the stop is not confirmed, both say so:
@@ -260,8 +261,8 @@ def wifi_restart(o, usb, v):
     check(link.last("state")["boot"] == boot + 1, "the mower did not start exactly once")
 
 
-def stream(o, usb, v):
-    app, link = board.App(o.server, o.name), wifi(o)
+def stream(o, usb, v, side=wifi):
+    app, link = board.App(o.server, o.name), side(o)
     b = bench(link, usb)
     b.start(link)
     following = 0
@@ -282,7 +283,11 @@ def stream(o, usb, v):
     check(v["gaps"] == 0, f"{v['gaps']} gaps in the stream")
 
 
-OWN = {f.__name__: f for f in (wifi_drive, wifi_restart, spacing, lte_drop, drop_crash, stream)}
+def server_stream(o, usb, v):
+    stream(o, usb, v, server)
+
+
+OWN = {f.__name__: f for f in (wifi_drive, wifi_restart, spacing, lte_drop, drop_crash, stream, server_stream)}
 LIMIT = {"spacing": 90, "lte_drop": 420, "drop_crash": 420}  # seconds more than --seconds. The others: 180
 
 

@@ -34,3 +34,19 @@ int sim_getpeername(int fd, struct sockaddr *out, socklen_t *size);
 typedef int sim_fd_set;
 int sim_select(int count, sim_fd_set *read, sim_fd_set *write, sim_fd_set *except, struct timeval *wait);
 static inline int sim_fcntl(int fd, int command, int value) { return 0; }
+#define SO_SNDTIMEO 4
+#define SO_RCVTIMEO 5
+#define SO_ERROR 6
+#define SOCK_STREAM 1
+#define socket(family, type, protocol) sim_socket()
+#define connect(fd, to, size) sim_connect(fd)
+#define getsockopt(fd, level, name, value, size) sim_getsockopt(fd, value, size)
+#define send(fd, data, size, flags) sim_send(fd, data, size)
+#define recv(fd, out, size, flags) sim_recv(fd, out, size)
+#define closesocket sim_closesocket
+int sim_socket(void);
+int sim_connect(int fd);
+int sim_getsockopt(int fd, int *value, socklen_t *size);
+int sim_send(int fd, const void *data, size_t size);
+int sim_recv(int fd, void *out, size_t size);
+int sim_closesocket(int fd);

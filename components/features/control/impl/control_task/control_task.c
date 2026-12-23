@@ -14,6 +14,7 @@
 #include "control_message.h"
 #include "control_receive.h"
 #include "control_start.h"
+#include "corrections.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -225,6 +226,10 @@ static void measure_network(double out[METRIC_TABLE_METRICS])
     out[METRIC_TABLE_SIGNAL] = signal(internet.signal_dbm);
     out[METRIC_TABLE_SENT] = internet.sent;
     out[METRIC_TABLE_RECEIVED] = internet.received;
+    corrections_status_t corrections;
+    corrections_read(&corrections);
+    out[METRIC_TABLE_CORRECTIONS_SENT] = corrections.sent;
+    out[METRIC_TABLE_CORRECTIONS_RECEIVED] = corrections.received;
 }
 
 static void measure_system(double out[METRIC_TABLE_METRICS])
@@ -462,12 +467,15 @@ static char *write_network(void)
 {
     internet_status_t internet;
     internet_read(&internet);
+    corrections_status_t ntrip;
+    corrections_read(&ntrip);
     control_connection_t server = {0}, wifi = {0};
     if (s_connection[CONTROL_SERVER]) s_connection[CONTROL_SERVER](&server);
     if (s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
     const control_message_network_t network = {
         .lte = {true, internet.online, internet.seconds, internet.error},
         .server = {s_connection[CONTROL_SERVER] != NULL, server.up, server.seconds, server.error},
+        .ntrip = {ntrip.known, ntrip.up, ntrip.seconds, ntrip.error},
         .wifi = {.known = s_connection[CONTROL_LINK] != NULL, .up = wifi.up},
         .signal_dbm = internet.signal_dbm,
         .clients = wifi.clients,
@@ -681,6 +689,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = gateway_link_version_init();
     if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
+    if (err == ESP_OK) err = corrections_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();

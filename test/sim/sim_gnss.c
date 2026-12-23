@@ -4,24 +4,28 @@
 #include <stdlib.h>
 #include <string.h>
 #include "gnss_seal.h"
+#include "rtcm.h"
 #include "sim.h"
 
 bool sim_gnss_connected = true, sim_gnss_damaged;
 const char *sim_gnss_kind = "SINGLE";
 double sim_gnss_latitude = 12.34567891, sim_gnss_longitude = -45.67891234, sim_gnss_speed, sim_gnss_speed_deviation = 0.04, sim_gnss_track = 271.5, sim_gnss_correction_age;
-int sim_gnss_refused;
+int sim_gnss_refused, sim_gnss_corrections, sim_gnss_broken_corrections;
+uint32_t sim_gnss_sum;
 bool sim_gnss_drives;
 double sim_axle_latitude = 12.34567891, sim_axle_longitude = -45.67891234, sim_axle_heading = 30;
 
 static char s_line[128], s_out[4096];
 static size_t s_line_size, s_out_size;
-static double s_period; /* 0: silent */
-static int64_t s_next_us;
+static uint8_t s_correction[1029];
+static size_t s_correction_size;
+static double s_period, s_gga_period; /* 0: silent */
+static int64_t s_next_us, s_next_gga_us;
 
 void sim_gnss_restart(void)
 {
-    s_period = 0;
-    s_line_size = s_out_size = 0;
+    s_period = s_gga_period = 0;
+    s_line_size = s_out_size = s_correction_size = 0;
 }
 
 static void say(const char *text)
@@ -38,17 +42,38 @@ static void obey(void)
     s_line[s_line_size] = 0;
     s_line_size = 0;
     if (!s_line[0]) return;
-    double period = 0;
-    const bool known = strcmp(s_line, "UNLOG") == 0 || (strncmp(s_line, "BESTNAVA ", 9) == 0 && (period = atof(s_line + 9)) > 0);
-    if (known) s_period = period;
-    else sim_gnss_refused++;
+    const bool stop = strcmp(s_line, "UNLOG") == 0, gga = strncmp(s_line, "GNGGA ", 6) == 0;
+    const double period = gga ? atof(s_line + 6) : strncmp(s_line, "BESTNAVA ", 9) == 0 ? atof(s_line + 9) : 0;
+    const bool known = stop || period > 0;
+    if (stop) s_period = s_gga_period = 0;
+    else if (!known) sim_gnss_refused++;
+    else *(gga ? &s_gga_period : &s_period) = period;
     snprintf(answer, sizeof answer, "$command,%s,response: %s*00\r\n", s_line, known ? "OK" : "PARSING FAILD");
     say(answer);
+}
+
+/* The bytes of a correction. Whatever comes before its end is a part of it, also a command. */
+static bool take_correction(uint8_t byte)
+{
+    if (!s_correction_size && byte != 0xD3) return false;
+    s_correction[s_correction_size++] = byte;
+    if (s_correction_size < 3) return true;
+    const size_t body = 3 + ((s_correction[1] & 3) << 8 | s_correction[2]);
+    if (s_correction_size < body + 3) return true;
+    s_correction_size = 0;
+    if (rtcm_checksum(s_correction, body) == (uint32_t)(s_correction[body] << 16 | s_correction[body + 1] << 8 | s_correction[body + 2])) {
+        sim_gnss_corrections++;
+        sim_gnss_sum = sim_gnss_sum * 31 + rtcm_sum(0, s_correction, body + 3);
+    } else {
+        sim_gnss_broken_corrections++;
+    }
+    return true;
 }
 
 void sim_gnss_take(const char *data, size_t size)
 {
     for (size_t i = 0; sim_gnss_connected && i < size; i++) {
+        if (take_correction(data[i])) continue;
         if (data[i] == '\n') obey();
         else if (data[i] != '\r' && s_line_size < sizeof s_line - 1) s_line[s_line_size++] = data[i];
     }
@@ -97,12 +122,37 @@ static void measure(void)
     say(line);
 }
 
+static double minutes(double degrees)
+{
+    const double whole = floor(fabs(degrees));
+    return whole * 100 + (fabs(degrees) - whole) * 60;
+}
+
+static void tell_place(void)
+{
+    char text[120], line[130];
+    if (sim_gnss_kind) {
+        snprintf(text, sizeof text, "GNGGA,120000.00,%013.8f,%c,%014.8f,%c,1,28,0.6,60.2103,M,-8.4923,M,,", minutes(sim_gnss_latitude),
+                 sim_gnss_latitude < 0 ? 'S' : 'N', minutes(sim_gnss_longitude), sim_gnss_longitude < 0 ? 'W' : 'E');
+    } else {
+        strcpy(text, "GNGGA,,,,,,0,,,,,,,,");
+    }
+    uint8_t sum = 0;
+    for (const char *c = text; *c; c++) sum ^= (uint8_t)*c;
+    snprintf(line, sizeof line, "$%s*%02X\r\n", text, sum);
+    say(line);
+}
+
 size_t sim_gnss_give(char *out, size_t size, int64_t now_us)
 {
     if (!sim_gnss_connected) return 0;
     if (s_period && now_us >= s_next_us) {
         measure();
         s_next_us = now_us + (int64_t)(s_period * 1e6);
+    }
+    if (s_gga_period && now_us >= s_next_gga_us) {
+        tell_place();
+        s_next_gga_us = now_us + (int64_t)(s_gga_period * 1e6);
     }
     if (size > s_out_size) size = s_out_size;
     memcpy(out, s_out, size);

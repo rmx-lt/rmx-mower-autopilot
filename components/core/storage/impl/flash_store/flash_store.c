@@ -155,6 +155,10 @@ esp_err_t storage_password_edit_set(const char *password)
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
 
+static unsigned s_casters;
+
+unsigned storage_caster_count(void) { return s_casters; }
+
 esp_err_t storage_caster_init(void) { return storage_settings_init(); }
 
 bool storage_caster_get(storage_caster_t *out)
@@ -179,6 +183,7 @@ esp_err_t storage_caster_edit_set(const char *host, unsigned port, const char *m
     if (err == ESP_OK && !(storage_caster_get(&both[0]) && memcmp(&both[0], &both[1], sizeof both[0]) == 0)) {
         err = nvs_set_blob(s_nvs, CASTER_KEY, &both[1], sizeof both[1]);
         if (err == ESP_OK) err = nvs_commit(s_nvs);
+        s_casters++;
     }
     for (size_t i = 0; i < sizeof both; i++) ((volatile char *)both)[i] = 0;
     return err;
@@ -188,6 +193,7 @@ esp_err_t storage_caster_edit_clear(void)
 {
     const esp_err_t err = nvs_erase_key(s_nvs, CASTER_KEY);
     if (err == ESP_ERR_NVS_NOT_FOUND) return ESP_OK;
+    s_casters++;
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
 

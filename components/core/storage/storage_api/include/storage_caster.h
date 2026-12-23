@@ -20,6 +20,9 @@ esp_err_t storage_caster_init(void);
 /* False: none is stored. */
 bool storage_caster_get(storage_caster_t *out);
 
+/* It changes with each other login that is stored, and when the login is removed. */
+unsigned storage_caster_count(void);
+
 #ifdef __cplusplus
 }
 #endif

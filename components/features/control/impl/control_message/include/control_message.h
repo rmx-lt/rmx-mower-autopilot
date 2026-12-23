@@ -102,8 +102,8 @@ typedef struct {
 } control_message_connection_t;
 
 typedef struct {
-    control_message_connection_t lte, server, wifi; /* no seconds and no error of wifi */
-    int signal_dbm;                                 /* 0: not known */
+    control_message_connection_t lte, server, ntrip, wifi; /* no seconds and no error of wifi */
+    int signal_dbm;                                        /* 0: not known */
     int clients;
     bool link;
 } control_message_network_t;

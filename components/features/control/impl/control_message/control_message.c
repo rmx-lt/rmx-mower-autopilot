@@ -277,14 +277,19 @@ static cJSON *add_connection(cJSON *to, const char *key, const control_message_c
     return object;
 }
 
+static void add_known_connection(cJSON *to, const char *key, const control_message_connection_t *c)
+{
+    if (c->known) add_text(add_connection(to, key, c), "error", c->error);
+    else cJSON_AddNullToObject(to, key);
+}
+
 char *control_message_write_network(const control_message_network_t *network)
 {
     cJSON *root = cJSON_CreateObject(), *lte = add_connection(root, "lte", &network->lte);
     add_signal(lte, "rssi", network->signal_dbm);
     add_text(lte, "error", network->lte.error);
-    if (network->server.known) add_text(add_connection(root, "server", &network->server), "error", network->server.error);
-    else cJSON_AddNullToObject(root, "server");
-    cJSON_AddNullToObject(root, "ntrip"); /* shortcut: this firmware has no connection to a caster, until issue 82 */
+    add_known_connection(root, "server", &network->server);
+    add_known_connection(root, "ntrip", &network->ntrip);
     if (network->wifi.known) {
         cJSON *wifi = cJSON_AddObjectToObject(root, "wifi");
         cJSON_AddBoolToObject(wifi, "up", network->wifi.up);

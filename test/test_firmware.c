@@ -17,6 +17,8 @@
 #include "control_borrow.h"
 #include "control_local.h"
 #include "control_start.h"
+#include "corrections.h"
+#include "corrections_start.h"
 #include "direct_link.h"
 #include "drive_test.h"
 #include "enrollment_login.h"
@@ -25,6 +27,8 @@
 #include "esp_http_server.h"
 #include "esp_system.h"
 #include "gnss.h"
+#include "gnss_correction.h"
+#include "gnss_gga.h"
 #include "gnss_start.h"
 #include "gateway_link_data.h"
 #include "gateway_link_power.h"
@@ -44,6 +48,7 @@
 #include "server_link_start.h"
 #include "sim.h"
 #include "sim_broker.h"
+#include "sim_caster.h"
 #include "sim_gnss.h"
 #include "sim_gateway.h"
 #include "sim_server.h"
@@ -1290,7 +1295,7 @@ static void ntrip_settings_tests(void)
     ANSWERED("\"ok\":true");
     CHECK(!leaked("secret-3") && storage_caster_get(&c) && c.port == 2102 && !c.user[0]);
     type("status", 1);
-    SAID("corrections: the login of the NTRIP server is stored");
+    SAID("corrections: on for ");
     CHECK(!leaked("secret-3") && !said("other.example"));
 
     /* The same settings again do not write to the flash. */
@@ -1304,6 +1309,204 @@ static void ntrip_settings_tests(void)
     CHECK(!storage_caster_get(&c));
     CHECK(storage_caster_edit_set(long_text, 1, "m", "", "") == ESP_ERR_INVALID_ARG && !storage_caster_get(&c));
     CHECK(sim_mutex_errors == 0);
+}
+
+static const char *value(const char *name);
+
+/* The place of the simulated mower and the login are in no text. */
+static void check_secrets(void)
+{
+    static const char *const secret[] = {"pass:word", "pass-two", "some user", "caster.example", "c29tZSB1c2Vy", "1220.74", "4540.73", "12.3456", "45.6789"};
+    for (size_t i = 0; i < sizeof secret / sizeof *secret; i++) CHECK(!said(secret[i]) && !strstr(sim_broker_answers_text(), secret[i]) && !reported(secret[i]));
+}
+
+static corrections_status_t corrections(void)
+{
+    corrections_status_t now;
+    corrections_read(&now);
+    return now;
+}
+
+/* Returns the seconds until corrections arrive. */
+static double wait_corrections(double seconds)
+{
+    double waited = 0;
+    for (; waited < seconds && !corrections().up; waited += 0.1) sim_run(0.1);
+    if (!corrections().up) fprintf(stderr, "%s\n", sim_output());
+    CHECK(corrections().up);
+    return waited;
+}
+
+/* The module got each correction that the server sent, in the same order, and nothing else. */
+static void check_corrections(int least)
+{
+    if (sim_gnss_corrections != sim_caster_corrections) fprintf(stderr, "%d of %d corrections\n", sim_gnss_corrections, sim_caster_corrections);
+    CHECK(sim_gnss_corrections >= least && sim_gnss_corrections == sim_caster_corrections && sim_gnss_sum == sim_caster_sum);
+    CHECK(sim_gnss_broken_corrections == 0 && sim_gnss_refused == 1); /* the stray byte at the start */
+}
+
+#define FIRST_LOGIN CASTER("caster.example", "2101", "MOUNT", "some user", "pass:word \\\"1")
+#define FIRST_LOGIN_BASE64 "c29tZSB1c2VyOnBhc3M6d29yZCAiMQ=="
+#define SECOND_LOGIN CASTER("caster.example", "2101", "MOUNT", "some user", "pass-two")
+#define SECOND_LOGIN_BASE64 "c29tZSB1c2VyOnBhc3MtdHdv"
+
+static void corrections_tests(void)
+{
+    sim_caster_login = FIRST_LOGIN_BASE64;
+    wait_online(30);
+    log_in();
+    type("status", 0.1);
+    SAID("corrections: no login of an NTRIP server\n");
+
+    /* No connection before the first position */
+    order(FIRST_LOGIN);
+    ANSWERED("\"ok\":true");
+    sim_run(60);
+    type("status", 0.1);
+    SAID(", the GNSS module has no position yet\n");
+    CHECK(sim_caster_tries == 0);
+    sim_gnss_kind = "SINGLE";
+    wait_corrections(5);
+    CHECK(sim_caster_tries == 1 && corrections().known && !corrections().error);
+    CHECK(strstr(sim_caster_heard, "GET /MOUNT HTTP/1.0\r\nHost: caster.example:2101\r\n") == sim_caster_heard);
+    CHECK(strstr(sim_caster_heard, "\r\n\r\n$GNGGA,120000.00,1220.7407") && sim_caster_places == 1);
+
+    /* A position each 10 s, and each correction whole. */
+    sim_run(60);
+    CHECK(sim_caster_places == 7 && sim_caster_tries == 1);
+    check_corrections(120);
+    type("status", 0.1);
+    SAID("corrections: on for 6");
+    order("network\"");
+    ANSWERED("\"ntrip\":{\"up\":true,\"seconds\":6");
+    CHECK(corrections().sent == sim_caster_received && corrections().received == sim_caster_sent);
+    sim_run(61);
+    CHECK(atoi(value("usage.ntrip.up")) > 500 && atoi(value("usage.ntrip.down")) > 50000);
+    check_secrets();
+
+    /* The module forgets its commands again and again. They come between two corrections. */
+    for (int i = 0; i < 20; i++) {
+        sim_gnss_restart();
+        sim_gnss_sum = sim_caster_sum; /* the corrections go on, but a part of one can be lost in the restart */
+        sim_gnss_corrections = sim_caster_corrections;
+        gnss_position_t p;
+        sim_run(1.5 + i * 0.013);
+        gnss_read(&p);
+        CHECK(!p.answers);
+        sim_run(2.5);
+        gnss_read(&p);
+        CHECK(p.answers && sim_gnss_refused == 1);
+    }
+    CHECK(sim_caster_tries == 1);
+
+    /* The person who drives does not feel the corrections. */
+    CHECK(sim_link_open(NULL));
+    command("manual_start\"");
+    sim_clear();
+    steer(0.3, 0, 30);
+    CHECK(!heard("drive_timeout") && sim_shaft[0].speed > 1 && sim_caster_tries == 1);
+    steer(0, 0, 3);
+    command("manual_stop\"");
+    sim_run(2);
+
+    /* The same login again changes nothing. */
+    order(FIRST_LOGIN);
+    ANSWERED("\"ok\":true");
+    sim_run(5);
+    CHECK(sim_caster_tries == 1 && corrections().up);
+
+    /* No mobile network for one minute, and then a line that is dead without an end */
+    sim_internet = false;
+    sim_run(60);
+    CHECK(!corrections().up && sim_caster_tries == 1);
+    type("status", 0.1);
+    SAID(", no internet\n");
+    sim_internet = true;
+    wait_online(120);
+    CHECK(wait_corrections(5) < 5 && sim_caster_tries == 2);
+    sim_run(121);
+    sim_caster = SIM_CASTER_QUIET;
+    sim_run(35);
+    CHECK(!corrections().up && strcmp(corrections().error, "the NTRIP server sends no corrections") == 0);
+    sim_caster = SIM_CASTER_STREAMS;
+    CHECK(wait_corrections(15) < 12);
+    check_secrets();
+
+    /* Another login is used at once, and without a login the connection ends. */
+    const int tries = sim_caster_tries;
+    sim_caster_login = SECOND_LOGIN_BASE64;
+    order(SECOND_LOGIN);
+    ANSWERED("\"ok\":true");
+    sim_run(1.5);
+    CHECK(sim_caster_tries == tries + 1 && strstr(sim_caster_heard, SECOND_LOGIN_BASE64));
+    wait_corrections(5);
+    order("ntrip_clear\"");
+    sim_run(1);
+    CHECK(!sim_caster_open && !corrections().up && !corrections().known);
+    order("network\"");
+    ANSWERED("\"ntrip\":null");
+    sim_run(60);
+    CHECK(sim_caster_tries == tries + 1);
+    check_secrets();
+    CHECK(sim_mutex_errors == 0);
+}
+
+/* The time from the end of try n to the next one. */
+static double pause_after(int n) { return sim_caster_try_s[n + 1] - sim_caster_try_s[n]; }
+
+/* An NTRIP server can block a mower that connects too often. */
+static void corrections_pause_tests(void)
+{
+    wait_online(30);
+    log_in();
+    sim_caster_login = SECOND_LOGIN_BASE64;
+
+    /* A wrong login: one try in 10 minutes. The right one is used at once. */
+    order(FIRST_LOGIN);
+    sim_run(5);
+    CHECK(sim_caster_tries == 1 && strcmp(corrections().error, "the NTRIP server refused the login") == 0);
+    order("network\"");
+    ANSWERED("\"ntrip\":{\"up\":false");
+    ANSWERED("\"error\":\"the NTRIP server refused the login\"");
+    type("status", 0.1);
+    SAID(", the NTRIP server refused the login\n");
+    check_secrets();
+    order(FIRST_LOGIN); /* the same one is not a new one */
+    sim_run(585);
+    CHECK(sim_caster_tries == 1);
+    sim_run(20);
+    CHECK(sim_caster_tries == 2);
+    sim_internet = false; /* a lost line does not make the pause shorter */
+    sim_run(30);
+    sim_internet = true;
+    sim_run(60);
+    CHECK(sim_caster_tries == 2);
+    order(SECOND_LOGIN);
+    wait_corrections(4);
+    CHECK(sim_caster_tries == 3);
+
+    /* Each kind of trouble has growing pauses. Short connections do not make them short again. */
+    static const struct { sim_caster_does_t does; const char *error; double takes; } trouble[] = {
+        {SIM_CASTER_GONE, "the NTRIP server does not answer", 10}, {SIM_CASTER_NO_ANSWER, "the NTRIP server does not answer", 15},
+        {SIM_CASTER_CLOSES, "the NTRIP server does not answer", 0}, {SIM_CASTER_BUSY, "the NTRIP server gave an unknown answer", 0},
+        {SIM_CASTER_QUIET, "the NTRIP server sends no corrections", 30}};
+    for (size_t i = 0; i < sizeof trouble / sizeof *trouble; i++) {
+        order("ntrip_clear\"");
+        sim_run(1);
+        sim_caster = trouble[i].does;
+        const int first = sim_caster_tries;
+        order(SECOND_LOGIN);
+        sim_run(10 + 20 + 3 * trouble[i].takes + 5);
+        CHECK(sim_caster_tries == first + 3 && strcmp(corrections().error, trouble[i].error) == 0);
+        for (int n = 0; n < 2; n++) CHECK_NEAR(pause_after(first + n), (10 << n) + trouble[i].takes, 1.5);
+    }
+    sim_caster = SIM_CASTER_NO_MOUNTPOINT;
+    order("ntrip_clear\"");
+    const int tries = sim_caster_tries;
+    order(SECOND_LOGIN);
+    sim_run(60);
+    CHECK(sim_caster_tries == tries + 1 && strcmp(corrections().error, "the NTRIP server does not know the mount point") == 0);
+    check_secrets();
 }
 
 static void server_command_tests(void)
@@ -2293,6 +2496,7 @@ int main(int count, char **arguments)
         sim_store_old_certificate(old);
         free(old);
     }
+    if (strcmp(only, "corrections") == 0) sim_gnss_kind = NULL;
     sim_boot();
     sim_run(1);
     SAID("motor side ready");
@@ -2309,6 +2513,7 @@ int main(int count, char **arguments)
     CHECK(storage_password_init() == ESP_OK && storage_password_edit_init() == ESP_OK && storage_certificate_init() == ESP_OK);
     CHECK(certificate_init() == ESP_OK && certificate_edit_init() == ESP_OK && certificate_name_init() == ESP_OK && certificate_text_init() == ESP_OK);
     CHECK(certificate_new_init() == ESP_OK && storage_identity_init() == ESP_OK && control_borrow_init() == ESP_OK);
+    CHECK(corrections_start_init(1, 1) == ESP_OK && corrections_init() == ESP_OK && gnss_gga_init() == ESP_OK && gnss_correction_init() == ESP_OK);
     CHECK(enrollment_start_init(1, 1) == ESP_OK && enrollment_page_init() == ESP_OK && enrollment_login_init() == ESP_OK);
     CHECK(control_receive_init() == ESP_OK && certificate_login_init() == ESP_OK && server_link_start_init(1, 1, 1, 1) == ESP_OK && server_link_init() == ESP_OK);
 
@@ -2347,6 +2552,8 @@ int main(int count, char **arguments)
         else if (strcmp(only, "server") == 0) server_tests();
         else if (strcmp(only, "server_commands") == 0) server_command_tests();
         else if (strcmp(only, "ntrip_settings") == 0) ntrip_settings_tests();
+        else if (strcmp(only, "corrections") == 0) corrections_tests();
+        else if (strcmp(only, "corrections_pauses") == 0) corrections_pause_tests();
         else if (strcmp(only, "same_commands") == 0) same_command_tests();
         else if (strcmp(only, "server_drive") == 0) server_drive_tests();
         else if (strcmp(only, "condition") == 0) condition_tests();

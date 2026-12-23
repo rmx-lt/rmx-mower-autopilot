@@ -9,6 +9,7 @@
 #include "console_driver.h"
 #include "control_borrow.h"
 #include "control_local.h"
+#include "corrections.h"
 #include "drive_test.h"
 #include "esp_app_desc.h"
 #include "esp_system.h"
@@ -26,7 +27,6 @@
 #include "motion.h"
 #include "motion_duty.h"
 #include "server_link.h"
-#include "storage_caster.h"
 #include "storage_edit.h"
 #include "storage_list.h"
 #include "storage_log.h"
@@ -333,14 +333,6 @@ static void print_position(bool place)
     printf("\n");
 }
 
-static bool has_caster(void)
-{
-    storage_caster_t caster;
-    const bool known = storage_caster_get(&caster);
-    for (size_t i = 0; i < sizeof caster; i++) ((volatile char *)&caster)[i] = 0;
-    return known;
-}
-
 static void print_status(void)
 {
     motion_read(&s_motion);
@@ -372,7 +364,14 @@ static void print_status(void)
     } else {
         printf("\ntime: not known\n");
     }
-    printf("corrections: %s\n", has_caster() ? "the login of the NTRIP server is stored" : "no login of an NTRIP server");
+    corrections_status_t corrections;
+    corrections_read(&corrections);
+    if (!corrections.known) {
+        printf("corrections: no login of an NTRIP server\n");
+        return;
+    }
+    printf("corrections: %s for %" PRIu32 " s", corrections.up ? "on" : "off", corrections.seconds);
+    printf(corrections.error ? ", %s\n" : "\n", corrections.error);
 }
 
 static void print_settings(void)
@@ -599,7 +598,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_list_init();
     if (err == ESP_OK) err = storage_log_init();
     if (err == ESP_OK) err = storage_password_edit_init();
-    if (err == ESP_OK) err = storage_caster_init();
+    if (err == ESP_OK) err = corrections_init();
     if (err == ESP_OK) err = battery_init();
     if (err == ESP_OK) err = battery_last_init();
     if (err == ESP_OK) err = control_borrow_init();

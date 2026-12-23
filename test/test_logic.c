@@ -4,6 +4,8 @@
 #include "battery_level.h"
 #include "bridge_frame.h"
 #include "cJSON.h"
+#include "caster_message.h"
+#include "caster_state.h"
 #include "certificate_check.h"
 #include "certificate_request.h"
 #include "check.h"
@@ -377,6 +379,29 @@ static void gnss_tests(void)
     CHECK(read_messages(&reader, answer, sizeof answer - 1, &m) == 0 && read_messages(&reader, "\r\n\r\n", 4, &m) == 0);
     CHECK(read_sealed("VERSIONA,97,GPS,FINE,2190,364622000,0,0,18,9;\"UM980\"", &m) == 0 && read_sealed("BESTNAVA,97", &m) == 0);
 
+    /* GGA: only whole ones with a position */
+    static const struct { const char *text; bool good; } places[] = {
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47\r\n", true},
+        {"$GNGGA,101010.00,5441.1234,N,02516.5678,E,4,12,0.6,120.3,M,28.1,M,1.0,0000*5B\r\n", true},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*48\r\n", false},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,\r\n", false},
+        {"$GPGGA,123519,4807.038,N,01131.000,E,1,08\r\n", false},
+        {"$GNGGA,,,,,,0,,,,,,,,*78\r\n", false},
+        {"$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A\r\n", false},
+        {"$*00\r\n", false}, {"$\r\n", false},
+    };
+    for (size_t i = 0; i < sizeof places / sizeof *places; i++) {
+        const char *found = NULL;
+        for (const char *c = places[i].text; *c; c++) {
+            const char *const gga = gnss_message_read_gga(&reader, *c);
+            if (gga) {
+                CHECK(!found && strlen(gga) == strlen(places[i].text) - 3 && strncmp(gga, places[i].text + 1, strlen(gga)) == 0);
+                found = gga;
+            }
+        }
+        CHECK((found != NULL) == places[i].good);
+    }
+
     static const struct { const char *text; gnss_message_kind_t kind; } kinds[] = {
         {BESTNAV("SOL_COMPUTED,SINGLE,1,2", "0.0", MOVES), GNSS_MESSAGE_SINGLE},
         {BESTNAV("SOL_COMPUTED,PSRDIFF,1,2", "1.5", MOVES), GNSS_MESSAGE_CODE_CORRECTED},
@@ -649,10 +674,89 @@ static void server_state_tests(void)
     CHECK(server_state_is_due(&s, 0));
 }
 
+static int caster_wait_after(caster_state_t *s, bool refused, int64_t now_s)
+{
+    caster_state_end(s, refused, now_s * 1000000);
+    CHECK(!caster_state_is_due(s, s->next_us - 1) && caster_state_is_due(s, s->next_us));
+    return s->next_us / 1000000 - now_s;
+}
+
+static void caster_state_tests(void)
+{
+    static const int waits[] = {10, 20, 40, 80, 160, 300, 300}, refused[] = {600, 1200, 2400, 3600, 3600};
+    caster_state_t s = {0};
+    CHECK(caster_state_is_due(&s, 0));
+    for (int i = 0; i < 7; i++) CHECK(caster_wait_after(&s, false, 1000 * i) == waits[i]);
+    for (int i = 0; i < 5; i++) CHECK(caster_wait_after(&s, true, 10000 + i) == refused[i]);
+    CHECK(caster_wait_after(&s, false, 20000) == 300);
+    caster_state_hear(&s, 30000 * 1000000LL);
+    caster_state_hear(&s, 30100 * 1000000LL);
+    CHECK(caster_wait_after(&s, false, 30119) == 300); /* a short connection */
+    caster_state_hear(&s, 40000 * 1000000LL);
+    CHECK(caster_wait_after(&s, false, 40120) == 10 && caster_wait_after(&s, false, 40200) == 20);
+}
+
+static caster_message_answer_t answer(const char *text, size_t *end) { return caster_message_read_answer(text, strlen(text), end); }
+
+static void caster_message_tests(void)
+{
+    char out[640];
+    static const char wanted[] = "GET /MNT1 HTTP/1.0\r\nHost: caster.example:2101\r\nUser-Agent: NTRIP rmx-mower/1.0\r\nAuthorization: Basic dXNlcjpwYXNz\r\n\r\n$GNGGA\r\n";
+    CHECK(caster_message_write_request(out, sizeof out, "caster.example", 2101, "MNT1", "user", "pass", "$GNGGA\r\n") == sizeof wanted - 1 && strcmp(out, wanted) == 0);
+    CHECK(caster_message_write_request(out, sizeof wanted, "caster.example", 2101, "MNT1", "user", "pass", "$GNGGA\r\n") == sizeof wanted - 1);
+    CHECK(caster_message_write_request(out, sizeof wanted - 1, "caster.example", 2101, "MNT1", "user", "pass", "$GNGGA\r\n") == 0);
+    static const struct { const char *user, *password, *text; } logins[] = {
+        {"ab", "c", "Basic YWI6Yw==\r\n"}, {"u", "p1", "Basic dTpwMQ==\r\n"}, {"u", "", "Basic dTo=\r\n"}, {"user", "\xC4\x8D:", "Basic dXNlcjrEjTo=\r\n"}};
+    for (size_t i = 0; i < sizeof logins / sizeof *logins; i++) {
+        CHECK(caster_message_write_request(out, sizeof out, "h", 1, "m", logins[i].user, logins[i].password, "") && strstr(out, logins[i].text));
+    }
+    CHECK(caster_message_write_request(out, sizeof out, "h", 1, "m", "", "p", "") && !strstr(out, "Authorization"));
+    char longest[65] = {0}, gga[128] = {0};
+    memset(longest, 'x', 64);
+    memset(gga, 'y', 127);
+    CHECK(caster_message_write_request(out, sizeof out, longest, 65535, longest, longest, longest, gga));
+
+    size_t end = 0;
+    static const char *const streams[] = {"ICY 200 OK\r\nXY", "HTTP/1.1 200 OK\r\nContent-Type: gnss/data\r\n\r\nXY"};
+    for (int i = 0; i < 2; i++) {
+        const size_t size = strlen(streams[i]) - 2;
+        for (size_t cut = 0; cut < size; cut++) CHECK(caster_message_read_answer(streams[i], cut, &end) == CASTER_MESSAGE_PART);
+        CHECK(answer(streams[i], &end) == CASTER_MESSAGE_STREAM && end == size);
+    }
+    static const struct { const char *text; caster_message_answer_t is; } answers[] = {
+        {"HTTP/1.0 401 Unauthorized\r\n", CASTER_MESSAGE_LOGIN}, {"HTTP/1.1 403 Forbidden\r\n", CASTER_MESSAGE_LOGIN}, {"ICY 401 Unauthorized\r\n", CASTER_MESSAGE_LOGIN},
+        {"ERROR - Bad Password\r\n", CASTER_MESSAGE_LOGIN}, {"HTTP/1.1 404 Not Found\r\n", CASTER_MESSAGE_MOUNTPOINT}, {"SOURCETABLE 200 OK\r\n", CASTER_MESSAGE_MOUNTPOINT},
+        {"HTTP/1.1 200 OK\r\nContent-Type: gnss/sourcetable\r\n\r\nSTR;", CASTER_MESSAGE_MOUNTPOINT}, {"HTTP/1.1 500 Oops\r\n", CASTER_MESSAGE_OTHER},
+        {"HTTP/1.1\r\n", CASTER_MESSAGE_OTHER}, {"some text\r\n", CASTER_MESSAGE_OTHER}, {"\r\n", CASTER_MESSAGE_OTHER}};
+    for (size_t i = 0; i < sizeof answers / sizeof *answers; i++) CHECK(answer(answers[i].text, &end) == answers[i].is);
+    static char big[1100];
+    memset(big, 'a', sizeof big);
+    CHECK(caster_message_read_answer(big, sizeof big, &end) == CASTER_MESSAGE_OTHER);
+    memcpy(big, "HTTP/1.1 200 OK\r\n", 17);
+    CHECK(caster_message_read_answer(big, 1024, &end) == CASTER_MESSAGE_PART && caster_message_read_answer(big, sizeof big, &end) == CASTER_MESSAGE_OTHER);
+
+    /* The example of the RTCM standard, message 1005 */
+    static const uint8_t example[] = {0xD3, 0x00, 0x13, 0x3E, 0xD7, 0xD3, 0x02, 0x02, 0x98, 0x0E, 0xDE, 0xEF, 0x34,
+                                      0xB4, 0xBD, 0x62, 0xAC, 0x09, 0x41, 0x98, 0x6F, 0x33, 0x36, 0x0B, 0x98};
+    uint8_t data[50 * sizeof example];
+    size_t skip;
+    for (size_t cut = 0; cut < sizeof example; cut++) CHECK(caster_message_find_correction(example, cut, &skip) == 0 && skip == 0);
+    CHECK(caster_message_find_correction(example, sizeof example, &skip) == sizeof example && skip == 0);
+    for (size_t i = 0; i < 8 * sizeof example; i++) { /* a damaged one, also with a wrong length, hides none of the good ones after it */
+        for (int k = 0; k < 50; k++) memcpy(data + k * sizeof example, example, sizeof example);
+        data[i / 8] ^= 1 << i % 8;
+        CHECK(caster_message_find_correction(data, sizeof data, &skip) == sizeof example && skip == sizeof example);
+    }
+    memcpy(data, "\r\n\xD3\xD3", 4);
+    memcpy(data + 4, example, sizeof example);
+    CHECK(caster_message_find_correction(data, 4 + sizeof example, &skip) == sizeof example && skip == 4);
+    CHECK(caster_message_find_correction((const uint8_t *)"UNLOG\r\n", 7, &skip) == 0 && skip == 7);
+}
+
 /* The server reads the catalogue again only with a new revision. After a change of the table, raise REVISION in metric_table.c, and put the new
  * numbers here. */
-#define CATALOGUE_REVISION 2
-#define CATALOGUE_CHECKSUM 1526013507u
+#define CATALOGUE_REVISION 3
+#define CATALOGUE_CHECKSUM 2929863361u
 
 static void metric_tests(void)
 {
@@ -701,7 +805,7 @@ static void metric_tests(void)
     metric_table_topic_t topics[48];
     for (int i = 0; i < 48; i++) topics[i] = (metric_table_topic_t){"mower/status/server", "down", 4000000000u};
     for (int i = 0; i < METRIC_TABLE_METRICS; i++) value[i] = 4294967295.0;
-    text = metric_table_write_telemetry(4294967295u, 1794650000.25, (1u << METRIC_TABLE_METRICS) - 1, value, topics, 48);
+    text = metric_table_write_telemetry(4294967295u, 1794650000.25, UINT32_MAX >> (32 - METRIC_TABLE_METRICS), value, topics, 48);
     CHECK(text && strlen(text) <= 4096);
     free(text);
 }
@@ -774,6 +878,8 @@ int main(void)
     message_tests();
     code_state_tests();
     server_state_tests();
+    caster_state_tests();
+    caster_message_tests();
     metric_tests();
     axle_tests();
     page_tests();

@@ -127,6 +127,14 @@ def ota_tests(firmware, folder):
     has(update([*DOWNLOAD, {"state": "failed", "percent": 100, "error": "rolled_back", "message": "The new version did not reach the server"}]),
         "FAILED: rolled_back: The new version did not reach the server. The mower runs 1.0.0")
     has(update([{"state": "failed", "percent": 0, "error": "low_signal"}]), "FAILED: low_signal", "The mower runs 1.0.0")
+    for code in ("no_ack", "server_restarted"):  # the server does not know the end yet
+        unsure = {"state": "failed", "percent": 0, "error": code}
+        text = update([unsure, *DOWNLOAD, {**unsure, "percent": 100}, DONE[-1]])
+        has(text, f"no answer yet ({code})", "The mower runs 1.1.0")
+        assert "FAILED" not in text
+        has(update([*DOWNLOAD, unsure, {"state": "failed", "percent": 100, "error": "rolled_back"}]), "FAILED: rolled_back")
+    with mock.patch.object(flash, "SILENT_S", 0.3):
+        has(update([{"state": "failed", "percent": 0, "error": "no_ack"}]), "FAILED: no news")
 
     # Seen before the build
     has(update(online=False), "FAILED: mower-01 is offline")

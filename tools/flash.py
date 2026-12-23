@@ -23,6 +23,7 @@ SERVER = "https://app.rmx.lt"
 TOKEN = pathlib.Path(os.environ.get("LOCALAPPDATA") or pathlib.Path.home() / ".local/share") / "rmx-flash" / "upload-token"
 P4_BOARD = (0x1A86, 0x7523)  # its CH340. The gateway board has a CH9102, so its port is never opened
 TRIES, WAIT_S, POLL_S = 4, 5, 1
+UNSURE = ("no_ack", "server_restarted")  # the server does not know the end, and corrects the state if the mower answers later
 SILENT_S = 900  # the mower itself gives up earlier: 5 minutes for the download without a connection, and 5 for the first start
 
 
@@ -158,7 +159,8 @@ def read_token():
 
 def show(update, size, started):
     """One line that stays on its place in a terminal."""
-    done, text = update["percent"], {"waiting": "waits until the mower starts", "restarting": "the mower restarts into the new version"}.get(update["state"])
+    done, text = update["percent"], {"waiting": "waits until the mower starts", "restarting": "the mower restarts into the new version",
+                                     "failed": f"no answer yet ({update['error']}). The mower can still answer"}.get(update["state"])
     if not text:
         seconds = time.monotonic() - started[1]
         rate = (done - started[0]) * size / 100 / seconds if seconds > 3 else 0
@@ -173,7 +175,7 @@ def follow(server, mower, version, size):
         status, now = server.ask("GET", path)
         update = now.get("update") if status == 200 else None
         if update and update["version"] == version:
-            if update["state"] == "failed":
+            if update["state"] == "failed" and update["error"] not in UNSURE:
                 print()
                 fail(f"{update['error']}: {update.get('message') or 'no text'}. The mower runs {now['running']}")
             if update["state"] == "done":

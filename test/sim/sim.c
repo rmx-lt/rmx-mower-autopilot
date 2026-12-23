@@ -287,10 +287,16 @@ static size_t s_link_out_size;
 void sim_clear(void) { s_out_size = s_link_out_size = 0; s_out[0] = s_link_out[0] = 0; }
 void sim_type(const char *line) { snprintf(s_in, sizeof s_in, "%s\r\n", line); s_in_at = 0; }
 bool uart_is_driver_installed(int port) { return false; }
-esp_err_t uart_driver_install(int port, int rx, int tx, int queue, void *handle, int flags) { return ESP_OK; }
+static bool s_uart_installed[3];
+esp_err_t uart_driver_install(int port, int rx, int tx, int queue, void *handle, int flags)
+{
+    s_uart_installed[port] = true;
+    return ESP_OK;
+}
 esp_err_t uart_param_config(int port, const uart_config_t *config) { return ESP_OK; }
 esp_err_t uart_set_pin(int port, int tx, int rx, int rts, int cts)
 {
+    if (!s_uart_installed[port]) return ESP_FAIL; /* on the board, a byte before the driver can overflow the FIFO for good */
     if (port == UART_NUM_2 && tx == 5 && rx == 4) sim_gnss_take("\xFF", 1); /* the real pin sends a stray byte here */
     return ESP_OK;
 }

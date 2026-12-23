@@ -206,6 +206,12 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 2. The mower answers, waits one second, and restarts.
 3. A person who drives gets `wrong_mode` for `restart`. The other side gets `not_in_control`.
 
+### SC-33 The same test for each connection
+
+1. A person starts the set of driving tests on a laptop, for one connection. The motors can be without power.
+2. The laptop sends right and wrong commands and setpoints over this connection, and reads the motor outputs over USB.
+3. The laptop shows for each step if it passed, and how long the mower needs to stop after the last setpoint.
+
 ## Out of scope
 
 - The other parts of the command `network`, and the commands `status`, `tasks` and `memory`: https://github.com/rmx-lt/rmx-mower-autopilot/issues/87.

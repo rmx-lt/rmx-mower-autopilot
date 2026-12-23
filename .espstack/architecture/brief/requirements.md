@@ -36,6 +36,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-024 | Start without USB | The button starts a selected sequence after 5 s. |
 | F-REQ-025 | Modem test | One command over USB tests the gateway board and the modem: the modem answers `AT`, and about 100 KB go to the modem and come back without a wrong or lost byte. A text of the modem is never shown, because it can hold its identity. The internet connection pauses during the test and comes back by itself. |
 | F-REQ-026 | Break the internet connection | Commands over USB switch the radio of the modem off and on, and switch the modem off, so that the repair can be tested without touching the antenna. |
+| F-REQ-027 | Outputs over USB | A command over USB shows the commanded output of each motor at each start, stop and change of direction, within 20 ms. So a test can prove each connection without power on the motors, and can measure how long a stop takes. |
 
 ## Storage
 

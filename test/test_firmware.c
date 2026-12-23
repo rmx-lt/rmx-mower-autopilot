@@ -1178,6 +1178,145 @@ static void enrollment_tests(void)
 
 static bool reported(const char *text) { return strstr(sim_broker_state(), text) != NULL; }
 
+static bool answered(const char *text) { return strstr(sim_broker_answers_text(), text) != NULL; }
+#define ANSWERED(text) do { if (!answered(text)) { fprintf(stderr, "%s\n", sim_broker_answers_text()); CHECK(answered(text)); } } while (0)
+
+/* As command(), but from the server. The waiting time of the mower for its answers is 0.1 s. */
+static void order(const char *cmd)
+{
+    char text[4096];
+    sim_broker_clear();
+    snprintf(text, sizeof text, "{\"id\":\"s-%d\",\"cmd\":\"%s}", ++s_command, cmd);
+    sim_broker_send(text, false);
+    sim_run(0.25);
+}
+
+static int count_answers(void)
+{
+    int n = 0;
+    for (const char *c = sim_broker_answers_text(); (c = strchr(c, '\n')); c++) n++;
+    return n;
+}
+
+/* The mower gets its certificates and logs in, without a restart. */
+static void log_in(void)
+{
+    open_code();
+    sim_server_name = "mower-01";
+    sim_run(10);
+    wait_login(5);
+    sim_run(0.5);
+}
+
+static void server_command_tests(void)
+{
+    wait_online(30);
+    log_in();
+    order("stop\"");
+    ANSWERED("\"cmd\":\"stop\",\"ok\":true,\"state\":\"done\",\"time\":1");
+    order("dance\"");
+    ANSWERED("\"error\":\"unknown_cmd\"");
+    order("ota\",\"version\":\"1.2.3\"");
+    ANSWERED("\"error\":\"unknown_cmd\"");
+    order("network\"");
+    ANSWERED("\"lte\":{\"up\":true");
+
+    /* The order of the errors: a command that belongs to the other connection is not known, whatever its parameters are. */
+    order("cert\"");
+    ANSWERED("\"error\":\"unknown_cmd\"");
+    order("speed_limit\",\"expires_at\":1,\"limits\":{\"manual\":1001}");
+    ANSWERED("\"error\":\"bad_request\"");
+    order("manual_stop\",\"expires_at\":1");
+    ANSWERED("\"error\":\"expired\"");
+    order("manual_stop\"");
+    ANSWERED("\"error\":\"wrong_mode\"");
+
+    /* Not a command, one that is too long, one that is too deep, and the longest good one. */
+    const char *const junk[] = {"hello", "[]", "{\"cmd\":\"stop\"}", "{\"id\":\"a b\",\"cmd\":\"stop\"}",
+                                "{\"id\":\"d\",\"cmd\":\"stop\",\"x\":[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]}"};
+    for (size_t i = 0; i < sizeof junk / sizeof *junk; i++) {
+        sim_broker_clear();
+        sim_broker_send(junk[i], false);
+        sim_run(0.25);
+        ANSWERED("{\"id\":\"\",");
+        ANSWERED("bad_request");
+        CHECK(count_answers() == 1);
+    }
+    static char text[6000];
+    for (int size = 4096; size <= 5000; size += 904) {
+        const int start = sprintf(text, "{\"id\":\"long-%d\",\"cmd\":\"stop\",\"note\":\"", size);
+        memset(text + start, 'x', size - start - 2);
+        strcpy(text + size - 2, "\"}");
+        sim_broker_clear();
+        sim_broker_send(text, false);
+        sim_run(0.25);
+        ANSWERED(size == 4096 ? "\"id\":\"long-4096\",\"cmd\":\"stop\",\"ok\":true" : "bad_request");
+        CHECK(count_answers() == 1);
+    }
+
+    /* A command that the broker kept does not run. */
+    sim_broker_clear();
+    sim_broker_send("{\"id\":\"kept\",\"cmd\":\"speed_limit\",\"limits\":{\"edge\":0.1}}", true);
+    sim_run(0.25);
+    CHECK(count_answers() == 0 && !reported("\"edge\":0.1"));
+
+    /* The answer is lost. The server repeats the command, and it does not run again: the phone changed the limit in between. */
+    sim_broker_lost_answers = 1;
+    order("speed_limit\",\"limits\":{\"edge\":0.2}");
+    CHECK(count_answers() == 0 && reported("\"edge\":0.2"));
+    CHECK(sim_link_open(NULL));
+    command("speed_limit\",\"limits\":{\"edge\":0.3}");
+    s_command -= 2;
+    order("speed_limit\",\"limits\":{\"edge\":0.2}");
+    ANSWERED("\"ok\":true,\"state\":\"done\",\"result\":{\"max\":1,\"transit\":0.8,\"edge\":0.2");
+    CHECK(count_answers() == 1 && reported("\"edge\":0.3"));
+
+    /* The same id from the other side is another command, and each side gets only its own answers. */
+    sim_broker_clear();
+    char same[64];
+    snprintf(same, sizeof same, "{\"type\":\"cmd\",\"data\":{\"id\":\"s-%d\",\"cmd\":\"stop\"}}", s_command);
+    s_command++;
+    sim_clear();
+    sim_link_send(same);
+    sim_run(0.25);
+    HEARD("\"cmd\":\"stop\",\"ok\":true");
+    CHECK(count_answers() == 0);
+
+    /* The phone drives. The server can only stop the mower, and that takes no longer than a stop of the phone. */
+    command("manual_start\"");
+    steer(0.2, 0, 1);
+    order("manual_stop\"");
+    ANSWERED("not_in_control");
+    order("manual_start\""); /* also in the wrong mode */
+    ANSWERED("not_in_control");
+    steer(0.2, 0, 1);
+    CHECK(sim_shaft[0].speed > 1);
+    sim_broker_clear();
+    sim_broker_send("{\"id\":\"now\",\"cmd\":\"stop\"}", false);
+    sim_run(0.05);
+    CHECK(all_off());
+    sim_run(0.2);
+    ANSWERED("\"id\":\"now\",\"cmd\":\"stop\",\"ok\":true");
+    CHECK(reported("\"mode\":\"idle\",\"control\":null"));
+
+    /* The mower counts the server as lost, but its line works: only a stop gets through. */
+    sim_broker_server = false;
+    sim_run(11);
+    command("manual_start\"");
+    steer(0.2, 0, 0.5);
+    order("speed_limit\",\"limits\":{\"edge\":0.2}");
+    CHECK(count_answers() == 0 && !heard("\"edge\":0.2"));
+    order("stop\"");
+    CHECK(all_off() && count_answers() == 0);
+    sim_broker_server = true;
+    sim_run(0.3);
+    s_command--;
+    order("stop\"");
+    ANSWERED("\"ok\":true");
+    CHECK(count_answers() == 1);
+    CHECK(sim_mutex_errors == 0);
+}
+
 static void server_tests(void)
 {
     wait_online(30);
@@ -1187,12 +1326,7 @@ static void server_tests(void)
     SAID("no login certificate");
     CHECK(sim_broker_logins == 0);
 
-    /* The mower gets its certificates and logs in, without a restart. */
-    open_code();
-    sim_server_name = "mower-01";
-    sim_run(10);
-    wait_login(5);
-    sim_run(0.5);
+    log_in();
     CHECK(strcmp(sim_broker_name(), "mower-01") == 0 && strcmp(sim_broker_status(), "online") == 0);
     CHECK(sim_broker_states == 1 && reported("\"protocol\":\"0.4\"") && reported("\"boot\":1") && reported("\"mode\":\"idle\""));
     type("status", 0.1);
@@ -1445,6 +1579,7 @@ int main(int count, char **arguments)
         else if (strcmp(only, "lost_answer") == 0) lost_answer_tests();
         else if (strcmp(only, "enrollment") == 0) enrollment_tests();
         else if (strcmp(only, "server") == 0) server_tests();
+        else if (strcmp(only, "server_commands") == 0) server_command_tests();
         else restart_tests();
         printf("%s: all passed\n", only);
         fflush(stdout);

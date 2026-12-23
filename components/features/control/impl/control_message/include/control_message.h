@@ -22,8 +22,18 @@ typedef enum {
     CONTROL_MESSAGE_NETWORK
 } control_message_kind_t;
 
+enum { CONTROL_MESSAGE_IN_IDLE = 1, CONTROL_MESSAGE_IN_MANUAL = 2, CONTROL_MESSAGE_IN_FAULT = 4 };
+
+/* Who can send a command, and when: wiki Mower-Protocol, sections 5.1 and 8 */
+typedef struct {
+    enum { CONTROL_MESSAGE_EACH_SIDE, CONTROL_MESSAGE_ONLY_SERVER, CONTROL_MESSAGE_ONLY_LINK } sides;
+    unsigned modes;       /* of CONTROL_MESSAGE_IN_... */
+    bool without_control; /* also from the side that is not in control */
+} control_message_rule_t;
+
 typedef struct {
     control_message_kind_t kind;
+    control_message_rule_t rule; /* also if a parameter is bad */
     char id[65]; /* empty if the command has no valid one */
     char cmd[32];
     double expires_at; /* 0: never */

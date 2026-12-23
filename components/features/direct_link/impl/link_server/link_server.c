@@ -23,7 +23,6 @@
 #define PORT 443
 #define MAX_SOCKETS 3 /* each one takes about 35 KB: the client, the next one, and one that says nothing */
 #define MAX_MESSAGE 4096
-#define MAX_NESTING 16
 #define QUEUED 32
 #define QUEUED_TELEMETRY 8 /* a slow link loses telemetry first, acks only when all places are taken */
 #define PING_US 1000000
@@ -163,23 +162,8 @@ static esp_err_t take_client(httpd_req_t *request)
     return ESP_OK;
 }
 
-/* The JSON reader calls itself for each level, and the stack is small. */
-static bool too_deep(const char *c)
-{
-    int level = 0;
-    bool text = false;
-    for (; *c; c++) {
-        if (text && *c == '\\' && c[1]) c++;
-        else if (*c == '"') text = !text;
-        else if (!text) level += (*c == '[' || *c == '{') - (*c == ']' || *c == '}');
-        if (level > MAX_NESTING) return true;
-    }
-    return false;
-}
-
 static void read_message(const char *text)
 {
-    if (too_deep(text)) return;
     cJSON *root = cJSON_Parse(text);
     const char *type = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "type"));
     char *data = type ? cJSON_PrintUnformatted(cJSON_GetObjectItemCaseSensitive(root, "data")) : NULL;

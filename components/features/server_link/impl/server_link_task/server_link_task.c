@@ -3,10 +3,12 @@
 #include "broker_session.h"
 #include "certificate_login.h"
 #include "control.h"
+#include "control_receive.h"
 #include "enrollment_login.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "internet.h"
 #include "internet_clock.h"
@@ -15,11 +17,13 @@
 #include "server_state.h"
 
 #define TICK_MS 100
+#define WAITING_ANSWERS 16
 
 static const char *TAG = "server";
 static TaskHandle_t s_task;
 static unsigned s_mqtt_priority;
 static uint32_t s_mqtt_stack;
+static QueueHandle_t s_answers; /* texts from malloc. When one is lost, the server sends the command again */
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* the next four */
 static server_state_t s_state;
 static const char *s_missing = "it starts"; /* what the login needs. NULL: nothing */
@@ -34,7 +38,7 @@ static server_state_t read_state(void)
     return state;
 }
 
-/* The next two come from other tasks, and they return at once. */
+/* The next three come from other tasks, and they return at once. */
 
 static void take_note(broker_session_event_t event)
 {
@@ -52,9 +56,16 @@ static void take_note(broker_session_event_t event)
     if (event == BROKER_SESSION_REFUSED) enrollment_login_refused();
 }
 
-/* shortcut: only the state goes to the server, until the server link has events, telemetry and commands */
+static void take_answer(const char *json)
+{
+    char *answer = strdup(json);
+    if (answer && xQueueSend(s_answers, &answer, 0) != pdTRUE) free(answer);
+}
+
+/* shortcut: events and telemetry do not go to the server, until issues 91 and 92 */
 static void take_message(const char *type, const char *json)
 {
+    if (strcmp(type, "cmd/ack") == 0) take_answer(json);
     if (strcmp(type, "state") != 0) return;
     char *report = strdup(json);
     portENTER_CRITICAL(&s_lock);
@@ -63,6 +74,16 @@ static void take_message(const char *type, const char *json)
     s_report_missed = !report;
     portEXIT_CRITICAL(&s_lock);
     free(old);
+}
+
+/* A stop does not wait for this task, which can hang on a dead line. */
+static void take_command(const char *type, const char *data, size_t size)
+{
+    char *text = calloc(1, size + 1);
+    if (!text) return;
+    memcpy(text, data, size);
+    control_receive_message(CONTROL_SERVER, type, text);
+    free(text);
 }
 
 static const char *find_missing(void)
@@ -80,7 +101,7 @@ static const char *find_missing(void)
 static const char *open_session(certificate_login_t *login)
 {
     if (!certificate_login_read(login)) return "the login certificate is not readable";
-    if (broker_session_open(login->name, login->certificate, login->key, s_mqtt_priority, s_mqtt_stack, take_note)) return NULL;
+    if (broker_session_open(login->name, login->certificate, login->key, s_mqtt_priority, s_mqtt_stack, take_note, take_command)) return NULL;
     certificate_login_free(login);
     return "not enough memory";
 }
@@ -141,11 +162,16 @@ static void follow_link(void)
         control_close(CONTROL_SERVER);
     }
     if (!server_state_is_up(&state)) return;
+    char *answer;
+    while (xQueueReceive(s_answers, &answer, 0) == pdTRUE) {
+        broker_session_publish("cmd/ack", answer, false);
+        free(answer);
+    }
     portENTER_CRITICAL(&s_lock);
     char *report = s_report;
     s_report = NULL;
     portEXIT_CRITICAL(&s_lock);
-    if (report && !broker_session_publish("state", report)) {
+    if (report && !broker_session_publish("state", report, true)) {
         portENTER_CRITICAL(&s_lock);
         s_report_missed = true;
         portEXIT_CRITICAL(&s_lock);
@@ -167,10 +193,13 @@ esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigne
     if (s_task) return ESP_OK;
     esp_err_t err = certificate_login_init();
     if (err == ESP_OK) err = control_init();
+    if (err == ESP_OK) err = control_receive_init();
     if (err == ESP_OK) err = enrollment_login_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;
+    if (!s_answers) s_answers = xQueueCreate(WAITING_ANSWERS, sizeof(char *));
+    if (!s_answers) return ESP_ERR_NO_MEM;
     s_mqtt_priority = mqtt_priority;
     s_mqtt_stack = mqtt_stack_size;
     return xTaskCreate(run, "server", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;

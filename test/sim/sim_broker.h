@@ -8,9 +8,15 @@ extern bool sim_broker_false;   /* its own certificate is not good, and it ends 
 extern bool sim_broker_server;  /* the server is online */
 extern int sim_broker_restarts; /* the server is offline and online again at once, this many times */
 extern bool sim_broker_kick;    /* a second mower with the same name logs in */
+extern int sim_broker_lost_answers; /* so many answers to commands do not arrive */
 extern int sim_broker_logins, sim_broker_refusals, sim_broker_states;
 
 bool sim_broker_has_mower(void);
 const char *sim_broker_name(void);   /* of the last login */
 const char *sim_broker_status(void); /* the kept message */
 const char *sim_broker_state(void);  /* the kept message */
+
+/* Sends a command. kept: the broker has it from an earlier time. */
+void sim_broker_send(const char *json, bool kept);
+const char *sim_broker_answers_text(void); /* since the last clear */
+void sim_broker_clear(void);

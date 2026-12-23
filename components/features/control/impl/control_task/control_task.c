@@ -70,6 +70,9 @@ static motion_status_t s_motion;
 static battery_status_t s_battery;
 static unsigned s_events = 1; /* 0 is the event of the start, when nobody listens yet */
 
+_Static_assert(CONTROL_MESSAGE_IN_IDLE == 1 << MOWER_MODE_IDLE && CONTROL_MESSAGE_IN_MANUAL == 1 << MOWER_MODE_MANUAL &&
+                   CONTROL_MESSAGE_IN_FAULT == 1 << MOWER_MODE_FAULT, "mower_mode_allows reads the modes of the messages");
+
 static void lock(void) { xSemaphoreTake(s_mutex, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_mutex); }
 
@@ -213,7 +216,7 @@ static bool fault_remains(void)
 /* Returns the error code of the ack, or NULL. */
 static const char *move(control_side_t side, mower_mode_command_t command, const char **text)
 {
-    if (command == MOWER_MODE_CLEAR_FAULT && s_mode.mode == MOWER_MODE_FAULT && fault_remains()) {
+    if (command == MOWER_MODE_CLEAR_FAULT && fault_remains()) {
         *text = s_fault.text;
         return s_fault.code;
     }
@@ -224,14 +227,9 @@ static const char *move(control_side_t side, mower_mode_command_t command, const
         s_fault = (fault_t){0};
         send_event("fault_cleared", NULL, NULL);
     }
-    switch (result) {
-    case MOWER_MODE_DONE: break;
-    case MOWER_MODE_WRONG_MODE: return "wrong_mode";
-    case MOWER_MODE_NOT_IN_CONTROL: return "not_in_control";
-    case MOWER_MODE_TEST_RUNS: *text = "A test over USB runs"; return "failed";
-    case MOWER_MODE_NO_SETPOINTS: *text = "The blade needs setpoints that arrive"; return "failed";
-    }
-    return NULL;
+    if (result == MOWER_MODE_DONE) return NULL;
+    *text = result == MOWER_MODE_TEST_RUNS ? "A test over USB runs" : "The blade needs setpoints that arrive";
+    return "failed";
 }
 
 static bool motors_off(void)
@@ -240,10 +238,8 @@ static bool motors_off(void)
     return true;
 }
 
-static const char *take_certificate(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
+static const char *take_certificate(const control_message_command_t *c, const char **text, control_message_result_t *result)
 {
-    if (side != CONTROL_LINK) return "unknown_cmd";
-    if (s_mode.mode == MOWER_MODE_MANUAL) return "wrong_mode";
     if (!certificate_edit_add(&s_new_cert, c->part, c->parts, c->data)) return "bad_request";
     if (c->part < c->parts) {
         *result = (control_message_result_t){.key = "part", .number = c->part};
@@ -271,21 +267,50 @@ static const control_message_lte_t *read_lte(void)
     return &lte;
 }
 
-static const char *obey(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
+static bool works_for(control_side_t side, const control_message_command_t *c)
 {
-    if (c->kind == CONTROL_MESSAGE_BAD) return "bad_request";
-    if (c->kind == CONTROL_MESSAGE_UNKNOWN) return "unknown_cmd";
+    switch (c->rule.sides) {
+    case CONTROL_MESSAGE_ONLY_SERVER: return side == CONTROL_SERVER;
+    case CONTROL_MESSAGE_ONLY_LINK: return side == CONTROL_LINK;
+    case CONTROL_MESSAGE_EACH_SIDE: break;
+    }
+    return true;
+}
+
+static bool limits_fit(const control_message_command_t *c)
+{
+    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
+        if (c->change[i] == CONTROL_MESSAGE_SET && c->limit[i] > storage_list_item(SETTING_LIMIT_MAX + i).max) return false;
+    }
+    return true;
+}
+
+/* The errors that every command can have. Wiki Mower-Protocol fixes their order. NULL: none */
+static const char *refuse(control_side_t side, const control_message_command_t *c)
+{
+    if (!c->id[0]) return "bad_request";
+    if (c->kind == CONTROL_MESSAGE_UNKNOWN || !works_for(side, c)) return "unknown_cmd";
+    if (c->kind == CONTROL_MESSAGE_BAD || !limits_fit(c)) return "bad_request";
     if (c->expires_at) {
         const double now = clock_now();
         if (!now) return "no_clock";
         if (now > c->expires_at) return "expired";
     }
+    switch (mower_mode_allows(&s_mode, side, c->rule.modes, c->rule.without_control)) {
+    case MOWER_MODE_NOT_IN_CONTROL: return "not_in_control";
+    case MOWER_MODE_WRONG_MODE: return "wrong_mode";
+    default: return NULL;
+    }
+}
+
+static const char *obey(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
+{
     switch (c->kind) {
     case CONTROL_MESSAGE_STOP: return move(side, MOWER_MODE_STOP, text);
     case CONTROL_MESSAGE_MANUAL_START: return move(side, MOWER_MODE_MANUAL_START, text);
     case CONTROL_MESSAGE_MANUAL_STOP: return move(side, MOWER_MODE_MANUAL_STOP, text);
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
-    case CONTROL_MESSAGE_CERT: return take_certificate(side, c, text, result);
+    case CONTROL_MESSAGE_CERT: return take_certificate(c, text, result);
     case CONTROL_MESSAGE_NETWORK: result->lte = read_lte(); return NULL;
     case CONTROL_MESSAGE_BLADE: {
         const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
@@ -293,9 +318,6 @@ static const char *obey(control_side_t side, const control_message_command_t *c,
         return error;
     }
     default: break;
-    }
-    for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
-        if (c->change[i] == CONTROL_MESSAGE_SET && c->limit[i] > storage_list_item(SETTING_LIMIT_MAX + i).max) return "bad_request";
     }
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) {
         if (c->change[i] == CONTROL_MESSAGE_SET) s_new_limit[i] = c->limit[i];
@@ -318,9 +340,15 @@ static void receive_command(control_side_t side, const char *json)
         free(command.data);
         return;
     }
+    /* Control does not notice that a closed side is gone. The sender repeats what got no answer. */
+    if (!s_send[side] && command.kind != CONTROL_MESSAGE_STOP) {
+        free(command.data);
+        return;
+    }
     const char *text = NULL;
     control_message_result_t result = {0};
-    const char *error = obey(side, &command, &text, &result);
+    const char *error = refuse(side, &command);
+    if (!error) error = obey(side, &command, &text, &result);
     free(command.data);
     char *ack = control_message_write_ack(&command, error, text, result, clock_now());
     if (ack && s_send[side]) s_send[side]("cmd/ack", ack);

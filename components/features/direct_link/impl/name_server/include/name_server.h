@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-esp_err_t name_server_start(void);
+esp_err_t name_server_start(const char *interface);
 
 #ifdef __cplusplus
 }

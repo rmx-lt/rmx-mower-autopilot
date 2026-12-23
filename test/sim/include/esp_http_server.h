@@ -8,6 +8,7 @@ typedef struct { int fd; } httpd_req_t;
 typedef enum { HTTPD_WS_TYPE_TEXT = 1, HTTPD_WS_TYPE_CLOSE = 8, HTTPD_WS_TYPE_PING = 9, HTTPD_WS_TYPE_PONG = 10 } httpd_ws_type_t;
 typedef struct { bool final; httpd_ws_type_t type; uint8_t *payload; size_t len; } httpd_ws_frame_t;
 typedef struct {
+    struct ifreq *if_name;
     unsigned task_priority; size_t stack_size; bool lru_purge_enable;
     unsigned server_port, max_open_sockets;
     int recv_wait_timeout, send_wait_timeout;

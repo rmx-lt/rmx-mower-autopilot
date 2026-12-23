@@ -16,6 +16,7 @@
 #include "esp_hosted.h"
 #include "esp_http_server.h"
 #include "esp_netif.h"
+#include "lwip/netif.h"
 #include "esp_system.h"
 #include "esp_tls.h"
 #include "esp_timer.h"
@@ -114,8 +115,13 @@ int xTaskCreatePinnedToCore(void (*run)(void *), const char *name, uint32_t stac
 
 TickType_t xTaskGetTickCount(void) { return s_us / 1000; }
 
+void sim_run(double seconds);
 void vTaskDelay(TickType_t ticks)
 {
+    if (s_me < 0) { /* app_main or the test itself waits */
+        sim_run(ticks / 1000.0);
+        return;
+    }
     s_task[s_me].wake = (s_us / 1000 + ticks) * 1000;
     give(-1);
 }
@@ -444,6 +450,16 @@ static wifi_config_t s_wifi;
 
 esp_err_t esp_netif_init(void) { return ESP_OK; }
 void *esp_netif_create_default_wifi_ap(void) { return &s_wifi; }
+static int s_network_questions; /* the IP stack knows the network a little later */
+bool esp_netif_is_netif_up(esp_netif_t *network) { return ++s_network_questions > 3; }
+esp_err_t esp_netif_get_netif_impl_name(esp_netif_t *network, char *name)
+{
+    strcpy(name, s_network_questions > 3 ? "ap1" : "lo0");
+    return ESP_OK;
+}
+struct netif *netif_find(const char *name) { static struct netif s_ap = {"ap1"}; return strcmp(name, "ap1") == 0 ? &s_ap : NULL; }
+char sim_names_network[6], sim_link_network[6];
+void udp_bind_netif(struct udp_pcb *pcb, const struct netif *network) { strcpy(sim_names_network, network->name); }
 bool sim_router_offered = true;
 esp_err_t esp_netif_dhcps_option(esp_netif_t *network, int mode, int option, void *value, uint32_t size)
 {
@@ -648,7 +664,7 @@ static void server_turn(void)
     }
 }
 
-esp_err_t httpd_start(httpd_handle_t *out, const httpd_config_t *config) { s_http = *config; *out = &s_http; return ESP_OK; }
+esp_err_t httpd_start(httpd_handle_t *out, const httpd_config_t *config) { s_http = *config; strcpy(sim_link_network, config->if_name->ifr_name); *out = &s_http; return ESP_OK; }
 esp_err_t httpd_register_uri_handler(httpd_handle_t server, const httpd_uri_t *uri) { s_uri = *uri; return ESP_OK; }
 esp_err_t httpd_queue_work(httpd_handle_t server, void (*work)(void *), void *arg)
 {

@@ -142,11 +142,15 @@ flowchart LR
   subgraph e_internet["internet (core)"]
     h_internet_start["internet_start.h"]
     h_internet["internet.h"]
+    h_internet_clock["internet_clock.h"]
     h_internet_pause["internet_pause.h"]
     h_internet_motors["internet_motors.h"]
     n_internet_task["internet task"]
     subgraph n_modem_session["modem session"]
       h_modem_session["modem_session.h"]
+    end
+    subgraph n_network_time["network time"]
+      h_network_time["network_time.h"]
     end
   end
   n_main["main"]
@@ -168,11 +172,14 @@ flowchart LR
   n_control_task --> h_storage_boot
   n_control_task --> h_certificate
   n_control_task --> h_certificate_edit
+  n_control_task --> h_internet
+  n_control_task --> h_internet_clock
   n_control_task --> h_internet_motors
   n_encoder_driver --> h_motor_bus
   n_gnss_receiver --> h_gnss_message
   n_gnss_receiver --> h_gnss_uart_driver
   n_internet_task --> h_modem_session
+  n_internet_task --> h_network_time
   n_internet_task --> h_gateway_link_power
   n_internet_task --> h_gateway_link_power_key
   n_internet_task --> h_gateway_link_radio
@@ -216,6 +223,7 @@ flowchart LR
   n_test_runner --> h_gateway_link_power_key
   n_test_runner --> h_gateway_link_radio
   n_test_runner --> h_internet
+  n_test_runner --> h_internet_clock
   n_test_runner --> h_motion
   n_test_runner --> h_motion_duty
   n_test_runner --> h_battery
@@ -262,13 +270,14 @@ flowchart LR
   n_bridge_channels ==>|implements| h_gateway_link_version
   n_internet_task ==>|implements| h_internet_start
   n_internet_task ==>|implements| h_internet
+  n_network_time ==>|implements| h_internet_clock
   n_internet_task ==>|implements| h_internet_pause
   n_internet_task ==>|implements| h_internet_motors
   h_battery -.-> h_battery_last
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
   class e_motion,e_battery,e_drive_test,e_control,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_pause,h_internet_motors api
+  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_drive_test,h_control_start,h_control,h_control_local,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_certificate,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_text,h_gnss_start,h_gnss,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors api
   classDef main stroke-width:3px
   class n_main main
 ```

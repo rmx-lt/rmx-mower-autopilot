@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "battery.h"
 #include "button_driver.h"
 #include "certificate_edit.h"
@@ -20,6 +21,7 @@
 #include "gateway_link_radio.h"
 #include "gateway_link_version.h"
 #include "internet.h"
+#include "internet_clock.h"
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
@@ -343,7 +345,20 @@ static void print_status(void)
     static const char *const power[] = {"not known", "off", "on"};
     char version[GATEWAY_LINK_VERSION_SIZE];
     printf("gateway board: %s, modem: %s\n", gateway_link_version_read(version) ? version : "version unknown", power[gateway_link_power_read()]);
-    printf("internet: %s\n", internet_is_online() ? "online" : "offline");
+    internet_status_t internet;
+    internet_read(&internet);
+    printf("internet: %s for %" PRIu32 " s", internet.online ? "online" : "offline", internet.seconds);
+    if (internet.error) printf(", %s", internet.error);
+    if (internet.signal_dbm) printf(", signal %d dBm", internet.signal_dbm);
+    double now;
+    if (internet_clock_read(&now)) {
+        char text[24];
+        const time_t seconds = now;
+        strftime(text, sizeof text, "%Y-%m-%d %H:%M:%S", gmtime(&seconds));
+        printf("\ntime: %s.%03d UTC\n", text, (int)((now - seconds) * 1000));
+    } else {
+        printf("\ntime: not known\n");
+    }
 }
 
 static void print_settings(void)
@@ -592,6 +607,7 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = gateway_link_power_key_init();
     if (err == ESP_OK) err = gateway_link_radio_init();
     if (err == ESP_OK) err = internet_init();
+    if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = modem_test_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();

@@ -184,6 +184,13 @@ bool modem_session_connect(uint32_t timeout_ms)
 
 bool modem_session_is_connected(void) { return xEventGroupGetBits(s_events) & UP; }
 
+int modem_session_signal(void)
+{
+    int level = 0, errors = 0;
+    const bool known = s_dce->get_signal_quality(level, errors) == esp_modem::command_result::OK && level >= 0 && level <= 31;
+    return known ? -113 + 2 * level : 0; /* of AT+CSQ. Its other values mean not known */
+}
+
 static bool answers(int fd, const addrinfo *to, uint32_t timeout_ms)
 {
     fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);

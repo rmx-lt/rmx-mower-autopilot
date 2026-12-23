@@ -33,4 +33,4 @@ jobs:
           pip install websockets cryptography pyserial
           cmake -S test -B build/test -DCMAKE_C_COMPILER=gcc
           cmake --build build/test -j
-          ctest --test-dir build/test --output-on-failure
+          ctest --test-dir build/test --output-on-failure -j 4

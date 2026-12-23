@@ -24,6 +24,9 @@ bool modem_session_connect(uint32_t timeout_ms);
 
 bool modem_session_is_connected(void);
 
+/* In dBm, or 0 when the modem does not know it. The connection goes on during the question. */
+int modem_session_signal(void);
+
 /* Finds the address of the host and opens a TCP connection to it. */
 bool modem_session_reaches(const char *host, uint16_t port, uint32_t timeout_ms);
 

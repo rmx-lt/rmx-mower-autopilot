@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, motor_bus, bridge_channels, control_task.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, motion_control, battery_monitor, gnss_receiver, certificate_keeper, internet_task, network_time, motor_bus, bridge_channels, control_task.
 
 ```mermaid
 flowchart TD
@@ -57,6 +57,7 @@ flowchart TD
   subgraph n_online["online"]
     n_internet_task["internet task"]
     n_modem_session["modem session"]
+    n_network_time["network time"]
   end
   n_bridge_uart_driver["bridge uart driver"]
   n_access_point_driver["access point driver"]
@@ -83,10 +84,12 @@ flowchart TD
   n_control_task --> n_flash_store
   n_control_task --> n_certificate_keeper
   n_control_task --> n_internet_task
+  n_control_task --> n_network_time
   n_encoder_driver --> n_motor_bus
   n_gnss_receiver --> n_gnss_message
   n_gnss_receiver --> n_gnss_uart_driver
   n_internet_task --> n_modem_session
+  n_internet_task --> n_network_time
   n_internet_task --> n_bridge_channels
   n_link_encryption --> n_certificate_keeper
   n_link_server --> n_access_point_driver
@@ -120,6 +123,7 @@ flowchart TD
   n_test_runner --> n_modem_test
   n_test_runner --> n_bridge_channels
   n_test_runner --> n_internet_task
+  n_test_runner --> n_network_time
   n_test_runner --> n_motion_control
   n_test_runner --> n_battery_monitor
   n_test_runner --> n_gnss_receiver
@@ -144,7 +148,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_motor_bus,n_bridge_channels,n_control_task shared
+  class n_flash_store,n_motion_control,n_battery_monitor,n_gnss_receiver,n_certificate_keeper,n_internet_task,n_network_time,n_motor_bus,n_bridge_channels,n_control_task shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
   class n_tests,n_drive,n_power,n_positioning,n_control,n_link,n_certificates,n_modem_link,n_online owner
 ```

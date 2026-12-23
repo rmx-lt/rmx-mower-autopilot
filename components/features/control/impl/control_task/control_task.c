@@ -15,6 +15,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "gnss.h"
+#include "internet.h"
+#include "internet_clock.h"
 #include "internet_motors.h"
 #include "motion.h"
 #include "mower_mode.h"
@@ -69,6 +71,12 @@ static unsigned s_events = 1; /* 0 is the event of the start, when nobody listen
 static void lock(void) { xSemaphoreTake(s_mutex, portMAX_DELAY); }
 static void unlock(void) { xSemaphoreGive(s_mutex); }
 
+static double clock_now(void)
+{
+    double now;
+    return internet_clock_read(&now) ? now : 0;
+}
+
 static void send(control_side_t only, const char *type, char *json)
 {
     for (unsigned side = 0; json && side < CONTROL_SIDES; side++) {
@@ -79,7 +87,7 @@ static void send(control_side_t only, const char *type, char *json)
 
 static void send_event(const char *event, const char *code, const char *text)
 {
-    send(CONTROL_NONE, "event", control_message_write_event(storage_boot_count(), s_events++, event, code, text));
+    send(CONTROL_NONE, "event", control_message_write_event(storage_boot_count(), s_events++, event, code, text, clock_now()));
 }
 
 static float limit(int i) { return s_new_limit[i] >= 0 ? s_new_limit[i] : storage_settings_get(SETTING_LIMIT_MAX + i); }
@@ -112,7 +120,7 @@ static void send_state(control_side_t only)
         .cert_until = certificate_until(),
     };
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) state.limit[i] = limit(i);
-    send(only, "state", control_message_write_state(&state));
+    send(only, "state", control_message_write_state(&state, clock_now()));
 }
 
 static void send_changes(void)
@@ -144,6 +152,8 @@ static void send_telemetry(void)
 {
     const float around = PI * storage_settings_get(SETTING_WHEEL_DIAMETER), ratio = storage_settings_get(SETTING_WHEEL_RATIO);
     const float left = s_motion.speed[MOTION_LEFT] / ratio, right = s_motion.speed[MOTION_RIGHT] / ratio;
+    internet_status_t internet;
+    internet_read(&internet);
     const control_message_telemetry_t telemetry = {
         .boot = storage_boot_count(),
         .position = read_position(left + right < 0),
@@ -152,8 +162,9 @@ static void send_telemetry(void)
         .speed = {left * around, right * around},
         .rpm = {left * 60, right * 60, s_motion.speed[MOTION_BLADE] * 60},
         .blade = s_mode.test == MOWER_MODE_NO_TEST ? s_mode.blade : s_motion.duty[MOTION_BLADE] != 0,
+        .signal_dbm = internet.signal_dbm,
     };
-    send(CONTROL_NONE, "telemetry", control_message_write_telemetry(&telemetry));
+    send(CONTROL_NONE, "telemetry", control_message_write_telemetry(&telemetry, clock_now()));
 }
 
 static void expire(int64_t now)
@@ -249,17 +260,31 @@ static const char *take_certificate(control_side_t side, const control_message_c
     return NULL;
 }
 
+static const control_message_lte_t *read_lte(void)
+{
+    static control_message_lte_t lte;
+    internet_status_t internet;
+    internet_read(&internet);
+    lte = (control_message_lte_t){internet.online, internet.seconds, internet.signal_dbm, internet.error};
+    return &lte;
+}
+
 static const char *obey(control_side_t side, const control_message_command_t *c, const char **text, control_message_result_t *result)
 {
     if (c->kind == CONTROL_MESSAGE_BAD) return "bad_request";
     if (c->kind == CONTROL_MESSAGE_UNKNOWN) return "unknown_cmd";
-    if (c->expires) return "no_clock";
+    if (c->expires_at) {
+        const double now = clock_now();
+        if (!now) return "no_clock";
+        if (now > c->expires_at) return "expired";
+    }
     switch (c->kind) {
     case CONTROL_MESSAGE_STOP: return move(side, MOWER_MODE_STOP, text);
     case CONTROL_MESSAGE_MANUAL_START: return move(side, MOWER_MODE_MANUAL_START, text);
     case CONTROL_MESSAGE_MANUAL_STOP: return move(side, MOWER_MODE_MANUAL_STOP, text);
     case CONTROL_MESSAGE_CLEAR_FAULT: return move(side, MOWER_MODE_CLEAR_FAULT, text);
     case CONTROL_MESSAGE_CERT: return take_certificate(side, c, text, result);
+    case CONTROL_MESSAGE_NETWORK: result->lte = read_lte(); return NULL;
     case CONTROL_MESSAGE_BLADE: {
         const char *error = move(side, c->on ? MOWER_MODE_BLADE_ON : MOWER_MODE_BLADE_OFF, text);
         if (!error) s_blade_rpm = c->rpm;
@@ -295,7 +320,7 @@ static void receive_command(control_side_t side, const char *json)
     control_message_result_t result = {0};
     const char *error = obey(side, &command, &text, &result);
     free(command.data);
-    char *ack = control_message_write_ack(&command, error, text, result);
+    char *ack = control_message_write_ack(&command, error, text, result, clock_now());
     if (ack && s_send[side]) s_send[side]("cmd/ack", ack);
     if (!command.id[0]) {
         free(ack);
@@ -353,6 +378,8 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size)
     if (err == ESP_OK) err = storage_boot_init();
     if (err == ESP_OK) err = certificate_init();
     if (err == ESP_OK) err = certificate_edit_init();
+    if (err == ESP_OK) err = internet_init();
+    if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
     if (!s_mutex) return ESP_ERR_NO_MEM;

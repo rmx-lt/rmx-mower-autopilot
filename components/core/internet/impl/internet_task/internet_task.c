@@ -12,6 +12,7 @@
 #include "internet_pause.h"
 #include "internet_start.h"
 #include "modem_session.h"
+#include "network_time.h"
 
 /* The server of the mower. Any public host that is always there is good for this. */
 #define HOST "app.rmx.lt"
@@ -36,9 +37,11 @@
 
 static const char *TAG = "internet";
 static TaskHandle_t s_task;
-static atomic_bool s_online, s_motors_run;
+static atomic_bool s_motors_run;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_pause_wanted, s_paused;
+static internet_status_t s_status; /* without the seconds */
+static int64_t s_since;
 
 /* Of the task */
 static const char s_no_network[] = "no mobile network";
@@ -63,6 +66,22 @@ static bool leave_pause(void)
     return !s_paused;
 }
 
+static void show(bool online, const char *error)
+{
+    portENTER_CRITICAL(&s_lock);
+    if (online != s_status.online) s_since = esp_timer_get_time();
+    s_status = (internet_status_t){.online = online, .signal_dbm = online ? s_status.signal_dbm : 0, .error = error};
+    portEXIT_CRITICAL(&s_lock);
+}
+
+static void read_signal(void)
+{
+    const int dbm = modem_session_signal();
+    portENTER_CRITICAL(&s_lock);
+    s_status.signal_dbm = dbm;
+    portEXIT_CRITICAL(&s_lock);
+}
+
 static bool is_on(void) { return gateway_link_power_read() == GATEWAY_LINK_POWER_ON; }
 
 static bool is_off(void) { return gateway_link_power_read() == GATEWAY_LINK_POWER_OFF; }
@@ -82,8 +101,11 @@ static bool wait_for(bool (*condition)(void), int seconds)
 static void wait_for_motors(bool (*or_condition)(void))
 {
     if (!s_motors_run || or_condition()) return;
+    const char *before = s_status.error;
+    show(false, "waits until the motors stand");
     ESP_LOGI(TAG, "the repair waits until the motors stand");
     while (s_motors_run && !or_condition()) vTaskDelay(pdMS_TO_TICKS(POLL_MS));
+    show(false, before);
 }
 
 static bool is_on_and_free(void)
@@ -161,12 +183,15 @@ static const char *start(void)
 static const char *watch(void)
 {
     int64_t checked = esp_timer_get_time();
+    network_time_ask();
+    read_signal();
     for (;;) {
         if (pause_wanted()) return "pause";
         if (is_off()) return "the modem is off";
         if (!modem_session_is_connected()) return "the connection ended";
         if (esp_timer_get_time() - checked >= CHECK_S * 1000000LL) {
             if (!is_reached(CHECK_TRIES)) return "the connection carries no data";
+            read_signal();
             checked = esp_timer_get_time();
         }
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
@@ -196,12 +221,12 @@ static void run(void *arg)
         if (was_online) {
             ESP_LOGI(TAG, "online after %d s, %s is reached by its name", (int)((esp_timer_get_time() - offline) / 1000000), HOST);
             s_failures = 0;
-            s_online = true;
+            show(true, NULL);
             failed = watch();
-            s_online = false;
             offline = esp_timer_get_time();
         }
         const bool pause = pause_wanted();
+        show(false, pause ? "the test of the modem runs" : failed);
         if (pause) ESP_LOGI(TAG, "pause");
         else ESP_LOGW(TAG, "offline: %s", failed);
         if (was_online && !pause && !is_off()) continue; /* the same session first */
@@ -221,13 +246,21 @@ esp_err_t internet_start_init(unsigned priority, uint32_t stack_size, unsigned m
     if (err == ESP_OK) err = gateway_link_radio_init();
     if (err == ESP_OK) err = gateway_link_radio_state_init();
     if (err == ESP_OK) err = modem_session_init(modem_priority, modem_stack_size);
+    if (err == ESP_OK) err = network_time_init();
     if (err != ESP_OK) return err;
+    s_since = esp_timer_get_time();
     return xTaskCreate(run, "internet", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 esp_err_t internet_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
-bool internet_is_online(void) { return s_online; }
+void internet_read(internet_status_t *out)
+{
+    portENTER_CRITICAL(&s_lock);
+    *out = s_status;
+    out->seconds = (esp_timer_get_time() - s_since) / 1000000;
+    portEXIT_CRITICAL(&s_lock);
+}
 
 esp_err_t internet_motors_init(void) { return internet_init(); }
 

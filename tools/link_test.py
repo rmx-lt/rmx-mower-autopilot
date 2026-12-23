@@ -181,7 +181,8 @@ def refused(link):
     link.command("dance", "unknown_cmd")
     link.command("blade", "bad_request", on=True)
     link.command("blade", "bad_request", on=True, rpm=3001)
-    link.command("stop", "no_clock", expires_at=1)
+    _, telemetry = link.wait("telemetry", lambda t: True, 2, "no telemetry")
+    link.command("stop", "expired" if telemetry["time"] else "no_clock", expires_at=1)
     link.command("cert", "bad_request", part=2, parts=2, data="x")
     link.command("cert", "bad_cert", part=1, parts=1, data="x")
     try:

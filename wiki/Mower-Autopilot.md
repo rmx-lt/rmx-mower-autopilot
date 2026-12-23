@@ -25,7 +25,7 @@ The host tests need no board:
 ```
 cmake -S test -B build/test -G Ninja -DCMAKE_C_COMPILER=gcc
 cmake --build build/test
-ctest --test-dir build/test --output-on-failure
+ctest --test-dir build/test --output-on-failure -j 4
 ```
 
 `test_firmware` runs the whole firmware against a simulated mower. `link_script` runs `tools/link_test.py` against the same simulated mower. It needs a Python with `websockets` and `cryptography`, such as the one of ESP-IDF: add `-DPython3_EXECUTABLE=C:/Espressif/tools/python/v6.1/venv/Scripts/python.exe` to the first command.
@@ -256,7 +256,7 @@ The Wi-Fi driver `esp_hosted` takes its memory before `app_main`, from the first
 
 ## Internet connection
 
-After each start, the mower goes online by itself. `status` shows `internet: online` or `internet: offline`. The Wi-Fi network of the mower opens at once and does not wait for the modem.
+After each start, the mower goes online by itself. `status` shows if it is online, since when, why not, and the signal in dBm. The Wi-Fi network of the mower opens at once and does not wait for the modem.
 
 1. The mower switches the modem off and on again with its power key. The modem keeps running when the mower restarts, and a session from before cannot always be used again.
 2. The mower waits until the modem answers `AT` and has a mobile network.
@@ -268,6 +268,16 @@ After each start, the mower goes online by itself. `status` shows `internet: onl
 - The bytes of the modem have a buffer for 350 ms. When the gateway board asks for a pause, the IP stack waits for 180 ms, and never more than 250 ms.
 
 Result on the real boards on 2026-12-23: ten restarts of the P4 in a row, and the mower was online each time after 47 s. The Wi-Fi network was open after 4 s. The restart of the modem was part of each start, but the supply of the boards stayed on.
+
+### Clock and signal
+
+- After each new connection, the mower sets its clock from `time.cloudflare.com` (SNTP), and then every 10 minutes. `status` shows the time in UTC, or `time: not known`.
+- After a restart, the time is not known until the first answer. Then the messages of the link have `time: null`, and a command with `expires_at` fails with `no_clock`. When the clock is set, a command that is too old fails with `expired`.
+- lwIP does not correct the travel time of the answer by default, so the clock was 44 ms late over LTE. The build of the component `network_time` switches the correction on.
+- The mower asks the modem for the signal once a minute with `AT+CSQ`. The question uses the second CMUX channel, so the internet connection never pauses for it. A person can drive over LTE at the same time.
+- Over Wi-Fi, the command `network` ([Mower-Protocol §8.1](Mower-Protocol#81-commands-that-read-the-condition)) answers with `lte`. The parts `server`, `ntrip` and `wifi` are `null` until [rmx-mower-autopilot#87](https://github.com/rmx-lt/rmx-mower-autopilot/issues/87). The telemetry holds `signal.rssi`.
+
+Results on the real boards on 2026-12-23: the clock was set 0.13 s after the mower was online, and 12 ms behind the time server. During 12 minutes online, the clock was between 21 ms behind and 13 ms ahead of the time server (8 readings, 100 s apart). It gains about 2.4 ms per minute until the next correction. The signal was between -55 and -71 dBm.
 
 ### Repair of the internet connection
 

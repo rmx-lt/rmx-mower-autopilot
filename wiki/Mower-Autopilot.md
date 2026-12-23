@@ -269,6 +269,7 @@ The mower reaches its LTE modem through the gateway board ([Mower-Protocol §14]
 
 - After a start, and after each restart of the gateway board, the mower asks for the state of the modem and for the firmware version of the gateway board. It asks three times, one second apart. The answer is in the log and in `status`: `gateway board: rmx-mower-gateway,1.0.0,14d02ee, modem: on`.
 - Without an answer, the version is unknown and everything else works.
+- When nothing comes from the gateway board for 10 s, the mower asks again, once per second. After 3 more seconds without an answer, its state and its version are unknown. The mower goes on asking, so a gateway board that comes back needs no help.
 - When the gateway board asks for a pause, the mower stops the modem bytes until the board allows them again. Control messages go on.
 
 ### Test the modem
@@ -306,7 +307,7 @@ Result on the real boards on 2026-12-23: ten restarts of the P4 in a row, and th
 - After a restart, the time is not known until the first answer. Then the messages of the link have `time: null`, and a command with `expires_at` fails with `no_clock`. When the clock is set, a command that is too old fails with `expired`.
 - lwIP does not correct the travel time of the answer by default, so the clock was 44 ms late over LTE. The build of the component `network_time` switches the correction on.
 - The mower asks the modem for the signal once a minute with `AT+CSQ`. The question uses the second CMUX channel, so the internet connection never pauses for it. A person can drive over LTE at the same time.
-- Over Wi-Fi, the command `network` ([Mower-Protocol §8.1](Mower-Protocol#81-commands-that-read-the-condition)) answers with `lte`. The parts `server`, `ntrip` and `wifi` are `null` until [rmx-mower-autopilot#87](https://github.com/rmx-lt/rmx-mower-autopilot/issues/87). The telemetry holds `signal.rssi`.
+- Over Wi-Fi, the command `network` ([Mower-Protocol §8.1](Mower-Protocol#81-commands-that-read-the-condition)) answers with the state of each connection ([below](#the-condition-of-the-mower)). The telemetry holds `signal.rssi`.
 
 Results on the real boards on 2026-12-23: the clock was set 0.13 s after the mower was online, and 12 ms behind the time server. During 12 minutes online, the clock was between 21 ms behind and 13 ms ahead of the time server (8 readings, 100 s apart). It gains about 2.4 ms per minute until the next correction. The signal was between -55 and -71 dBm.
 
@@ -392,6 +393,26 @@ The [common set](#the-common-set) ran on a computer with the real server and a r
 | 150 ms, jitter 80 ms | Not measured | 0 |
 
 A lost packet holds up the setpoints after it until the sender repeats it. In the relay this took 360 ms more, so the mower stopped for a moment. The measurement on the real mower ([rmx-mower-autopilot#123](https://github.com/rmx-lt/rmx-mower-autopilot/issues/123)) decides if 0.4 s stays.
+
+### The condition of the mower
+
+The commands `status`, `tasks`, `memory` and `network` ([Mower-Protocol §8.1](Mower-Protocol#81-commands-that-read-the-condition)) work over Wi-Fi and through the server, also while the other side drives. What this firmware adds:
+
+- The task `control` measures the load, the tasks, the memory and the temperature every 10 s, also when nobody asks. A question reads the last measurement. So any number of questions costs the motors nothing.
+- The first answer after a start holds the load since the start. Each later one holds the load of the last 10 s.
+- `count` is the number of all tasks. The list holds the 32 with the least free stack.
+- `psram` is 0 in each field, because this firmware does not use the external memory.
+- `ntrip` is `null` until [rmx-mower-autopilot#81](https://github.com/rmx-lt/rmx-mower-autopilot/issues/81), and `crash_report` is `false` until [rmx-mower-autopilot#95](https://github.com/rmx-lt/rmx-mower-autopilot/issues/95), because the firmware has neither of them yet.
+- The mower does not keep these answers for a repeated question, because 64 of them would fill the memory. A question that comes twice gets a new answer.
+
+To read the tasks, ESP-IDF stops the scheduler of both cores while it looks through the unused part of each stack. The estimate is 1 ms, once in 10 s. The motion task runs every 3 ms and measures its own time step, so a step that is 1 ms late changes nothing. The log says how long it took (`meter: reading 30 tasks took ... us`), and `longest cycle` in `status` over USB shows the longest step of the motion task. The measurement on the board is a step of [rmx-mower-autopilot#115](https://github.com/rmx-lt/rmx-mower-autopilot/issues/115).
+
+| Cost | The FreeRTOS options for the load | Everything for the four commands, options included |
+|---|---|---|
+| Flash, from two builds | 3.2 KB | 13 KB |
+| Internal memory that is always in use, from two builds | 0.5 KB | 1.2 KB |
+| Internal memory from the heap, estimate | 0.4 KB for 30 tasks, and 8 bytes for each queue and mutex | 1.4 KB more, and up to 12 KB for a moment while the mower writes the answer to `tasks` |
+| Time, estimate | Less than 0.1 % of a core | 1 ms every 10 s |
 
 ### How a command is handled
 

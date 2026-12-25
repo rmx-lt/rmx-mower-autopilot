@@ -7,8 +7,8 @@
 #define POINTS 5
 #define NO_BATTERY 8.0f /* volts: the board runs from USB and the battery is not connected */
 
-/* Typical voltage at rest of a 12 V lead-acid battery. */
-static const struct { float volts, level; } s_curve[POINTS] = {{11.8f, 0}, {12.0f, 25}, {12.2f, 50}, {12.4f, 75}, {12.7f, 100}};
+/* Voltage at rest of a 12 V lead-acid battery. The charger of the mower ends at 13.0 V. */
+static const struct { float volts, level; } s_curve[POINTS] = {{11.8f, 0}, {12.0f, 25}, {12.2f, 50}, {12.4f, 75}, {13.0f, 100}};
 
 static float level_at(float volts)
 {

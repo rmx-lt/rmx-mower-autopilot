@@ -716,7 +716,7 @@ If there is no answer, check TX and RX, then the supply, then the baud rate. The
 | `blade_kp`, `blade_ki` | 3, 5 | Gains of the speed control of the blade. It is heavy: after a change of the duty, it needs 0.6 s for 63 % of the new speed |
 | `wheel_ramp`, `blade_ramp` | 150, 100 %/s | How fast the duty changes. A stop or a fault does not use the ramp |
 | `stall_duty`, `stall_time` | 30 %, 0.7 s | A shaft that does not turn at this duty for this time is a stall |
-| `battery_scale` | 5.01 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter and the voltage of `status`, with the motors off: new value = old value × multimeter ÷ `status` |
+| `battery_scale` | 5 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter and the voltage of `status`, with the motors off: new value = old value × multimeter ÷ `status` |
 | `long_run` | 60 s | Time of the sequence `long` |
 | `limit_max`, `limit_manual`, `limit_transit`, `limit_edge`, `limit_fill` | 1.0, 0.8, 0.8, 0.3, 0.5 m/s | The speed limits of Mower-Protocol §7.1, 0 for no limit. Only the first two have an effect now. The tests over USB do not use them |
 | `bus_khz` | 400 | I2C speed, used when the bus opens. The bench programs used 100, but then one control cycle takes about 5 ms |

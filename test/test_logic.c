@@ -129,7 +129,7 @@ static void battery_tests(void)
     for (int i = 0; i < 10; i++) battery_level_update(&b, 11.6f, true, 0.1f);
     CHECK(b.average < 12.0f); /* a load shows within 1 s */
     b = (battery_level_t){0};
-    for (int i = 0; i < 3; i++) battery_level_update(&b, 12.75f, false, 1);
+    for (int i = 0; i < 3; i++) battery_level_update(&b, 13.1f, false, 1);
     CHECK(b.level == 100); /* soon after the start */
     battery_level_update(&b, 12.2f, true, 1);
     for (int i = 0; i < 50; i++) battery_level_update(&b, 12.2f, false, 1);
@@ -140,12 +140,15 @@ static void battery_tests(void)
     CHECK_NEAR(b.level, 50, 0.5); /* the drop under load does not count */
     for (int i = 0; i < 200; i++) battery_level_update(&b, 0.1f, false, 1);
     CHECK_NEAR(b.level, 50, 0.5); /* no battery connected */
-    for (int i = 0; i < 100; i++) battery_level_update(&b, 12.7f, false, 1);
+    for (int i = 0; i < 100; i++) battery_level_update(&b, 13.0f, false, 1);
     CHECK_NEAR(b.level, 100, 0.5);
-    for (int i = 0; i < 60; i++) battery_level_update(&b, 12.7f - i * 0.2f, false, 1); /* switched off: the voltage falls slowly */
+    for (int i = 0; i < 60; i++) battery_level_update(&b, 13.0f - i * 0.2f, false, 1); /* switched off: the voltage falls slowly */
     CHECK(b.level < 1);
-    for (int i = 0; i < 3; i++) battery_level_update(&b, 12.9f, false, 1);
+    for (int i = 0; i < 3; i++) battery_level_update(&b, 13.0f, false, 1);
     CHECK(b.level == 100); /* connected again */
+    b = (battery_level_t){0};
+    for (int i = 0; i < 3; i++) battery_level_update(&b, 12.7f, false, 1);
+    CHECK_NEAR(b.level, 87.5, 0.5); /* not full below the voltage of the charger */
 }
 
 static void mode_tests(void)

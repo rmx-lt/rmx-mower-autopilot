@@ -730,7 +730,7 @@ If there is no answer, check TX and RX, then the supply, then the baud rate. The
 - The outputs go off when no command came for 0.5 s, when the I2C bus fails, on a stall, and 0.1 s after the motion task stops writing.
 - After a fault, the next `run` clears it. No motor starts by itself.
 - The voltage in the telemetry (`battery.v`) and in `status` is an average over about 1 s. The test record keeps each reading.
-- The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 12.7 V = 100 %. A drop under load does not change it. After a start, or when the battery was disconnected, the first level comes after 2 s.
+- The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 13.0 V = 100 %. The charger of the mower ends at 13.0 V. A drop under load does not change it. After a start, or when the battery was disconnected, the first level comes after 2 s.
 
 Speed of the blade, measured on 2026-12-17 on the lifted mower with `blade_speed`, at 12.3 to 12.5 V:
 

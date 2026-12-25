@@ -57,7 +57,7 @@ hardware:
       name: shaft encoders
       bus: motor_i2c
       description: "Three AS5600, one on each motor shaft: https://github.com/jRmx0/esp-knowledge/blob/main/modules/as5600.md#registers"
-    - {id: battery_sensor, name: battery sensor, bus: battery_adc, description: Resistor divider. Battery voltage divided by 5.01.}
+    - {id: battery_sensor, name: battery sensor, bus: battery_adc, description: Resistor divider. Battery voltage divided by 5.}
     - {id: start_button, name: start button, bus: board_gpio, description: The BOOT button of the board.}
     - {id: usb_bridge, name: USB-UART bridge, bus: console_uart, description: CH340C to the computer.}
     - id: wifi_chip

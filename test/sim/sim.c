@@ -445,7 +445,7 @@ esp_err_t adc_oneshot_read(adc_oneshot_unit_handle_t u, int channel, int *raw)
 {
     double load = 0;
     for (int i = 0; i < 3; i++) load += fabs(sim_power(i)) / 100;
-    *raw = lround((sim_battery_volts - 0.5 * load) / 5.01 * 1000);
+    *raw = lround((sim_battery_volts - 0.5 * load) / 5 * 1000);
     return ESP_OK;
 }
 esp_err_t adc_cali_create_scheme_curve_fitting(const adc_cali_curve_fitting_config_t *c, adc_cali_handle_t *out) { *out = &s_cali; return ESP_OK; }

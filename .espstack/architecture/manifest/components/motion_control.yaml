@@ -4,7 +4,7 @@ id: motion_control
 subsystem: drive
 feature: motion
 layer: product_functions
-description: The motion task. It owns the motors, follows the last command and latches a fault.
+description: The motion task. In each round it reads every encoder twice and writes the motor outputs. It owns the motors, follows the last command and latches a fault.
 idf_requires: [freertos, esp_timer, esp_system, log]
 uses:
   - motor_bus_close.h

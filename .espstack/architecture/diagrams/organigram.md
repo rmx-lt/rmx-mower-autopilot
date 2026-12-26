@@ -267,7 +267,7 @@ flowchart TD
 
 | Task | Component | Purpose |
 |---|---|---|
-| `motion` | motion_control | Reads the encoders, controls the motors and stops them on a fault. The only task that uses the motor bus. It is on the task watchdog. |
+| `motion` | motion_control | Works in rounds, 50 per second by default. A round reads the encoders in pairs, controls the motors and stops them on a fault. The only task that uses the motor bus. It is on the task watchdog. |
 | `test` | test_runner | Reads commands and the button, runs the sequences, updates the battery level, and writes the settings and the record. |
 | `gnss` | gnss_receiver | Tells the GNSS module to send, and reads its messages. |
 | `control` | control_task | Stops the motors when the setpoints stop, watches for faults, and sends the state and the telemetry. |

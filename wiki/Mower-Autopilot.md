@@ -815,7 +815,7 @@ bus: minute, messages/failed: hub 18000/2, PWM 3000/0, left 6000/1, right 6000/0
 
 If one encoder has most of the failed messages, look at its cable, its connector and its hub channel. If all parts have similar numbers, look at the hub, the 3.3 V supply and the wires between the board and the hub. `too far apart` counts pairs of readings that came too late for a speed. That is no failure of the bus.
 
-No test on the real mower ran yet.
+Measured on 2026-12-27 on the lifted mower, wheels at 0.3 m/s, blade off, with the command `silence`: after 0.5 s of silence the wheels ran on and the test passed. A `stop` 0.3 s into the silence switched the motors off within about 30 ms. In a silence of 2 s, the motors went off after 1.0 s with the fault. A round with the motors off took 4.7 ms, as before.
 
 ## Related pages
 

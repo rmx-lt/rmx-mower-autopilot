@@ -23,7 +23,9 @@ typedef enum {
     TEST_COMMAND_MODEM,
     TEST_COMMAND_INTERNET, /* name: the fault to make */
     TEST_COMMAND_OUTPUTS,  /* name: on or off */
-    TEST_COMMAND_CRASH
+    TEST_COMMAND_CRASH,
+    TEST_COMMAND_BUS,
+    TEST_COMMAND_SILENCE   /* value: seconds */
 } test_command_kind_t;
 
 typedef struct {

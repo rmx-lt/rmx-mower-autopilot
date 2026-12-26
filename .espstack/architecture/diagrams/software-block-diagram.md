@@ -55,12 +55,15 @@ flowchart TD
       n_test_command ~~~ n_test_sequence
     end
     subgraph n_drive["drive"]
+      n_bus_report["bus report"]
       n_motion_control["motion control"]
       n_motor_guard["motor guard"]
       n_shaft_motion["shaft motion"]
       n_wheel_control["wheel control"]
-      n_motion_control ~~~ n_shaft_motion
-      n_motor_guard ~~~ n_wheel_control
+      p_n_bus_report[" "]
+      n_bus_report ~~~ n_shaft_motion
+      n_motion_control ~~~ n_wheel_control
+      n_motor_guard ~~~ p_n_bus_report
     end
     subgraph n_power["power"]
       n_battery_level["battery level"]
@@ -259,5 +262,5 @@ flowchart TD
   classDef device fill:none,stroke:#888
   class n_i2c_hub,a_i2c_hub_motor_i2c,n_pwm_board,a_pwm_board_motor_i2c,a_pwm_board_board_gpio,n_shaft_encoders,a_shaft_encoders_motor_i2c,n_battery_sensor,a_battery_sensor_battery_adc,n_start_button,a_start_button_board_gpio,n_usb_bridge,a_usb_bridge_console_uart,n_wifi_chip,a_wifi_chip_wifi_sdio,n_gnss_module,a_gnss_module_gnss_uart,n_flash_memory,a_flash_memory_flash_spi,n_gateway_board,a_gateway_board_bridge_uart device
   classDef pad fill:none,stroke:none
-  class p_n_crash_store,p_n_link_encryption,p_n_certificate_check,p_n_code_message pad
+  class p_n_bus_report,p_n_crash_store,p_n_link_encryption,p_n_certificate_check,p_n_code_message pad
 ```

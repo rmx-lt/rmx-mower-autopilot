@@ -1,4 +1,5 @@
 #include <math.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include "driver/gpio.h"
 #include "esp_attr.h"
@@ -12,14 +13,13 @@
 #include "motor_output_driver_close.h"
 
 #define OUTPUT_ENABLE 3 /* high = off */
-#define HUB_CHANNEL 1
-#define ADDRESS 0x40
 #define OFF_AFTER_US 100000
 #define CHANNELS 6
 
 #define MODE1 0x00
 #define MODE1_RUN 0x20 /* auto-increment, awake, ALLCALL off: it has the address of the hub */
 #define MODE1_SLEEP 0x10
+#define MODE1_START 0x11 /* after a power-on: asleep, ALLCALL on */
 #define MODE1_RESTART 0x80 /* can be set after a restart of the processor alone */
 #define MODE2 0x01
 #define MODE2_PUSH_PULL 0x04
@@ -32,12 +32,17 @@
 static const uint8_t s_forward[MOTOR_OUTPUT_COUNT] = {1, 0, 4};
 static const uint8_t s_backward[MOTOR_OUTPUT_COUNT] = {3, 2, 5};
 static esp_timer_handle_t s_limit;
+static atomic_bool s_on;
 
-static void off(void *arg) { gpio_set_level(OUTPUT_ENABLE, 1); }
+static void off(void *arg)
+{
+    s_on = false;
+    gpio_set_level(OUTPUT_ENABLE, 1);
+}
 
 static esp_err_t set(uint8_t reg, uint8_t value)
 {
-    return motor_bus_out_write(HUB_CHANNEL, ADDRESS, (uint8_t[]){reg, value}, 2);
+    return motor_bus_out_write(MOTOR_BUS_PWM, (uint8_t[]){reg, value}, 2);
 }
 
 /* A second open sets the board up again: it can lose its power while the processor keeps running. */
@@ -58,8 +63,32 @@ esp_err_t motor_output_driver_open(void)
     if (err != ESP_OK) return err;
     esp_rom_delay_us(500); /* the oscillator starts */
     uint8_t mode;
-    err = motor_bus_read(HUB_CHANNEL, ADDRESS, MODE1, &mode, 1);
-    return err != ESP_OK ? err : (mode & ~MODE1_RESTART) == MODE1_RUN ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+    motor_output_driver_state_t state;
+    err = motor_output_driver_read(&mode, &state);
+    return err != ESP_OK ? err : state == MOTOR_OUTPUT_DRIVER_KEPT ? ESP_OK : ESP_ERR_INVALID_RESPONSE;
+}
+
+esp_err_t motor_output_driver_read(uint8_t *mode, motor_output_driver_state_t *state)
+{
+    const esp_err_t err = motor_bus_read(MOTOR_BUS_PWM, MODE1, mode, 1);
+    *state = err != ESP_OK                              ? MOTOR_OUTPUT_DRIVER_UNCLEAR
+             : (*mode & ~MODE1_RESTART) == MODE1_RUN    ? MOTOR_OUTPUT_DRIVER_KEPT
+             : *mode == MODE1_START                     ? MOTOR_OUTPUT_DRIVER_RESTARTED
+                                                        : MOTOR_OUTPUT_DRIVER_UNCLEAR;
+    return err;
+}
+
+static esp_err_t start_limit(void)
+{
+    esp_timer_stop(s_limit);
+    return esp_timer_start_once(s_limit, OFF_AFTER_US);
+}
+
+bool motor_output_driver_ioctl_hold(void)
+{
+    if (!s_on) return false;
+    if (start_limit() != ESP_OK) off(NULL);
+    return s_on; /* the time limit can end in this moment */
 }
 
 static void put(uint8_t *channel, float duty)
@@ -81,18 +110,11 @@ esp_err_t motor_output_driver_write(const float duty[MOTOR_OUTPUT_COUNT])
         on |= duty[i] != 0;
     }
     if (!on) off(NULL);
-    esp_err_t err = motor_bus_out_write(HUB_CHANNEL, ADDRESS, data, sizeof data);
-    if (err != ESP_OK) err = motor_bus_out_write(HUB_CHANNEL, ADDRESS, data, sizeof data); /* one disturbed byte must not end a run */
-    if (err != ESP_OK) {
-        off(NULL);
-        return err;
-    }
-    if (on) {
-        esp_timer_stop(s_limit);
-        err = esp_timer_start_once(s_limit, OFF_AFTER_US);
-        gpio_set_level(OUTPUT_ENABLE, err == ESP_OK ? 0 : 1);
-    }
-    return err;
+    const esp_err_t err = motor_bus_out_write(MOTOR_BUS_PWM, data, sizeof data);
+    if (err != ESP_OK || !on) return err;
+    s_on = start_limit() == ESP_OK;
+    gpio_set_level(OUTPUT_ENABLE, s_on ? 0 : 1);
+    return s_on ? ESP_OK : ESP_FAIL;
 }
 
 void motor_output_driver_close(void) { off(NULL); }

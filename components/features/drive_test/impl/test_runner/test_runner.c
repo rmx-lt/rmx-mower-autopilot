@@ -27,6 +27,8 @@
 #include "modem_test.h"
 #include "motion.h"
 #include "motion_duty.h"
+#include "motion_report.h"
+#include "motion_silence.h"
 #include "server_link.h"
 #include "storage_edit.h"
 #include "storage_list.h"
@@ -43,7 +45,7 @@
 #define MAX_ROWS 6000 /* 240 s */
 #define MEMORY_LEFT 80000 /* for the Wi-Fi and a new connection */
 #define MAX_STEPS 40
-#define RECORD_MAGIC 0x4D4F5737 /* change it with the layout of the record */
+#define RECORD_MAGIC 0x4D4F5738 /* change it with the layout of the record */
 #define COUNTDOWN_US 5000000
 #define BUTTON_STOP_US 40000
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */
@@ -316,6 +318,8 @@ static void print_help(void)
            "modem                                    test the gateway board and the modem, 1 to 4 minutes. Driving still works\n"
            "outputs <on|off>                         show the motor outputs at each start, stop and change of direction\n"
            "internet <radio_off|radio_on|modem_off>  break the internet connection, to test its repair\n"
+           "bus                                      the messages and the failed messages of each part on the I2C bus\n"
+           "silence <s>                              the I2C bus does not answer for up to 2 s, also during a run\n"
            "crash                                    crash the firmware, to test the crash report. Only while no motor runs\n");
 }
 
@@ -515,6 +519,21 @@ static void __attribute__((noinline)) crash_on_command(void)
     esp_system_abort("the command crash over USB");
 }
 
+static void print_bus(void)
+{
+    char text[200];
+    motion_report_write(text, sizeof text);
+    printf("%s\n", text);
+}
+
+static void report_bus(void)
+{
+    internet_status_t internet;
+    internet_read(&internet);
+    motion_report_step(&(motion_report_around_t){
+        .volts = s_battery.volts, .signal_dbm = internet.signal_dbm, .online = internet.online, .seconds = internet.seconds});
+}
+
 static void obey(const char *line)
 {
     const test_command_t c = test_command_parse(line);
@@ -522,6 +541,11 @@ static void obey(const char *line)
     const test_sequence_t *sequence;
     if (c.kind == TEST_COMMAND_STOP) {
         stop();
+        return;
+    }
+    if (c.kind == TEST_COMMAND_SILENCE) {
+        if (motion_silence_start(c.value[0]) == ESP_OK) printf("the I2C bus is silent for %g s\n", c.value[0]);
+        else printf("the time must be above 0 and at most 2 s\n");
         return;
     }
     if (s_state != IDLE) {
@@ -548,6 +572,7 @@ static void obey(const char *line)
     case TEST_COMMAND_INTERNET: break_internet(c.name); break;
     case TEST_COMMAND_OUTPUTS: switch_outputs(c.name); break;
     case TEST_COMMAND_CRASH: crash_on_command(); break;
+    case TEST_COMMAND_BUS: print_bus(); break;
     case TEST_COMMAND_RUN:
         if ((sequence = find(c.name, &index))) begin(sequence);
         break;
@@ -594,6 +619,7 @@ static void run(void *arg)
         battery_last_read(&s_battery);
         while (console_driver_read(line, sizeof line)) obey(line);
         if (s_show_outputs) show_outputs(false);
+        report_bus();
         const int64_t now = esp_timer_get_time();
         watch_button(now);
         if (s_state == RUNNING) {
@@ -615,6 +641,8 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
     if (s_task) return ESP_OK;
     esp_err_t err = motion_init();
     if (err == ESP_OK) err = motion_duty_init();
+    if (err == ESP_OK) err = motion_silence_init();
+    if (err == ESP_OK) err = motion_report_init();
     if (err == ESP_OK) err = storage_settings_init();
     if (err == ESP_OK) err = storage_edit_init();
     if (err == ESP_OK) err = storage_list_init();

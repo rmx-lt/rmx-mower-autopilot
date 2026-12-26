@@ -42,6 +42,9 @@
 sim_shaft_t sim_shaft[3] = {{.full = 108, .deadband = 5, .inertia = 1}, {.full = 125, .deadband = 8, .inertia = 1}, {.full = 55, .deadband = 3, .inertia = 4}};
 double sim_battery_volts = 12.75;
 bool sim_bus_broken, sim_pwm_lost_power, sim_button, sim_sda_stuck;
+bool sim_hub_lost_power, sim_no_contact[3];
+double sim_hang_s;
+int sim_refused_writes, sim_late_messages, sim_clocks_while_on;
 int sim_disturbed_writes, sim_failed_reads, sim_bus_speed, sim_saves_while_moving;
 int64_t sim_read_us[3][3];
 int sim_driver_us = 50;
@@ -342,12 +345,13 @@ esp_err_t gpio_set_level(int pin, uint32_t level)
     static int pulses;
     if (pin == 3) s_output_enable = level;
     if (pin == 2) {
+        if (level && !clock && !s_output_enable) sim_clocks_while_on++;
         if (level && !clock && ++pulses % 9 == 0) sim_sda_stuck = false;
         clock = level;
     }
     return ESP_OK;
 }
-int gpio_get_level(int pin) { return pin == 35 ? !sim_button : 0; }
+int gpio_get_level(int pin) { return pin == 35 ? !sim_button : pin == 1 ? !sim_sda_stuck : pin == 2; }
 
 /* ---- I2C: the hub, the PWM board on channel 1, the encoders on 6 (left), 7 (right) and 5 (blade) */
 
@@ -355,11 +359,13 @@ struct sim_bus { int unused; } s_bus;
 struct sim_device { uint8_t address; uint32_t speed; } s_device[16];
 static int s_devices;
 static uint8_t s_hub;
+static bool s_clocks_first; /* the driver frees the bus before its next message */
 
 esp_err_t i2c_new_master_bus(const i2c_master_bus_config_t *config, i2c_master_bus_handle_t *out)
 {
     if (config->sda_io_num != 1 || config->scl_io_num != 2) return ESP_FAIL;
     s_devices = 0;
+    s_clocks_first = false;
     *out = &s_bus;
     return ESP_OK;
 }
@@ -380,13 +386,23 @@ esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_devic
 }
 esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t device) { s_devices--; return ESP_OK; }
 
-static void transfer(i2c_master_dev_handle_t device, size_t bytes, int conditions, int timeout_ms)
+/* False: the message failed. */
+static bool transfer(i2c_master_dev_handle_t device, size_t bytes, int conditions, int timeout_ms)
 {
     CHECK(s_me >= 0);
+    if (s_clocks_first || sim_sda_stuck) for (int i = 0; i < 18; i++) gpio_set_level(2, i % 2);
     if (sim_bus_broken) bytes = 1; /* nobody answers to the address */
+    const bool late = sim_sda_stuck || sim_late_messages > 0;
+    if (sim_late_messages > 0) sim_late_messages--;
+    s_clocks_first = late;
     const int64_t bits = 9 * bytes + conditions;
-    s_task[s_me].wake = s_us + (sim_sda_stuck ? timeout_ms * 1000 : bits * 1000000 / device->speed + sim_driver_us);
+    s_task[s_me].wake = s_us + (late ? timeout_ms * 1000 : bits * 1000000 / device->speed + sim_driver_us) + (int64_t)(sim_hang_s * 1e6);
+    sim_hang_s = 0;
     give(-1);
+    if (!sim_hub_lost_power) return !sim_bus_broken && !late;
+    sim_hub_lost_power = false;
+    s_hub = 0;
+    return false;
 }
 
 static void power_loss(void)
@@ -400,17 +416,19 @@ static void power_loss(void)
 
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, int timeout_ms)
 {
-    transfer(device, 1 + size, 2, timeout_ms); /* start, stop */
+    const bool refused = device->address == 0x40 && sim_refused_writes > 0;
+    if (refused) sim_refused_writes--;
+    const bool sent = transfer(device, refused ? 1 : 1 + size, 2, timeout_ms); /* start, stop */
     power_loss();
-    if (sim_bus_broken || sim_sda_stuck) return ESP_FAIL;
+    if (!sent || refused) return ESP_ERR_INVALID_RESPONSE;
     if (device->address == 0x70 && size == 1) {
         s_hub = data[0];
         return ESP_OK;
     }
-    if (device->address != 0x40 || s_hub != 1 << 1) return ESP_FAIL;
+    if (device->address != 0x40 || s_hub != 1 << 1) return ESP_ERR_INVALID_RESPONSE;
     if (sim_disturbed_writes > 0) {
         sim_disturbed_writes--;
-        return ESP_FAIL;
+        return ESP_ERR_INVALID_RESPONSE;
     }
     if (data[0] == 0xFE && !(s_pwm[0] & 0x10)) return ESP_OK; /* PRESCALE is blocked while awake */
     if (data[0] == 0xFD) for (int i = 0; i < 16; i++) s_pwm[6 + 4 * i + 3] = data[1];
@@ -421,24 +439,39 @@ esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *dat
 
 esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, uint8_t *out, size_t out_size, int timeout_ms)
 {
-    transfer(device, 1 + size + 1 + out_size, 3, timeout_ms); /* start, start again, stop */
-    if (sim_bus_broken || sim_sda_stuck) return ESP_FAIL;
+    if (!transfer(device, 1 + size + 1 + out_size, 3, timeout_ms)) return ESP_ERR_INVALID_RESPONSE; /* start, start again, stop */
     if (device->address == 0x40 && s_hub == 1 << 1) {
         memcpy(out, &s_pwm[data[0]], out_size);
         return ESP_OK;
     }
     if (device->address != 0x36 || data[0] != 0x0C || out_size != 2) return ESP_FAIL;
     const int shaft = s_hub == 1 << 6 ? 0 : s_hub == 1 << 7 ? 1 : s_hub == 1 << 5 ? 2 : -1;
-    if (shaft < 0) return ESP_FAIL;
+    if (shaft < 0 || sim_no_contact[shaft]) return ESP_ERR_INVALID_RESPONSE;
     if (sim_failed_reads > 0) {
         sim_failed_reads--;
-        return ESP_FAIL;
+        return ESP_ERR_INVALID_RESPONSE;
     }
     memmove(sim_read_us[shaft], &sim_read_us[shaft][1], 2 * sizeof(int64_t));
     sim_read_us[shaft][2] = s_us;
     const int raw = (int64_t)floor((shaft ? -1 : 1) * sim_shaft[shaft].turns * 4096 + 1000) & 4095;
     out[0] = raw >> 8;
     out[1] = raw & 0xFF;
+    return ESP_OK;
+}
+
+esp_err_t i2c_master_probe(i2c_master_bus_handle_t bus, uint16_t address, int timeout_ms)
+{
+    struct sim_device device = {address, 100000};
+    if (!transfer(&device, 1, 2, timeout_ms)) return sim_bus_broken ? ESP_ERR_NOT_FOUND : ESP_ERR_TIMEOUT;
+    return address == 0x40 && s_hub == 1 << 1 ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t i2c_master_receive(i2c_master_dev_handle_t device, uint8_t *out, size_t size, int timeout_ms)
+{
+    if (!transfer(device, 1 + size, 2, timeout_ms) || device->address != 0x70 || size != 1) return ESP_ERR_INVALID_RESPONSE;
+    power_loss();
+    *out = s_hub;
+    if (s_hub == 1 << 1 && s_pwm[0] & 1) *out &= s_pwm[0]; /* ALLCALL: both pull the same wire low */
     return ESP_OK;
 }
 

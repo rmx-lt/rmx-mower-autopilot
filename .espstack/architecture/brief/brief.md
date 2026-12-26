@@ -40,9 +40,11 @@ The autopilot firmware runs on the mower's ESP32-P4 board. This first version pr
 
 ### SC-06 The I2C bus or the firmware fails
 
-1. The firmware cannot reach the encoders or the PWM board, or it stops to run.
-2. The motor outputs go off.
-3. When the bus answers again, the firmware is ready for a new command. No motor starts by itself.
+1. The firmware cannot reach the encoders or the PWM board while the mower drives.
+2. The motors run on with their last power for up to 1 s. If the person releases the joystick, switches the blade off or stops, all motors go off at once.
+3. If the bus answers within this time, the drive goes on. If the motors went off in between, they start with the ramp when the person still drives.
+4. If the bus stays silent, the motor outputs go off with a fault. When the bus answers again, the firmware is ready for a new command. No motor starts by itself.
+5. If the firmware stops to run, the motor outputs go off, also while the bus is silent.
 
 ### SC-07 Tuning
 

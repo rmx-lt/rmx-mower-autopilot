@@ -18,8 +18,9 @@ typedef struct {
     double turns[MOTION_SHAFTS];
     float top_speed;             /* m/s at which the slower wheel is at 100 % duty */
     float top_turn_rate;         /* rad/s */
-    unsigned read_errors;        /* encoder reads since start */
-    float cycle_max_ms;          /* longest control cycle since the last motion_stop */
+    unsigned read_errors;        /* encoder reads since start that failed, or were too far apart for a speed */
+    float cycle_max_ms;          /* longest time from one round to the next since the last motion_stop */
+    float round_max_ms;          /* longest work in one round since the last motion_stop */
     bool bus_ready;
     motion_fault_t fault;        /* stays until motion_stop */
 } motion_status_t;

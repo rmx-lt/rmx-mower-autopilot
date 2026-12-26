@@ -4,5 +4,5 @@ id: shaft_motion
 subsystem: drive
 feature: motion
 layer: algorithms
-description: Turns angle samples into continuous rotation and speed, also when a shaft makes more than half a turn between two samples.
+description: Turns pairs of angle readings into speed and continuous rotation. The speed comes only from the two readings of one pair.
 interfaces: [{header: shaft_motion.h}]

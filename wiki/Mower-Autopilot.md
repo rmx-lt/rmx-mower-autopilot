@@ -549,7 +549,7 @@ The commands `status`, `tasks`, `memory` and `network` ([Mower-Protocol §8.1](M
 - `ntrip` is `null` until [rmx-mower-autopilot#82](https://github.com/rmx-lt/rmx-mower-autopilot/issues/82), because the firmware does not have it yet.
 - The mower does not keep these answers for a repeated question, because 64 of them would fill the memory. A question that comes twice gets a new answer.
 
-To read the tasks, ESP-IDF stops the scheduler of both cores while it looks through the unused part of each stack. The estimate is 1 ms, once in 10 s. The motion task runs every 3 ms and measures its own time step, so a step that is 1 ms late changes nothing. The log says how long it took (`meter: reading 30 tasks took ... us`), and `longest cycle` in `status` over USB shows the longest step of the motion task. The measurement on the board is a step of [rmx-mower-autopilot#115](https://github.com/rmx-lt/rmx-mower-autopilot/issues/115).
+To read the tasks, ESP-IDF stops the scheduler of both cores while it looks through the unused part of each stack. The estimate is 1 ms, once in 10 s. The motion task works every 20 ms and measures its own time step, so a step that is 1 ms late changes nothing. The log says how long it took (`meter: reading 30 tasks took ... us`), and `longest cycle` in `status` over USB shows the longest step of the motion task. The measurement on the board is a step of [rmx-mower-autopilot#115](https://github.com/rmx-lt/rmx-mower-autopilot/issues/115).
 
 | Cost | The FreeRTOS options for the load | Everything for the four commands, options included |
 |---|---|---|
@@ -594,7 +594,7 @@ The mower keeps each event ([Mower-Protocol §7.3](Mower-Protocol#73-mowernameev
 `monitor_start` ([Mower-Protocol §15](Mower-Protocol#15-monitor)) works on both connections, in each mode. The task `monitor` takes the samples each 10 ms. It exists only while a stream runs, and it needs 6 KB of memory then. Its priority is below the task that stops the motors.
 
 - All streams together have at most 400 values per second, and at most 16 streams run at a time. More of them get `over_budget`.
-- The position has 10 samples per second, and the battery voltage, the wheels and the blade have up to 100. The data use has up to 10. The other measurements have no stream, because the mower measures them only each second or less often.
+- The position has 10 samples per second, and the battery voltage, the wheels and the blade have up to 100. The mower measures the speeds `rounds_per_s` times per second, so at a higher rate some samples repeat the last speed. The data use has up to 10. The other measurements have no stream, because the mower measures them only each second or less often.
 - A fast sample of the battery voltage is the average of 8 readings, not of 64. So it moves more than the value in the telemetry.
 - When a line is slow, the messages that do not fit are lost. The `index` shows the gap.
 
@@ -719,11 +719,20 @@ If there is no answer, check TX and RX, then the supply, then the baud rate. The
 | `battery_scale` | 5 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter and the voltage of `status`, with the motors off: new value = old value × multimeter ÷ `status` |
 | `long_run` | 60 s | Time of the sequence `long` |
 | `limit_max`, `limit_manual`, `limit_transit`, `limit_edge`, `limit_fill` | 1.0, 0.8, 0.8, 0.3, 0.5 m/s | The speed limits of Mower-Protocol §7.1, 0 for no limit. Only the first two have an effect now. The tests over USB do not use them |
-| `bus_khz` | 400 | I2C speed, used when the bus opens. The bench programs used 100, but then one control cycle takes about 5 ms |
+| `bus_khz` | 100 | I2C speed, used when the bus opens. 100 to 400. Below 100, the two readings of an encoder can be too far apart for a speed |
+| `rounds_per_s` | 50 | How often the motion task reads the encoders and sets the motors, 20 to 100 times per second |
+
+A value that was changed with `set` stays after an update of the firmware. So a mower with a changed `bus_khz` needs `set bus_khz 100` and a restart. A stored value outside the limits does not stop the start: the firmware uses the start value and leaves the stored one in the flash until the next `set`.
 
 ## How it behaves
 
-- The motion task reads the three encoders and sets the motors every 3 ms. With this cycle it can follow a shaft up to about 160 turns per second.
+- The motion task works in rounds, 50 times per second. In each round it reads the left, the right and the blade encoder, reads all three again, and then sets the motors. This keeps the traffic on the I2C bus low.
+- The speed of a shaft comes only from the two readings of one round and the time between them. At 100 kHz they are 2.3 ms apart by calculation. Up to 3.33 ms, the speed is certain up to 150 turns per second. Readings that are further apart count as a failed reading.
+- The counted turns use the measured speed to find the whole turns between two rounds. They have no effect on the speed.
+- A round at 100 kHz takes 7.3 ms, and 4.7 ms with the motors off. This is calculated with 0.05 ms for the driver at each transfer.
+- `longest round` in `status` shows the longest time that a round took since the last `stop`. `longest cycle` shows the longest time from the start of one round to the next. To measure the readings alone, wait until the motors are off, type `stop`, and then `status`. If this round takes more than 6.6 ms, the two readings of an encoder are too far apart.
+- A stop acts in the next round, at most 25 ms later by calculation.
+- After a failed reading, the last speed of that shaft stays. Five failed rounds in a row are a fault, and the motors go off. A motor command that fails twice switches them off at once.
 - The blade holds its speed with its encoder. Under load the duty grows, up to 100 %. When that is not enough, the blade runs as fast as it can, and there is no fault. A blade that gets power and does not turn is still a fault.
 - The duty of the blade never rises faster than `blade_ramp`, also while the speed control works.
 - The PWM frequency of the motors is 1017 Hz. The benchmark and the dead-band values of 2026-12-16 were measured at 200 Hz.

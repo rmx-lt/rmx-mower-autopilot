@@ -61,6 +61,7 @@ add_executable(test_firmware test_firmware.c sim/sim.c sim/sim_firmware.c sim/si
 target_include_directories(test_firmware PRIVATE sim sim/include ${INCLUDES})
 target_link_libraries(test_firmware PRIVATE Threads::Threads cjson mbedtls m)
 add_test(NAME firmware COMMAND test_firmware)
+add_test(NAME motors COMMAND test_firmware motors)
 add_test(NAME internet COMMAND test_firmware internet)
 add_executable(test_update test_update.c sim/sim.c sim/sim_firmware.c sim/sim_gnss.c sim/sim_gateway.c sim/sim_modem_session.c sim/sim_server.c sim/sim_broker.c sim/sim_caster.c $<TARGET_OBJECTS:firmware>)
 target_include_directories(test_update PRIVATE sim sim/include ${INCLUDES})

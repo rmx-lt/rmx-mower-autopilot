@@ -43,7 +43,7 @@
 #define MAX_ROWS 6000 /* 240 s */
 #define MEMORY_LEFT 80000 /* for the Wi-Fi and a new connection */
 #define MAX_STEPS 40
-#define RECORD_MAGIC 0x4D4F5736 /* change it with the layout of the record */
+#define RECORD_MAGIC 0x4D4F5737 /* change it with the layout of the record */
 #define COUNTDOWN_US 5000000
 #define BUTTON_STOP_US 40000
 /* Opening the serial port can pull the button's pin low. Only a press of this length, then released, starts a run. */
@@ -81,6 +81,7 @@ typedef struct {
     uint32_t rows;
     uint32_t read_errors;
     float cycle_max_ms;
+    float round_max_ms;
     float setting[SETTING_COUNT]; /* at the start, so that the record explains itself */
     result_t result[MAX_STEPS];
 } record_t;
@@ -202,6 +203,7 @@ static void finish(const char *why)
     motion_read(&s_motion);
     s_record.read_errors = s_motion.read_errors - s_start_errors;
     s_record.cycle_max_ms = s_motion.cycle_max_ms;
+    s_record.round_max_ms = s_motion.round_max_ms;
     motion_stop();
     s_state = IDLE;
     vTaskDelay(pdMS_TO_TICKS(300)); /* the flash is written only after the motors stopped */
@@ -339,8 +341,8 @@ static void print_status(void)
 {
     motion_read(&s_motion);
     const test_sequence_t *button = test_sequence_get((unsigned)storage_settings_get(SETTING_BUTTON_SEQUENCE));
-    printf("firmware %s\nmotor side: %s, fault: %s, read errors %u, longest cycle %.1f ms\n", esp_app_get_description()->version,
-           s_motion.bus_ready ? "ready" : "NO ANSWER", fault_name(s_motion.fault), s_motion.read_errors, s_motion.cycle_max_ms);
+    printf("firmware %s\nmotor side: %s, fault: %s, read errors %u, longest cycle %.1f ms, longest round %.1f ms\n", esp_app_get_description()->version,
+           s_motion.bus_ready ? "ready" : "NO ANSWER", fault_name(s_motion.fault), s_motion.read_errors, s_motion.cycle_max_ms, s_motion.round_max_ms);
     printf("shaft turns: left %.2f, right %.2f, blade %.2f\n", s_motion.turns[0], s_motion.turns[1], s_motion.turns[2]);
     printf("top speed %.2f m/s, top turn rate %.2f rad/s\n", s_motion.top_speed, s_motion.top_turn_rate);
     printf("battery %.2f V, level %.0f %%\nbutton: %s\n", s_battery.average, s_battery.level, button ? button->name : "none");
@@ -414,7 +416,7 @@ static void print_log(void)
         return;
     }
     printf("# LOG %s, firmware %s, start %.2f V, level %.0f %%\n", record.name, record.version, record.start_volts, record.start_level);
-    printf("# read errors %" PRIu32 ", longest cycle %.1f ms\n", record.read_errors, record.cycle_max_ms);
+    printf("# read errors %" PRIu32 ", longest cycle %.1f ms, longest round %.1f ms\n", record.read_errors, record.cycle_max_ms, record.round_max_ms);
     for (int i = 0; i < SETTING_COUNT; i++) printf("# set %s=%g\n", storage_list_item(i).name, record.setting[i]);
     for (unsigned i = 0; i < record.steps; i++) {
         printf("# ");

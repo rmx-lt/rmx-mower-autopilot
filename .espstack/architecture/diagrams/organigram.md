@@ -2,7 +2,7 @@
 
 Generated from .espstack/architecture/brief/world.yaml and .espstack/architecture/manifest by generate_diagrams.py; do not edit. Compare with the hand-drawn draft: compare_diagrams.py.
 
-Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, memory_share, geometry_table, metric_table, motion_control, battery_monitor, kept_text_ring, log_keeper, crash_store, gnss_receiver, certificate_keeper, corrections_task, internet_task, network_time, bridge_channels, update_task, control_task, motor_bus, enrollment_task, server_link_task, flash_spi.
+Who directs whom, from the top down (the headers each component uses). Shared, more than one boss: flash_store, memory_share, motion_control, geometry_table, metric_table, battery_monitor, kept_text_ring, log_keeper, crash_store, gnss_receiver, certificate_keeper, corrections_task, internet_task, network_time, bridge_channels, update_task, control_task, motor_bus, enrollment_task, server_link_task, flash_spi.
 
 ```mermaid
 flowchart TD
@@ -14,6 +14,7 @@ flowchart TD
     n_test_sequence["test sequence"]
   end
   subgraph n_drive["drive"]
+    n_bus_report["bus report"]
     n_motion_control["motion control"]
     n_motor_guard["motor guard"]
     n_shaft_motion["shaft motion"]
@@ -115,6 +116,7 @@ flowchart TD
   n_bridge_channels --> n_bridge_frame
   n_bridge_channels --> n_bridge_uart_driver
   n_broker_session --> n_memory_share
+  n_bus_report --> n_motion_control
   n_certificate_keeper --> n_certificate_check
   n_certificate_keeper --> n_certificate_request
   n_certificate_keeper --> n_flash_store
@@ -231,6 +233,7 @@ flowchart TD
   n_test_runner --> n_server_link_task
   n_test_runner --> n_log_keeper
   n_test_runner --> n_motion_control
+  n_test_runner --> n_bus_report
   n_test_runner --> n_battery_monitor
   n_test_runner --> n_gnss_receiver
   n_test_runner --> n_control_task
@@ -258,7 +261,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef shared stroke:#d98e04,stroke-width:2px
-  class n_flash_store,n_memory_share,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_update_task,n_control_task,n_motor_bus,n_enrollment_task,n_server_link_task,n_flash_spi shared
+  class n_flash_store,n_memory_share,n_motion_control,n_geometry_table,n_metric_table,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_update_task,n_control_task,n_motor_bus,n_enrollment_task,n_server_link_task,n_flash_spi shared
   classDef owner fill:#8884,stroke:#aaa,stroke-width:2px
   class n_tests,n_drive,n_power,n_positioning,n_rtk,n_firmware,n_control,n_link,n_certificates,n_enrollment,n_reporting,n_modem_link,n_online owner
   classDef owner_driver fill:#8884,stroke:#3fb950,stroke-width:2px
@@ -267,8 +270,8 @@ flowchart TD
 
 | Task | Component | Purpose |
 |---|---|---|
-| `motion` | motion_control | Works in rounds, 50 per second by default. A round reads the encoders in pairs, controls the motors and stops them on a fault. The only task that uses the motor bus. It is on the task watchdog. |
-| `test` | test_runner | Reads commands and the button, runs the sequences, updates the battery level, and writes the settings and the record. |
+| `motion` | motion_control | Works in rounds, 50 per second by default. A round reads the encoders in pairs, controls the motors and stops them on a fault. While the bus is silent, it looks at the commands every 5 ms and keeps the outputs on or switches them off. The only task that uses the motor bus. It is on the task watchdog. |
+| `test` | test_runner | Reads commands and the button, runs the sequences, updates the battery level, writes the records of the bus failures into the log, and writes the settings and the record. |
 | `gnss` | gnss_receiver | Tells the GNSS module to send, and reads its messages. |
 | `control` | control_task | Stops the motors when the setpoints stop, watches for faults, and sends the state and the telemetry. |
 | `monitor` | monitor_task | Takes the samples of the streams. It exists only while a stream runs. |

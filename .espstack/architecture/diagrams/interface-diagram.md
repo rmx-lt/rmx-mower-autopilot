@@ -10,13 +10,20 @@ flowchart LR
     h_motion_start["motion_start.h"]
     h_motion["motion.h"]
     h_motion_duty["motion_duty.h"]
+    h_motion_silence["motion_silence.h"]
+    h_motion_report["motion_report.h"]
+    n_bus_report["bus report"]
     subgraph n_encoder_driver["encoder driver"]
       h_encoder_driver["encoder_driver.h"]
     end
-    n_motion_control["motion control"]
+    subgraph n_motion_control["motion control"]
+      h_motion_control_bus["motion_control_bus.h"]
+    end
     subgraph n_motor_bus["motor bus"]
+      h_motor_bus_chip["motor_bus_chip.h"]
       h_motor_bus["motor_bus.h"]
       h_motor_bus_out["motor_bus_out.h"]
+      h_motor_bus_repair["motor_bus_repair.h"]
       h_motor_bus_close["motor_bus_close.h"]
     end
     subgraph n_motor_guard["motor guard"]
@@ -289,6 +296,7 @@ flowchart LR
   n_bridge_channels --> h_bridge_frame
   n_bridge_channels --> h_bridge_uart_driver
   n_broker_session --> h_connection_memory
+  n_bus_report --> h_motion_control_bus
   n_certificate_keeper --> h_certificate_check
   n_certificate_keeper --> h_certificate_request
   n_certificate_keeper --> h_storage_certificate
@@ -390,6 +398,7 @@ flowchart LR
   n_monitor_task --> h_stream_table_types
   n_monitor_task --> h_metric_table_types
   n_motion_control --> h_motor_bus_close
+  n_motion_control --> h_motor_bus_repair
   n_motion_control --> h_motor_output_driver
   n_motion_control --> h_motor_output_driver_close
   n_motion_control --> h_encoder_driver
@@ -436,6 +445,8 @@ flowchart LR
   n_test_runner --> h_logbook_count
   n_test_runner --> h_motion
   n_test_runner --> h_motion_duty
+  n_test_runner --> h_motion_silence
+  n_test_runner --> h_motion_report
   n_test_runner --> h_battery
   n_test_runner --> h_gnss
   n_test_runner --> h_control_local
@@ -454,6 +465,8 @@ flowchart LR
   n_motion_control ==>|implements| h_motion_start
   n_motion_control ==>|implements| h_motion
   n_motion_control ==>|implements| h_motion_duty
+  n_motion_control ==>|implements| h_motion_silence
+  n_bus_report ==>|implements| h_motion_report
   n_battery_monitor ==>|implements| h_battery
   n_battery_monitor ==>|implements| h_battery_last
   n_battery_monitor ==>|implements| h_battery_now
@@ -527,13 +540,16 @@ flowchart LR
   n_crash_store ==>|implements| h_crash_report_send
   h_metric_table -.-> h_metric_table_types
   h_metric_table_stream -.-> h_metric_table_types
+  h_motor_bus -.-> h_motor_bus_chip
+  h_motor_bus_out -.-> h_motor_bus_chip
+  h_motor_bus_repair -.-> h_motor_bus_chip
   h_stream_table -.-> h_stream_table_types
   h_battery -.-> h_battery_last
   h_control_receive -.-> h_control
   classDef entry fill:none,stroke:#888,stroke-dasharray:3 3
   class e_motion,e_battery,e_drive_test,e_update,e_control,e_enrollment,e_server_link,e_direct_link,e_storage,e_certificate,e_gnss,e_gateway_link,e_internet,e_corrections,e_geometry,e_connection_memory,e_kept_text,e_logbook,e_crash_report entry
   classDef api stroke:#58a6ff,stroke-width:2px
-  class h_motion_start,h_motion,h_motion_duty,h_battery,h_battery_last,h_battery_now,h_drive_test,h_update_start,h_update,h_update_link,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_control_event,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_update,h_storage_firmware,h_storage_identity,h_storage_caster,h_storage_caster_edit,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gnss_gga,h_gnss_correction,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_corrections_start,h_corrections,h_geometry,h_connection_memory,h_connection_memory_login,h_kept_text,h_logbook_start,h_logbook_send,h_logbook_level,h_logbook_secret,h_logbook_count,h_crash_report_start,h_crash_report,h_crash_report_send api
+  class h_motion_start,h_motion,h_motion_duty,h_motion_silence,h_motion_report,h_battery,h_battery_last,h_battery_now,h_drive_test,h_update_start,h_update,h_update_link,h_control_start,h_control,h_control_receive,h_control_local,h_control_borrow,h_control_connection,h_control_catalogue,h_control_event,h_enrollment_start,h_enrollment_page,h_enrollment_login,h_server_link_start,h_server_link,h_direct_link,h_storage_settings,h_storage_edit,h_storage_list,h_storage_log,h_storage_password,h_storage_password_edit,h_storage_boot,h_storage_fill,h_storage_certificate,h_storage_update,h_storage_firmware,h_storage_identity,h_storage_caster,h_storage_caster_edit,h_certificate,h_certificate_edit,h_certificate_name,h_certificate_new,h_certificate_text,h_certificate_login,h_gnss_start,h_gnss,h_gnss_gga,h_gnss_correction,h_gateway_link_start,h_gateway_link_data,h_gateway_link_power,h_gateway_link_power_key,h_gateway_link_radio,h_gateway_link_radio_state,h_gateway_link_version,h_internet_start,h_internet,h_internet_clock,h_internet_pause,h_internet_motors,h_corrections_start,h_corrections,h_geometry,h_connection_memory,h_connection_memory_login,h_kept_text,h_logbook_start,h_logbook_send,h_logbook_level,h_logbook_secret,h_logbook_count,h_crash_report_start,h_crash_report,h_crash_report_send api
   classDef main stroke-width:3px
   class n_main main
 ```

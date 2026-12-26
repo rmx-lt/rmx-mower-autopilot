@@ -10,6 +10,7 @@ flowchart TD
     n_battery_monitor["battery monitor"]
     n_bridge_channels["bridge channels"]
     n_broker_session["broker session"]
+    n_bus_report["bus report"]
     n_caster_session["caster session"]
     n_certificate_keeper["certificate keeper"]
     n_control_task["control task"]
@@ -97,6 +98,7 @@ flowchart TD
   n_bridge_channels --- n_bridge_frame
   n_bridge_channels --- n_bridge_uart_driver
   n_broker_session --- n_memory_share
+  n_bus_report --- n_motion_control
   n_certificate_keeper --- n_certificate_check
   n_certificate_keeper --- n_certificate_request
   n_certificate_keeper --- n_flash_store
@@ -200,6 +202,7 @@ flowchart TD
   n_test_runner --- n_server_link_task
   n_test_runner --- n_log_keeper
   n_test_runner --- n_motion_control
+  n_test_runner --- n_bus_report
   n_test_runner --- n_battery_monitor
   n_test_runner --- n_gnss_receiver
   n_test_runner --- n_control_task
@@ -225,7 +228,7 @@ flowchart TD
   classDef bus stroke:#58a6ff,stroke-width:2px
   class n_wifi_sdio,n_battery_adc,n_bridge_uart,n_board_gpio,n_console_uart,n_flash_spi,n_gnss_uart,n_motor_i2c bus
   classDef large stroke-width:4px
-  class n_flash_store,n_memory_share,n_geometry_table,n_metric_table,n_motion_control,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_update_task,n_control_task,n_motor_bus,n_enrollment_task large
+  class n_flash_store,n_memory_share,n_motion_control,n_geometry_table,n_metric_table,n_battery_monitor,n_kept_text_ring,n_log_keeper,n_crash_store,n_gnss_receiver,n_certificate_keeper,n_corrections_task,n_internet_task,n_network_time,n_bridge_channels,n_update_task,n_control_task,n_motor_bus,n_enrollment_task large
 ```
 
 | Layer | Holds |

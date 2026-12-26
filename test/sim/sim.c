@@ -44,6 +44,7 @@ double sim_battery_volts = 12.75;
 bool sim_bus_broken, sim_pwm_lost_power, sim_button, sim_sda_stuck;
 int sim_disturbed_writes, sim_failed_reads, sim_bus_speed, sim_saves_while_moving;
 int64_t sim_read_us[3][3];
+int sim_driver_us = 50;
 
 static int64_t s_us;
 static int s_output_enable = 1;
@@ -379,14 +380,12 @@ esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_devic
 }
 esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t device) { s_devices--; return ESP_OK; }
 
-#define DRIVER_US 50 /* estimate: what ESP-IDF needs around one transfer */
-
 static void transfer(i2c_master_dev_handle_t device, size_t bytes, int conditions, int timeout_ms)
 {
     CHECK(s_me >= 0);
     if (sim_bus_broken) bytes = 1; /* nobody answers to the address */
     const int64_t bits = 9 * bytes + conditions;
-    s_task[s_me].wake = s_us + (sim_sda_stuck ? timeout_ms * 1000 : bits * 1000000 / device->speed + DRIVER_US);
+    s_task[s_me].wake = s_us + (sim_sda_stuck ? timeout_ms * 1000 : bits * 1000000 / device->speed + sim_driver_us);
     give(-1);
 }
 

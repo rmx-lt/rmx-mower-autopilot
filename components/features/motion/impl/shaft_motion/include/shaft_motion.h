@@ -22,8 +22,8 @@ typedef struct {
 
 void shaft_motion_reset(shaft_motion_t *shaft);
 
-/* The two readings must be less than 3.33 ms apart, or the pair changes nothing. */
-void shaft_motion_update(shaft_motion_t *shaft, const shaft_motion_reading_t pair[2]);
+/* The two readings must be less than 3.33 ms apart, or the pair changes nothing and the result is false. */
+bool shaft_motion_update(shaft_motion_t *shaft, const shaft_motion_reading_t pair[2]);
 
 #ifdef __cplusplus
 }

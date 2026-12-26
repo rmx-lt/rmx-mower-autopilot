@@ -51,6 +51,7 @@
 #include "motion.h"
 #include "motion_duty.h"
 #include "motion_start.h"
+#include "nvs.h"
 #include "server_link.h"
 #include "server_link_start.h"
 #include "sim.h"
@@ -230,6 +231,32 @@ static void motor_tests(void)
     CHECK(all_off());
     sim_run(3);
     SAID("(i2c)");
+
+    /* One round with readings that are too far apart changes nothing. Always too far apart is a fault. */
+    type("drive 0.6 0 2000 20", 4);
+    end_round();
+    motion_read(&m);
+    const motion_status_t last = m;
+    sim_driver_us = 250;
+    sim_run(0.025);
+    sim_driver_us = 50;
+    motion_read(&m);
+    CHECK(m.read_errors == last.read_errors + 3 && m.bus_ready);
+    for (int s = 0; s < 3; s++) CHECK(m.speed[s] == last.speed[s]);
+    sim_run(0.2);
+    motion_read(&m);
+    CHECK(m.read_errors == last.read_errors + 3 && !all_off());
+    end_round();
+    sim_driver_us = 250;
+    sim_run(0.08);
+    CHECK(!all_off());
+    sim_run(0.03);
+    CHECK(all_off());
+    sim_run(3);
+    SAID("(i2c)");
+    CHECK(all_off());
+    sim_driver_us = 50;
+    sim_run(1);
 
     /* A device holds the bus: each transfer waits for its time limit. */
     type("duty 50 50 50 5", 2);
@@ -3661,6 +3688,13 @@ int main(int count, char **arguments)
         FILE *file = fopen(CERTIFICATES "/crash_update_report.bin", "rb");
         CHECK(file && fread(sim_report, REPORT, 1, file) == 1);
         fclose(file);
+    }
+    if (strcmp(only, "motors") == 0) { /* a stored speed below the limit: the start value counts */
+        nvs_handle_t nvs;
+        const float slow = 50;
+        uint32_t bits;
+        memcpy(&bits, &slow, sizeof bits);
+        CHECK(nvs_open_from_partition("nvs", "settings", NVS_READWRITE, &nvs) == ESP_OK && nvs_set_u32(nvs, "bus_khz", bits) == ESP_OK);
     }
     sim_boot();
     sim_run(1);

@@ -32,7 +32,7 @@
 
 /* Names are NVS keys: at most 15 characters. */
 static const storage_list_item_t s_table[SETTING_COUNT] = {
-    [SETTING_BUS_KHZ] = {"bus_khz", 50, 400, 100},
+    [SETTING_BUS_KHZ] = {"bus_khz", 100, 400, 100},
     [SETTING_ROUNDS_PER_S] = {"rounds_per_s", 20, 100, 50},
     [SETTING_BATTERY_SCALE] = {"battery_scale", 4, 6, 5},
     [SETTING_WHEEL_RATIO] = {"wheel_ratio", 1, 500, 66},

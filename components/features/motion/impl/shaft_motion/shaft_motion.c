@@ -9,10 +9,10 @@ void shaft_motion_reset(shaft_motion_t *shaft) { *shaft = (shaft_motion_t){0}; }
 /* The shorter way from one angle to the other, in turns */
 static float way(int from, int to) { return (((to - from + TURN + TURN / 2) & (TURN - 1)) - TURN / 2) / (float)TURN; }
 
-void shaft_motion_update(shaft_motion_t *shaft, const shaft_motion_reading_t pair[2])
+bool shaft_motion_update(shaft_motion_t *shaft, const shaft_motion_reading_t pair[2])
 {
     const float between = (pair[1].time_us - pair[0].time_us) * 1e-6f;
-    if (between <= 0 || between * MAX_SPEED > 0.5f) return; /* more than half a turn is possible: the way is not certain */
+    if (between <= 0 || between * MAX_SPEED > 0.5f) return false; /* more than half a turn is possible: the way is not certain */
     const float speed = way(pair[0].angle, pair[1].angle) / between;
     if (shaft->started) {
         const float moved = way(shaft->angle, pair[1].angle);
@@ -23,4 +23,5 @@ void shaft_motion_update(shaft_motion_t *shaft, const shaft_motion_reading_t pai
     shaft->angle = pair[1].angle;
     shaft->time_us = pair[1].time_us;
     shaft->speed = speed;
+    return true;
 }

@@ -32,12 +32,12 @@
 
 #define APART_S 0.00234 /* between the two readings of an encoder at 100 kHz */
 
-static void read_pair(shaft_motion_t *s, double turns, double speed, double apart, int64_t t)
+static bool read_pair(shaft_motion_t *s, double turns, double speed, double apart, int64_t t)
 {
     const double at[2] = {turns, turns + speed * apart};
     shaft_motion_reading_t pair[2];
     for (int i = 0; i < 2; i++) pair[i] = (shaft_motion_reading_t){(int64_t)floor(at[i] * 4096) & 4095, t + llround(i * apart * 1e6)};
-    shaft_motion_update(s, pair);
+    return shaft_motion_update(s, pair);
 }
 
 /* Turns a shaft at a speed that changes evenly, and reads it in rounds. Returns the turns at the last reading. */
@@ -95,8 +95,8 @@ static void shaft_tests(void)
         CHECK_NEAR(turn(&s, &turns, -150, -150, rounds[i], rounds[i], &t) - start, s.turns, 0.01);
 
         const shaft_motion_t before = s;
-        read_pair(&s, turns, -150, 0.00334, t);
-        read_pair(&s, turns, -150, 0, t);
+        CHECK(!read_pair(&s, turns, -150, 0.00334, t));
+        CHECK(!read_pair(&s, turns, -150, 0, t));
         CHECK(s.speed == before.speed && s.turns == before.turns && s.time_us == before.time_us);
 
         turn(&s, &turns, 0, 0, rounds[i], rounds[i], &t);

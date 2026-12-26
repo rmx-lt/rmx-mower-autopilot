@@ -719,15 +719,15 @@ If there is no answer, check TX and RX, then the supply, then the baud rate. The
 | `battery_scale` | 5 | Battery voltage for 1 V at the sensor pin. Correct it with a multimeter and the voltage of `status`, with the motors off: new value = old value × multimeter ÷ `status` |
 | `long_run` | 60 s | Time of the sequence `long` |
 | `limit_max`, `limit_manual`, `limit_transit`, `limit_edge`, `limit_fill` | 1.0, 0.8, 0.8, 0.3, 0.5 m/s | The speed limits of Mower-Protocol §7.1, 0 for no limit. Only the first two have an effect now. The tests over USB do not use them |
-| `bus_khz` | 100 | I2C speed, used when the bus opens. Do not use less than 100: at 50, the two readings of an encoder are too far apart, the speed stays unknown, and a drive ends with a stall fault |
+| `bus_khz` | 100 | I2C speed, used when the bus opens. 100 to 400. Below 100, the two readings of an encoder can be too far apart for a speed |
 | `rounds_per_s` | 50 | How often the motion task reads the encoders and sets the motors, 20 to 100 times per second |
 
-A value that was changed with `set` stays after an update of the firmware. So a mower with a changed `bus_khz` needs `set bus_khz 100` and a restart.
+A value that was changed with `set` stays after an update of the firmware. So a mower with a changed `bus_khz` needs `set bus_khz 100` and a restart. A stored value outside the limits does not stop the start: the firmware uses the start value and leaves the stored one in the flash until the next `set`.
 
 ## How it behaves
 
 - The motion task works in rounds, 50 times per second. In each round it reads the left, the right and the blade encoder, reads all three again, and then sets the motors. This keeps the traffic on the I2C bus low.
-- The speed of a shaft comes only from the two readings of one round and the time between them. At 100 kHz they are 2.3 ms apart by calculation. Up to 3.33 ms, the speed is certain up to 150 turns per second. Readings that are further apart do not count, and the last speed stays.
+- The speed of a shaft comes only from the two readings of one round and the time between them. At 100 kHz they are 2.3 ms apart by calculation. Up to 3.33 ms, the speed is certain up to 150 turns per second. Readings that are further apart count as a failed reading.
 - The counted turns use the measured speed to find the whole turns between two rounds. They have no effect on the speed.
 - A round at 100 kHz takes 7.3 ms, and 4.7 ms with the motors off. This is calculated with 0.05 ms for the driver at each transfer.
 - `longest round` in `status` shows the longest time that a round took since the last `stop`. `longest cycle` shows the longest time from the start of one round to the next. To measure the readings alone, wait until the motors are off, type `stop`, and then `status`. If this round takes more than 6.6 ms, the two readings of an encoder are too far apart.

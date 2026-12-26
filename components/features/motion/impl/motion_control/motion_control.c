@@ -95,11 +95,9 @@ static bool read_shafts(void)
         }
     }
     for (int i = 0; i < MOTION_SHAFTS; i++) {
-        if (failed[i]) {
+        if (failed[i] || !shaft_motion_update(&s_shaft[i], pair[i])) {
             s_now.read_errors++;
             all = false;
-        } else {
-            shaft_motion_update(&s_shaft[i], pair[i]);
         }
         s_now.speed[i] = s_shaft[i].speed;
         s_now.turns[i] = s_shaft[i].turns;

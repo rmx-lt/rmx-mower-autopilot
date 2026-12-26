@@ -17,7 +17,13 @@ extern sim_shaft_t sim_shaft[3];
 extern double sim_battery_volts; /* without load */
 extern bool sim_bus_broken, sim_pwm_lost_power, sim_button;
 extern bool sim_sda_stuck;       /* nine clock pulses free it */
-extern int sim_disturbed_writes; /* the next writes to the PWM board that fail */
+extern int sim_disturbed_writes; /* the next writes to the PWM board that fail at their end */
+extern int sim_refused_writes;   /* the next writes to the PWM board that fail at its address */
+extern int sim_late_messages;    /* the next messages that end only at their time limit, with SDA and SCL high */
+extern bool sim_hub_lost_power;  /* the message at this moment fails too */
+extern bool sim_no_contact[3];   /* encoders */
+extern double sim_hang_s;        /* the program hangs so long in the next message */
+extern int sim_clocks_while_on;  /* clock pulses while the outputs were on: they can change the PWM board */
 extern int sim_failed_reads;     /* the next encoder readings that fail */
 extern int64_t sim_read_us[3][3]; /* when each encoder was read, the last time at the end */
 extern int sim_driver_us;        /* estimate: what ESP-IDF needs around one transfer */

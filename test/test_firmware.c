@@ -49,6 +49,9 @@
 #include "logbook_start.h"
 #include "modem_test.h"
 #include "motion.h"
+#include "motion_control_bus.h"
+#include "motion_report.h"
+#include "motion_silence.h"
 #include "motion_duty.h"
 #include "motion_start.h"
 #include "nvs.h"
@@ -195,7 +198,9 @@ static void motor_tests(void)
         for (int s = 0; s < 3; s++) CHECK_NEAR(sim_shaft[s].turns - m.turns[s], start[s], 0.1);
     }
 
-    /* One failed reading changes nothing, and four failed rounds are not a fault. */
+    /* Without the tolerance: one failed reading changes nothing, and four failed rounds are not a fault.
+     * The firmware reads each encoder once more after a failed one. */
+    type("set bus_silence_s 0", 0.2);
     type("drive 0.6 0 2000 20", 4);
     end_round();
     motion_read(&m);
@@ -206,16 +211,16 @@ static void motor_tests(void)
     CHECK(m.read_errors == before.read_errors + 1 && m.speed[0] == before.speed[0]);
     for (int s = 0; s < 3; s++) CHECK_NEAR(sim_power(s), before.duty[s], 1);
     end_round();
-    sim_failed_reads = 4 * 3;
+    sim_failed_reads = 4 * 4;
     sim_run(0.12);
     motion_read(&m);
-    CHECK(sim_failed_reads == 0 && m.read_errors == before.read_errors + 13 && m.fault == MOTION_OK && m.bus_ready);
+    CHECK(sim_failed_reads == 0 && m.read_errors == before.read_errors + 5 && m.fault == MOTION_OK && m.bus_ready);
     for (int s = 0; s < 3; s++) CHECK_NEAR(m.speed[s], sim_shaft[s].speed, 0.5);
     CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
 
     /* The fifth one is, and no motor starts by itself. */
     end_round();
-    sim_failed_reads = 5 * 3;
+    sim_failed_reads = 5 * 4;
     sim_run(0.08);
     CHECK(!all_off());
     sim_run(0.03);
@@ -258,13 +263,13 @@ static void motor_tests(void)
     sim_driver_us = 50;
     sim_run(1);
 
-    /* A device holds the bus: each transfer waits for its time limit. */
+    /* A device holds the bus until the clock pulses free it, and the outputs are off for them. */
     type("duty 50 50 50 5", 2);
     sim_sda_stuck = true;
     sim_run(0.1);
-    CHECK(all_off());
-    sim_run(3);
-    SAID("(i2c)");
+    CHECK(!sim_sda_stuck && !all_off() && sim_clocks_while_on == 0);
+    sim_run(6);
+    SAID("PASS");
 
     type("duty 100 100 100 5", 2);
     type("stop", 0.05);
@@ -286,6 +291,501 @@ static void motor_tests(void)
     SAID("motor_stall");
     CHECK(all_off());
     sim_shaft[0].blocked = sim_shaft[1].blocked = false;
+}
+
+/* ---- a silent I2C bus */
+
+static struct { float forward, turn, blade; } s_wanted;
+
+/* The commands of a person, every 5 ms */
+static void hold(double seconds)
+{
+    for (int i = 0; i < (int)(seconds * 200 + 0.5); i++) {
+        motion_drive(s_wanted.forward, s_wanted.turn, s_wanted.blade);
+        sim_run(0.005);
+    }
+}
+
+static void want(float forward, float turn, float blade)
+{
+    s_wanted.forward = forward;
+    s_wanted.turn = turn;
+    s_wanted.blade = blade;
+}
+
+/* Until the drive is steady. It clears what the test before left. */
+static void steady_drive(float forward, float turn, float blade)
+{
+    sim_bus_broken = false;
+    motion_stop();
+    sim_run(1.5);
+    want(forward, turn, blade);
+    hold(4);
+    sim_clear();
+}
+
+static double s_power[3];
+static void remember(void) { for (int s = 0; s < 3; s++) s_power[s] = sim_power(s); }
+static bool same_power(double within)
+{
+    for (int s = 0; s < 3; s++) if (fabs(sim_power(s) - s_power[s]) > within) { fprintf(stderr, "power %.2f %.2f %.2f, before %.2f %.2f %.2f\n%s", sim_power(0), sim_power(1), sim_power(2), s_power[0], s_power[1], s_power[2], sim_output()); return false; }
+    return true;
+}
+
+/* The part control ends a fault at once, so only the log keeps it. */
+static bool fault(void) { return said("I2C failed") || said("does not turn"); }
+
+/* ms until all outputs are off */
+static int off_after(void)
+{
+    for (int ms = 0; ms < 2000; ms++) {
+        if (all_off()) return ms;
+        sim_run(0.001);
+    }
+    return 2000;
+}
+
+static int count_text(const char *text)
+{
+    int n = 0;
+    for (const char *c = sim_output(); (c = strstr(c, text)); c++) n++;
+    return n;
+}
+
+/* The log for the server keeps 200 characters of a line. */
+static void check_length(void)
+{
+    for (const char *c = sim_output(); (c = strstr(c, " bus: ")); c++) CHECK(strcspn(c + 6, "\r\n") < 200);
+}
+
+/* Not in the middle of a motor command: that switches the outputs off. */
+static void go_silent(void)
+{
+    end_round();
+    sim_bus_broken = true;
+}
+
+static void bus_tolerance_tests(void)
+{
+    /* The person keeps driving: the last power stays, and nothing jerks after it. */
+    steady_drive(0.6, 0, 2000);
+    remember();
+    go_silent();
+    hold(0.01);
+    remember();
+    for (int i = 0; i < 98; i++) {
+        hold(0.005);
+        CHECK(same_power(0));
+    }
+    sim_bus_broken = false;
+    for (int i = 0; i < 100; i++) {
+        hold(0.005);
+        CHECK(same_power(3));
+    }
+    CHECK(!fault());
+    SAID("went on after 5");
+    check_length();
+
+    /* Also in the middle of a ramp: it goes on where it was. */
+    steady_drive(0, 0, 0);
+    want(0.8, 0, 0);
+    hold(0.15);
+    remember();
+    go_silent();
+    hold(0.5);
+    CHECK(sim_power(0) > 5 && same_power(5));
+    remember();
+    sim_bus_broken = false;
+    hold(0.03);
+    CHECK(sim_power(0) > 5 && same_power(5));
+    hold(2);
+    CHECK_NEAR(sim_shaft[0].speed, 0.8 * PER_M, 1);
+
+    /* 1 s is over: the fault, and nothing starts by itself. */
+    steady_drive(0.6, 0, 2000);
+    go_silent();
+    hold(0.97);
+    CHECK(!all_off() && !fault());
+    hold(0.06);
+    CHECK(all_off() && said("I2C failed"));
+    SAID("gave up after");
+    SAID("PWM never");
+    sim_bus_broken = false;
+    sim_run(1);
+    CHECK(all_off());
+
+    /* A moved joystick waits for the bus. */
+    steady_drive(0.6, 0, 2000);
+    go_silent();
+    hold(0.01);
+    remember();
+    want(0.1, 0.5, 1000);
+    hold(0.3);
+    want(-0.6, 0, 2000);
+    hold(0.3);
+    CHECK(same_power(0));
+    want(0.1, 0, 2000);
+    sim_bus_broken = false;
+    hold(2);
+    CHECK_NEAR(sim_shaft[0].speed, 0.1 * PER_M, 1);
+
+    /* A released joystick: all motors go off. The blade starts again when the bus answers. */
+    steady_drive(0.6, 0, 2000);
+    go_silent();
+    hold(0.3);
+    want(0, 0, 2000);
+    hold(0.015);
+    CHECK(all_off());
+    hold(0.2);
+    CHECK(all_off());
+    sim_bus_broken = false;
+    hold(0.04);
+    CHECK(sim_power(0) == 0 && sim_power(2) < 20);
+    hold(3);
+    CHECK(sim_power(0) == 0 && !fault());
+    CHECK_NEAR(sim_shaft[2].speed, 2000 / 60.0, 1);
+    SAID(", motors off after 2");
+
+    /* The blade is switched off while the wheels drive: all motors go off, and only the wheels start again, with the ramp. */
+    steady_drive(0.6, 0, 2000);
+    go_silent();
+    hold(0.3);
+    want(0.6, 0, 0);
+    hold(0.015);
+    CHECK(all_off());
+    hold(0.2);
+    sim_bus_broken = false;
+    hold(0.04);
+    CHECK(sim_power(0) < 25 && sim_power(2) == 0);
+    hold(2);
+    CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
+    CHECK(sim_power(2) == 0 && !fault());
+
+    /* A blade that was wanted only during the silence, and then not */
+    steady_drive(0.6, 0, 0);
+    go_silent();
+    hold(0.1);
+    want(0.6, 0, 2000);
+    hold(0.1);
+    CHECK(sim_power(0) > 10 && sim_power(2) == 0);
+    want(0.6, 0, 0);
+    hold(0.015);
+    CHECK(all_off());
+
+    /* Only the blade runs: a joystick at rest does not stop it, and switching it off does. */
+    steady_drive(0, 0, 2000);
+    go_silent();
+    hold(0.5);
+    CHECK(sim_power(2) > 20);
+    want(0, 0, 0);
+    hold(0.015);
+    CHECK(all_off());
+    sim_bus_broken = false;
+    hold(1);
+    CHECK(all_off() && !fault());
+
+    /* The connection is lost: no command comes any more. */
+    steady_drive(0.6, 0, 2000);
+    go_silent();
+    sim_run(0.48);
+    CHECK(!all_off());
+    sim_run(0.04);
+    CHECK(all_off());
+    sim_bus_broken = false;
+    sim_run(1);
+    CHECK(all_off() && !fault());
+
+    /* The program hangs during the silence. */
+    steady_drive(0.6, 0, 2000);
+    go_silent();
+    hold(0.2);
+    sim_hang_s = 0.4;
+    hold(0.09);
+    CHECK(!all_off());
+    hold(0.03);
+    CHECK(all_off());
+    hold(0.3);
+    CHECK(all_off());
+    sim_bus_broken = false;
+    hold(0.03);
+    CHECK(sim_power(0) < 20);
+    hold(2);
+    CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
+
+    /* A shaft that stood just before the silence is no stall during it. */
+    steady_drive(0.6, 0, 0);
+    sim_shaft[0].blocked = true;
+    hold(0.3);
+    go_silent();
+    hold(0.9);
+    CHECK(!fault() && !all_off());
+    sim_bus_broken = false;
+    hold(1);
+    SAID("shaft 0 gets power but does not turn");
+    sim_shaft[0].blocked = false;
+}
+
+/* The longest time to the outputs off, for each moment of a round and for each kind of silence */
+static void stop_time_tests(void)
+{
+    const char *const name[] = {"bus works", "nobody answers", "one encoder is gone", "time limits"};
+    for (int kind = 0; kind < 4; kind++) {
+        int longest[3] = {0};
+        for (int how = 0; how < 3; how++) {
+            for (int phase = 0; phase < 24; phase += 2) {
+                for (int late = 0; late < (kind ? 3 : 1); late++) {
+                    sim_bus_broken = false;
+                    motion_stop();
+                    sim_run(0.6);
+                    want(0.4, 0, 2000);
+                    hold(0.5);
+                    sim_clear();
+                    sim_run(phase * 0.001);
+                    sim_bus_broken = kind == 1;
+                    sim_no_contact[2] = kind == 2;
+                    if (kind == 3) sim_late_messages = 100;
+                    sim_run(late * 0.053);
+                    if (how == 0) motion_stop();
+                    else motion_drive(how == 1 ? 0 : 0.4, 0, how == 1 ? 2000 : 0);
+                    if (!kind && how) continue; /* the ramp, as always */
+                    const int ms = off_after();
+                    if (ms > longest[how]) longest[how] = ms;
+                    sim_no_contact[2] = false;
+                    sim_late_messages = 0;
+                }
+            }
+        }
+        printf("%s: outputs off at most %d ms after a stop, %d ms after a released joystick, %d ms after the blade is switched off\n", name[kind], longest[0], longest[1], longest[2]);
+        CHECK(longest[0] <= 25);
+        /* With a time limit, the first silent message of a round takes 10 ms more. */
+        for (int how = 1; how < 3; how++) CHECK(longest[how] <= (kind == 3 ? 35 : 25));
+    }
+    CHECK(sim_clocks_while_on == 0);
+}
+
+/* So that ten records are free again */
+static void next_minute(void)
+{
+    motion_stop();
+    sim_run(61);
+}
+
+static void bus_certainty_tests(void)
+{
+    next_minute();
+    /* The PWM board refuses its address: no value can be wrong, so the outputs stay on. */
+    steady_drive(0.6, 0, 2000);
+    remember();
+    sim_refused_writes = 1;
+    for (int i = 0; i < 20; i++) {
+        hold(0.005);
+        CHECK(same_power(3));
+    }
+    CHECK(sim_refused_writes == 0);
+    SAID("PWM, write");
+    SAID("went on after");
+    sim_refused_writes = 3;
+    for (int i = 0; i < 40; i++) {
+        hold(0.005);
+        CHECK(same_power(3));
+    }
+    CHECK(sim_refused_writes == 0 && !fault());
+
+    /* A command that broke off later: the outputs are off until the same command is complete. */
+    end_round();
+    sim_disturbed_writes = 1;
+    int off = 0;
+    for (int i = 0; i < 100; i++) {
+        if (i % 5 == 0) motion_drive(0.6, 0, 2000);
+        sim_run(0.001);
+        if (all_off()) off++;
+        else CHECK(same_power(4));
+    }
+    printf("a disturbed command: the outputs were off for %d ms\n", off);
+    CHECK(off > 0 && off < 10);
+
+    /* Two of them: the ramp */
+    end_round();
+    sim_disturbed_writes = 2;
+    hold(0.045);
+    CHECK(sim_power(0) < 20 && !fault());
+    hold(2);
+    CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
+
+    /* After a time limit, the driver of ESP-IDF can already have sent clock pulses. */
+    sim_clear();
+    sim_late_messages = 1;
+    hold(0.05);
+    CHECK(sim_power(0) < 20);
+    hold(2);
+    SAID("10.0");
+    SAID("SDA 1, SCL 1");
+    CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
+
+    /* A device holds SDA: the outputs are off before the clock pulses. */
+    next_minute();
+    steady_drive(0.6, 0, 2000);
+    sim_sda_stuck = true;
+    hold(0.05);
+    CHECK(!sim_sda_stuck && sim_power(0) < 20);
+    hold(2);
+    SAID("SDA 0, SCL 1");
+    CHECK(sim_clocks_while_on == 0);
+    SAID(", motors off after ");
+    CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
+    CHECK(sim_clocks_while_on == 0 && !fault());
+}
+
+static void bus_record_tests(void)
+{
+    next_minute();
+    /* One failed message */
+    steady_drive(0.6, 0, 2000);
+    motion_control_bus_count_t before, after;
+    motion_control_bus_read(&before);
+    end_round();
+    sim_failed_reads = 1;
+    hold(0.1);
+    motion_control_bus_read(&after);
+    CHECK(after.failures == before.failures + 1 && after.failed[MOTION_CONTROL_BUS_LEFT] == before.failed[MOTION_CONTROL_BUS_LEFT] + 1);
+    for (int i = 0; i < 5; i++) CHECK(after.messages[i] > before.messages[i] && (i == MOTION_CONTROL_BUS_LEFT || after.failed[i] == before.failed[i]));
+    SAID("left, read, 0x108, 0.5");
+    SAID("SDA 1, SCL 1. hub kept 0x40, PWM kept 0x20.");
+    SAID("went on after");
+    SAID("V, LTE o");
+    CHECK(count_text("bus: failure") == 2);
+    check_length();
+
+    /* The hub alone */
+    sim_clear();
+    end_round();
+    sim_hub_lost_power = true;
+    hold(0.1);
+    SAID("hub RESTARTED 0x00, PWM kept 0x20");
+    SAID("went on after");
+
+    /* The PWM board alone. It gets its setup, and the motors start with the ramp and without a fault. */
+    sim_clear();
+    end_round();
+    sim_failed_reads = 1;
+    sim_pwm_lost_power = true;
+    hold(0.04);
+    CHECK(sim_power(0) < 20 && sim_power(2) < 20);
+    hold(2);
+    SAID("hub kept 0x40, PWM RESTARTED 0x11");
+    SAID(", motors off after ");
+    CHECK(!fault());
+    CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
+
+    /* Both */
+    sim_clear();
+    end_round();
+    sim_hub_lost_power = sim_pwm_lost_power = true;
+    hold(0.1);
+    SAID("hub RESTARTED 0x00, PWM RESTARTED 0x11");
+    hold(2);
+
+    next_minute();
+    /* The PWM board restarted while its channel was open: it answers together with the hub, and still the record tells that the hub kept its channel. */
+    steady_drive(0.6, 0, 2000);
+    sim_refused_writes = 1;
+    while (sim_refused_writes) sim_run(0.0005);
+    sim_pwm_lost_power = true;
+    hold(0.1);
+    SAID("hub kept 0x00, PWM RESTARTED 0x11");
+    hold(2);
+
+    /* An encoder without a contact */
+    steady_drive(0.6, 0, 2000);
+    sim_no_contact[1] = true;
+    hold(1.1);
+    sim_no_contact[1] = false;
+    SAID("right, read");
+    SAID("right never");
+    SAID("gave up after 99");
+    CHECK(!said("left never") && !said("hub never") && !said("blade never"));
+    type("bus", 0.1);
+    SAID("messages/failed since the start: hub ");
+    SAID("too far apart 0, failures ");
+
+    /* Without a running motor there is a record too, and no fault. */
+    motion_stop();
+    sim_run(1);
+    sim_clear();
+    sim_bus_broken = true;
+    sim_run(3);
+    CHECK(count_text("bus: failure") == 2 && count_text("motor side does not answer") == 1);
+    sim_bus_broken = false;
+    sim_run(1);
+    CHECK(!fault());
+
+    /* Readings that are too far apart are no failure of the bus. */
+    motion_control_bus_read(&before);
+    sim_clear();
+    sim_driver_us = 250;
+    sim_run(0.05);
+    sim_driver_us = 50;
+    sim_run(0.1);
+    motion_control_bus_read(&after);
+    CHECK(after.apart > before.apart && after.failures == before.failures && !said("bus: failure"));
+
+    /* Many failures: ten records in a minute, and the line of the minute counts the rest. */
+    while (!said("minute, messages/failed")) sim_run(0.1);
+    sim_run(0.1);
+    sim_clear();
+    for (int i = 0; i < 25; i++) {
+        sim_failed_reads = 1;
+        sim_run(0.5);
+    }
+    CHECK(count_text("bus: failure") == 20);
+    sim_run(50);
+    CHECK(count_text("minute, messages/failed") == 1);
+    SAID("too far apart 0, failures 25, 15 without a record");
+    check_length();
+    sim_clear();
+    sim_run(130);
+    CHECK(!said("minute, messages/failed")); /* no motor ran, and nothing failed */
+}
+
+static void bus_tests(void)
+{
+    CHECK(motion_silence_init() == ESP_OK && motion_report_init() == ESP_OK);
+    bus_tolerance_tests();
+    bus_certainty_tests();
+    bus_record_tests();
+    stop_time_tests();
+
+    /* The command for the lifted mower */
+    next_minute();
+    type("silence 2.1", 0.1);
+    SAID("at most 2 s");
+    type("silence 0", 0.1);
+    SAID("at most 2 s");
+    type("drive 0.2 0 0 4", 2);
+    CHECK(sim_power(0) > 5);
+    sim_type("silence 0.5");
+    for (int i = 0; i < 60; i++) {
+        sim_run(0.01);
+        CHECK(sim_power(0) > 5);
+    }
+    SAID("silent for 0.5 s");
+    sim_run(5);
+    SAID("PASS");
+    SAID("0x10d, 0.00 ms");
+    type("drive 0.2 0 0 4", 2);
+    type("silence 0.5", 0.1);
+    type("stop", 0.05);
+    CHECK(all_off());
+    sim_run(1);
+    type("drive 0.2 0 0 4", 2);
+    type("silence 2", 0.9);
+    CHECK(sim_power(0) > 5);
+    sim_run(0.2);
+    CHECK(all_off());
+    sim_run(3);
+    SAID("(i2c)");
+    type("drive 0.2 0 0 4", 7);
+    SAID("PASS");
 }
 
 static void run_all_sequences(void)
@@ -705,7 +1205,7 @@ static void link_tests(void)
     command("manual_start\"");
     steer(0.2, 0, 1);
     sim_bus_broken = true;
-    steer(0.2, 0, 0.5);
+    steer(0.2, 0, 1.2);
     HEARD("\"code\":\"internal\"");
     command("clear_fault\"");
     HEARD("\"error\":\"internal\"");
@@ -2986,7 +3486,7 @@ static void log_tests(void)
     }
     LOGGED("line 3999 of a flood");
     const int came = read_log(&missing);
-    CHECK(waiting == 0 && came + missing <= 4000 && came + missing > 3980); /* the first lines can be lost before the first message */
+    CHECK(waiting == 0 && came + missing <= 4004 && came + missing > 3980); /* the first lines can be lost before the first message, and the line of the bus comes once per minute */
 
     /* Lines from a time without a connection come later, in their order and with the time when they were made. */
     sim_run(10);
@@ -3754,6 +4254,7 @@ int main(int count, char **arguments)
         if (strcmp(only, "internet") == 0) internet_tests();
         else if (strcmp(only, "first_code") == 0) first_code_tests();
         else if (strcmp(only, "motors") == 0) motor_tests();
+        else if (strcmp(only, "bus") == 0) bus_tests();
         else if (strcmp(only, "lost_answer") == 0) lost_answer_tests();
         else if (strcmp(only, "enrollment") == 0) enrollment_tests();
         else if (strcmp(only, "server") == 0) server_tests();
@@ -3878,7 +4379,7 @@ int main(int count, char **arguments)
     /* The I2C bus fails during a run, and comes back. */
     type("run long", 3);
     sim_bus_broken = true;
-    sim_run(0.1);
+    sim_run(1.1);
     CHECK(all_off());
     sim_run(2);
     SAID("(i2c)");
@@ -3891,12 +4392,14 @@ int main(int count, char **arguments)
     type("run selftest", 22);
     SAID("RESULT selftest: PASS");
 
-    /* A device holds the bus during a run. The next run works again. */
+    /* A device holds the bus during a run. The motors start again with the ramp. */
     type("run long", 2);
     sim_sda_stuck = true;
+    sim_run(0.05);
+    CHECK(sim_power(0) < 20);
     sim_run(2);
-    SAID("(i2c)");
-    CHECK(all_off());
+    CHECK(sim_power(0) == 100 && !said("(i2c)"));
+    type("stop", 1);
     /* One disturbed write does not end a run. */
     type("duty 50 50 0 2", 1.5);
     sim_disturbed_writes = 1;

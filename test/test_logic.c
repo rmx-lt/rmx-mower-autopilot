@@ -248,6 +248,9 @@ static void command_tests(void)
     CHECK(test_command_parse("crash").kind == TEST_COMMAND_CRASH && test_command_parse("crash now").kind == TEST_COMMAND_INVALID);
     c = test_command_parse("outputs on");
     CHECK(c.kind == TEST_COMMAND_OUTPUTS && strcmp(c.name, "on") == 0);
+    c = test_command_parse("silence 0.5");
+    CHECK(c.kind == TEST_COMMAND_SILENCE && c.value[0] == 0.5f && test_command_parse("silence").kind == TEST_COMMAND_INVALID);
+    CHECK(test_command_parse("bus").kind == TEST_COMMAND_BUS);
     CHECK(test_command_parse("position").kind == TEST_COMMAND_POSITION);
     const char *const bad[] = {"", "cert now", "run", "run steps now", "duty 1 2 3", "duty 1 2 3 x", "duty 1 2 3 nan", "duty 1 2 3 4 5",
                                "set kp", "stopp", "wifi", "wifi two words",

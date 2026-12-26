@@ -94,6 +94,7 @@ A serial terminal at 115200 baud also works. Type `help` for all commands. The t
 
 - `duty <left %> <right %> <blade %> <s>` and `drive <m/s> <rad/s> <blade RPM> <s>` run one step.
 - `stop` or a press of the BOOT button ends a run at once.
+- `silence <s>` makes the I2C bus silent for up to 2 s, also during a run. `bus` shows the messages and the failed messages of each part on the bus.
 - `log` prints the last record as CSV. It stays in flash after a restart.
 
 ### Data for charts
@@ -460,7 +461,7 @@ The log says why the mower is offline. Then the mower repairs the connection by 
 2. If there is no network for 130 s, or the new connection fails, the modem restarts.
 3. If this also fails, the mower tries again after 10 s, 20 s, 40 s and so on, up to 300 s, without an end. Without a mobile network, it waits for this time with the modem on, so it is online soon after the signal is back.
 
-The radio of the modem disturbs the I2C bus of the motor side when the modem joins the mobile network or leaves it, and such a failure stops the motors for safety ([measurement](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75#issuecomment-7973926404)). So the repair does not do this while a wheel or the blade runs:
+The radio of the modem disturbs the I2C bus of the motor side when the modem joins the mobile network or leaves it, and a failure that is longer than `bus_silence_s` stops the motors ([measurement](https://github.com/rmx-lt/rmx-mower-autopilot/issues/75#issuecomment-7973926404)). So the repair does not do this while a wheel or the blade runs:
 
 - It waits until all motors stand before it switches the modem off. The log says `the repair waits until the motors stand`. To connect again in the same session stays allowed at any time.
 - After a restart, the modem starts with its radio off. The mower switches the radio on when all motors stand. So a drive that starts during the restart does not meet the moment when the modem joins the network.
@@ -720,6 +721,7 @@ If there is no answer, check TX and RX, then the supply, then the baud rate. The
 | `long_run` | 60 s | Time of the sequence `long` |
 | `limit_max`, `limit_manual`, `limit_transit`, `limit_edge`, `limit_fill` | 1.0, 0.8, 0.8, 0.3, 0.5 m/s | The speed limits of Mower-Protocol §7.1, 0 for no limit. Only the first two have an effect now. The tests over USB do not use them |
 | `bus_khz` | 100 | I2C speed, used when the bus opens. 100 to 400. Below 100, the two readings of an encoder can be too far apart for a speed |
+| `bus_silence_s` | 1 s | How long the motors run on while the I2C bus is silent, 0 to 1 s. With 0, five failed rounds in a row are a fault |
 | `rounds_per_s` | 50 | How often the motion task reads the encoders and sets the motors, 20 to 100 times per second |
 
 A value that was changed with `set` stays after an update of the firmware. So a mower with a changed `bus_khz` needs `set bus_khz 100` and a restart. A stored value outside the limits does not stop the start: the firmware uses the start value and leaves the stored one in the flash until the next `set`.
@@ -732,11 +734,11 @@ A value that was changed with `set` stays after an update of the firmware. So a 
 - A round at 100 kHz takes 7.3 ms, and 4.7 ms with the motors off. This is calculated with 0.05 ms for the driver at each transfer.
 - `longest round` in `status` shows the longest time that a round took since the last `stop`. `longest cycle` shows the longest time from the start of one round to the next. To measure the readings alone, wait until the motors are off, type `stop`, and then `status`. If this round takes more than 6.6 ms, the two readings of an encoder are too far apart.
 - A stop acts in the next round, at most 25 ms later by calculation.
-- After a failed reading, the last speed of that shaft stays. Five failed rounds in a row are a fault, and the motors go off. A motor command that fails twice switches them off at once.
+- After a failed reading, the last speeds stay. What happens to the motors then is in [A silent I2C bus](#a-silent-i2c-bus).
 - The blade holds its speed with its encoder. Under load the duty grows, up to 100 %. When that is not enough, the blade runs as fast as it can, and there is no fault. A blade that gets power and does not turn is still a fault.
 - The duty of the blade never rises faster than `blade_ramp`, also while the speed control works.
 - The PWM frequency of the motors is 1017 Hz. The benchmark and the dead-band values of 2026-12-16 were measured at 200 Hz.
-- The outputs go off when no command came for 0.5 s, when the I2C bus fails, on a stall, and 0.1 s after the motion task stops writing.
+- The outputs go off when no command came for 0.5 s, when the I2C bus is silent for `bus_silence_s`, on a stall, and 0.1 s after the motion task stops working. This also holds while the bus is silent.
 - After a fault, the next `run` clears it. No motor starts by itself.
 - The voltage in the telemetry (`battery.v`) and in `status` is an average over about 1 s. The test record keeps each reading.
 - The battery level comes from the voltage after 60 s without motors, with these points: 11.8 V = 0 %, 12.0 V = 25 %, 12.2 V = 50 %, 12.4 V = 75 %, 13.0 V = 100 %. The charger of the mower ends at 13.0 V. A drop under load does not change it. After a start, or when the battery was disconnected, the first level comes after 2 s.
@@ -751,6 +753,69 @@ Speed of the blade, measured on 2026-12-17 on the lifted mower with `blade_speed
 | 1000 RPM, from 2800 | 2.2 s, lowest 920 RPM | 972 to 1010 RPM | 32 % |
 
 With both wheels at full power and 3000 RPM selected, the blade ran at 2982 RPM at 11.6 V. Grass as a load is not measured yet.
+
+### A silent I2C bus
+
+A short failure of the I2C bus does not stop the drive. The silence begins with the first failed round and ends with the first good one.
+
+| While the bus is silent | What happens |
+|---|---|
+| The person keeps driving | The motors run on with their last power for up to `bus_silence_s`. Then they go off with a fault |
+| Joystick released, stop, or blade switched off | All motors go off at once, wheels and blade. This works without I2C |
+| Only the blade runs, joystick at rest | The blade runs on |
+| Joystick moved | No effect until the bus answers |
+| The bus answers, and the motors stayed on | The drive goes on without a jerk |
+| The bus answers, and the motors went off or the PWM board restarted | The motors start with the ramp, without a fault, if the person still drives |
+
+The mower looks at the commands every 5 ms in this time. It tries the bus every 5 ms in the first 100 ms, and then once per round. The ramp, the speed control and the stall check stand still.
+
+The motors stay on only while the values in the PWM board are certain. In these cases they go off before the time is over, and start again with the ramp:
+
+- A motor command broke off after the PWM board could take a value. The same command goes out again at once. If this works, the outputs were off for about 3 ms (simulated), and there is no ramp.
+- A message ran into its time limit of 10 ms. The driver of ESP-IDF can then send clock pulses by itself.
+- SDA or SCL is low. The outputs go off, and then nine clock pulses free the bus.
+- The PWM board lost its settings.
+
+The firmware sends no message while a wire is low, and it opens the driver again after each failed message. Without this, ESP-IDF v6.1 sends clock pulses before the next message, and a PWM board in the middle of a byte can read them as full power.
+
+Simulated, from the command to the outputs off:
+
+| Bus | `stop` | Joystick released or blade switched off |
+|---|---|---|
+| Works | 20 ms | Uses the ramp |
+| Nobody answers, or one encoder is gone | 16 ms | 18 ms |
+| Each message runs into its time limit | 16 ms | 26 ms: the first silent message takes 10 ms |
+
+#### Records of the failures
+
+Each failure gives two warnings in the log, at most ten times per minute. They also reach the server.
+
+```
+bus: failure 24: right, read, ESP_ERR_INVALID_RESPONSE, 0.53 ms, SDA 1, SCL 1. hub kept 0x80, PWM kept 0x20. ms to answer: hub 0.3, PWM 0.9, left 1.7, right never, blade 3.3
+bus: failure 24: gave up after 998.4 ms, motors off after 998.4 ms. before: motors 42 39 62 %, change 0 %, 12.03 V, LTE online for 360 s, -71 dBm
+```
+
+- The first line begins with the first failed message: the part, read or write, the error, how long the message took, and the two wires right after it. `hub, write` is the selection of a channel. `ESP_ERR_NOT_ALLOWED` comes from the command `silence`. `ESP_ERR_INVALID_STATE` with 0 ms means that a wire was low before the message.
+- `kept`, `RESTARTED`, `unclear` or `silent` tells the state of the hub and of the PWM board, with the value of the register. It is read before the firmware writes to the bus again. A hub that shows `kept 0x00` answered together with a PWM board that restarted.
+- `ms to answer` is the time until each part answered again.
+- `change` is the largest change of the power of one motor in the 0.2 s before. An LTE connection that is offline for some seconds is in the middle of a new connection.
+
+| Hub | PWM board | Most likely |
+|---|---|---|
+| `RESTARTED` | `RESTARTED` | The 3.3 V supply of the motor side drops |
+| `RESTARTED` | `kept` | The hub alone: its RST pin or its supply contact |
+| `kept` | `RESTARTED` | The supply contact of the PWM board |
+| `kept` | `kept` | The contact of SDA or SCL, noise, or a drop that is too small to restart a part |
+
+One more warning comes per minute, if a motor ran or a message failed in that minute:
+
+```
+bus: minute, messages/failed: hub 18000/2, PWM 3000/0, left 6000/1, right 6000/0, blade 6000/0. too far apart 0, failures 3, 0 without a record
+```
+
+If one encoder has most of the failed messages, look at its cable, its connector and its hub channel. If all parts have similar numbers, look at the hub, the 3.3 V supply and the wires between the board and the hub. `too far apart` counts pairs of readings that came too late for a speed. That is no failure of the bus.
+
+No test on the real mower ran yet.
 
 ## Related pages
 

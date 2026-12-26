@@ -30,43 +30,78 @@
 #include "test_sequence.h"
 #include "wheel_control.h"
 
-/* Turns a shaft at a speed that changes evenly, and samples its angle every dt. */
-static void turn(shaft_motion_t *s, double *turns, double from, double to, double seconds, double dt, int64_t *t)
+#define APART_S 0.00234 /* between the two readings of an encoder at 100 kHz */
+
+static void read_pair(shaft_motion_t *s, double turns, double speed, double apart, int64_t t)
 {
-    for (double done = 0; done < seconds; done += dt) {
-        *turns += (from + (to - from) * done / seconds) * dt;
-        *t += (int64_t)(dt * 1e6);
-        shaft_motion_update(s, (int)floor(*turns * 4096) & 4095, *t);
+    const double at[2] = {turns, turns + speed * apart};
+    shaft_motion_reading_t pair[2];
+    for (int i = 0; i < 2; i++) pair[i] = (shaft_motion_reading_t){(int64_t)floor(at[i] * 4096) & 4095, t + llround(i * apart * 1e6)};
+    shaft_motion_update(s, pair);
+}
+
+/* Turns a shaft at a speed that changes evenly, and reads it in rounds. Returns the turns at the last reading. */
+static double turn(shaft_motion_t *s, double *turns, double from, double to, double seconds, double round, int64_t *t)
+{
+    double last = 0;
+    for (double done = 0; done < seconds; done += round) {
+        const double speed = from + (to - from) * done / seconds;
+        read_pair(s, *turns, speed, APART_S, *t);
+        last = *turns + speed * APART_S;
+        *turns += (speed + (to - from) * round / seconds / 2) * round;
+        *t += llround(round * 1e6);
     }
+    return last;
 }
 
 static void shaft_tests(void)
 {
-    const double periods[] = {0.003, 0.0065}; /* the usual cycle, and one with more than half a turn per sample */
-    for (int p = 0; p < 2; p++) {
+    /* One pair is enough for the speed, whatever the shaft did before, and also across the step from 4095 to 0. */
+    const double speeds[] = {0, 0.5, 5, 40, 108, 149, 150}, starts[] = {0, 0.3, 0.9999, 0.5};
+    for (int sign = -1; sign <= 1; sign += 2) {
+        for (int i = 0; i < 7; i++) {
+            for (int k = 0; k < 4; k++) {
+                shaft_motion_t s;
+                shaft_motion_reset(&s);
+                read_pair(&s, starts[k], sign * speeds[i], APART_S, 1000);
+                CHECK_NEAR(s.speed, sign * speeds[i], 0.15);
+                CHECK(s.turns == 0); /* the first pair is the start, not a movement */
+                s.speed = -sign * 400;
+                read_pair(&s, starts[k], sign * speeds[i], 0.00333, 21000);
+                CHECK_NEAR(s.speed, sign * speeds[i], 0.15);
+            }
+        }
+    }
+
+    /* The counted turns, in the slowest, the usual and the fastest rounds */
+    const double rounds[] = {0.05, 0.02, 0.01};
+    for (int i = 0; i < 3; i++) {
         shaft_motion_t s;
         shaft_motion_reset(&s);
         double turns = 0;
         int64_t t = 1000;
-        shaft_motion_update(&s, 0, t);
-        turn(&s, &turns, 0, 140, 0.3, periods[p], &t);
-        turn(&s, &turns, 140, 140, 1, periods[p], &t);
-        CHECK_NEAR(s.speed, 140, 1);
-        turn(&s, &turns, 140, -140, 0.6, periods[p], &t);
-        turn(&s, &turns, -140, -140, 1, periods[p], &t);
-        CHECK_NEAR(s.speed, -140, 1);
-        turn(&s, &turns, -140, 0, 0.3, periods[p], &t);
-        turn(&s, &turns, 0, 0, 0.3, periods[p], &t);
-        CHECK_NEAR(s.speed, 0, 0.1);
-        CHECK_NEAR(s.turns, turns, 0.01);
+        const double start = turn(&s, &turns, 0, 0, 0.1, rounds[i], &t);
+        turn(&s, &turns, 0, 150, 0.3, rounds[i], &t);
+        turn(&s, &turns, 150, 150, 1, rounds[i], &t);
+        CHECK_NEAR(s.speed, 150, 0.15);
+        turn(&s, &turns, 150, -150, 0.6, rounds[i], &t);
+        CHECK_NEAR(turn(&s, &turns, -150, -150, 1, rounds[i], &t) - start, s.turns, 0.01);
+        CHECK_NEAR(s.speed, -150, 0.15);
+
+        for (double gap = 0; gap < 4 * rounds[i] - 1e-9; gap += rounds[i]) {
+            turns -= 150 * rounds[i];
+            t += llround(rounds[i] * 1e6);
+        }
+        CHECK_NEAR(turn(&s, &turns, -150, -150, rounds[i], rounds[i], &t) - start, s.turns, 0.01);
+
+        const shaft_motion_t before = s;
+        read_pair(&s, turns, -150, 0.00334, t);
+        read_pair(&s, turns, -150, 0, t);
+        CHECK(s.speed == before.speed && s.turns == before.turns && s.time_us == before.time_us);
+
+        turn(&s, &turns, 0, 0, rounds[i], rounds[i], &t);
+        CHECK(s.speed == 0);
     }
-    /* The first sample is the start, not a movement. */
-    shaft_motion_t s;
-    shaft_motion_reset(&s);
-    shaft_motion_update(&s, 3000, 5000);
-    CHECK(s.turns == 0 && s.speed == 0);
-    shaft_motion_update(&s, 3000, 5000); /* the same time twice */
-    CHECK(s.turns == 0 && s.speed == 0);
 }
 
 static void mix_tests(void)

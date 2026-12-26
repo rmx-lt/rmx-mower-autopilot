@@ -42,12 +42,13 @@
 sim_shaft_t sim_shaft[3] = {{.full = 108, .deadband = 5, .inertia = 1}, {.full = 125, .deadband = 8, .inertia = 1}, {.full = 55, .deadband = 3, .inertia = 4}};
 double sim_battery_volts = 12.75;
 bool sim_bus_broken, sim_pwm_lost_power, sim_button, sim_sda_stuck;
-int sim_disturbed_writes, sim_bus_speed, sim_saves_while_moving;
+int sim_disturbed_writes, sim_failed_reads, sim_bus_speed, sim_saves_while_moving;
+int64_t sim_read_us[3][3];
 
 static int64_t s_us;
 static int s_output_enable = 1;
 
-/* ---- motors, 1 ms steps */
+/* ---- motors */
 
 static uint8_t s_pwm[256] = {[0] = 0x11};
 static const int s_forward[3] = {1, 0, 4}, s_backward[3] = {3, 2, 5};
@@ -199,11 +200,15 @@ void sim_run(double seconds)
             if (next < 0) break;
             give(next);
         }
-        s_us = (s_us / 1000 + 1) * 1000;
-        physics(0.001);
-        server_turn();
-        sim_gateway_step();
-        if (s_gateway_reader >= 0 && sim_gateway_waiting()) s_task[s_gateway_reader].wake = s_us;
+        int64_t next = (s_us / 1000 + 1) * 1000;
+        for (int i = 0; i < s_tasks; i++) if (s_task[i].wake < next) next = s_task[i].wake;
+        physics((next - s_us) * 1e-6);
+        s_us = next;
+        if (s_us % 1000 == 0) {
+            server_turn();
+            sim_gateway_step();
+            if (s_gateway_reader >= 0 && sim_gateway_waiting()) s_task[s_gateway_reader].wake = s_us;
+        }
         for (int i = 0; i < s_timers; i++) {
             if (!s_timer[i].at || s_timer[i].at > s_us) continue;
             s_timer[i].at = 0;
@@ -346,7 +351,7 @@ int gpio_get_level(int pin) { return pin == 35 ? !sim_button : 0; }
 /* ---- I2C: the hub, the PWM board on channel 1, the encoders on 6 (left), 7 (right) and 5 (blade) */
 
 struct sim_bus { int unused; } s_bus;
-struct sim_device { uint8_t address; } s_device[16];
+struct sim_device { uint8_t address; uint32_t speed; } s_device[16];
 static int s_devices;
 static uint8_t s_hub;
 
@@ -368,10 +373,22 @@ esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t bus, const i2c_devic
     sim_bus_speed = config->scl_speed_hz;
     *out = &s_device[next = (next + 1) % 16];
     (*out)->address = config->device_address;
+    (*out)->speed = config->scl_speed_hz;
     s_devices++;
     return ESP_OK;
 }
 esp_err_t i2c_master_bus_rm_device(i2c_master_dev_handle_t device) { s_devices--; return ESP_OK; }
+
+#define DRIVER_US 50 /* estimate: what ESP-IDF needs around one transfer */
+
+static void transfer(i2c_master_dev_handle_t device, size_t bytes, int conditions, int timeout_ms)
+{
+    CHECK(s_me >= 0);
+    if (sim_bus_broken) bytes = 1; /* nobody answers to the address */
+    const int64_t bits = 9 * bytes + conditions;
+    s_task[s_me].wake = s_us + (sim_sda_stuck ? timeout_ms * 1000 : bits * 1000000 / device->speed + DRIVER_US);
+    give(-1);
+}
 
 static void power_loss(void)
 {
@@ -384,6 +401,7 @@ static void power_loss(void)
 
 esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, int timeout_ms)
 {
+    transfer(device, 1 + size, 2, timeout_ms); /* start, stop */
     power_loss();
     if (sim_bus_broken || sim_sda_stuck) return ESP_FAIL;
     if (device->address == 0x70 && size == 1) {
@@ -404,18 +422,22 @@ esp_err_t i2c_master_transmit(i2c_master_dev_handle_t device, const uint8_t *dat
 
 esp_err_t i2c_master_transmit_receive(i2c_master_dev_handle_t device, const uint8_t *data, size_t size, uint8_t *out, size_t out_size, int timeout_ms)
 {
+    transfer(device, 1 + size + 1 + out_size, 3, timeout_ms); /* start, start again, stop */
     if (sim_bus_broken || sim_sda_stuck) return ESP_FAIL;
     if (device->address == 0x40 && s_hub == 1 << 1) {
         memcpy(out, &s_pwm[data[0]], out_size);
         return ESP_OK;
     }
     if (device->address != 0x36 || data[0] != 0x0C || out_size != 2) return ESP_FAIL;
-    double counts;
-    if (s_hub == 1 << 6) counts = sim_shaft[0].turns;
-    else if (s_hub == 1 << 7) counts = -sim_shaft[1].turns;
-    else if (s_hub == 1 << 5) counts = -sim_shaft[2].turns;
-    else return ESP_FAIL;
-    const int raw = (int64_t)floor(counts * 4096 + 1000) & 4095;
+    const int shaft = s_hub == 1 << 6 ? 0 : s_hub == 1 << 7 ? 1 : s_hub == 1 << 5 ? 2 : -1;
+    if (shaft < 0) return ESP_FAIL;
+    if (sim_failed_reads > 0) {
+        sim_failed_reads--;
+        return ESP_FAIL;
+    }
+    memmove(sim_read_us[shaft], &sim_read_us[shaft][1], 2 * sizeof(int64_t));
+    sim_read_us[shaft][2] = s_us;
+    const int raw = (int64_t)floor((shaft ? -1 : 1) * sim_shaft[shaft].turns * 4096 + 1000) & 4095;
     out[0] = raw >> 8;
     out[1] = raw & 0xFF;
     return ESP_OK;

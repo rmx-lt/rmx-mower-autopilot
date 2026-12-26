@@ -18,10 +18,9 @@
 #include "storage_settings.h"
 #include "wheel_control.h"
 
-#define CYCLE_MS 3
 #define COMMAND_LIFE_US 500000
 #define REOPEN_US 500000
-#define READ_TRIES 5 /* failed cycles in a row before the bus counts as failed */
+#define READ_TRIES 5 /* failed rounds in a row before the bus counts as failed */
 #define CORE 1
 
 static const char *TAG = "motion";
@@ -86,14 +85,21 @@ static void open_bus(int64_t now)
 
 static bool read_shafts(void)
 {
-    bool all = true;
+    shaft_motion_reading_t pair[MOTION_SHAFTS][2];
+    bool failed[MOTION_SHAFTS] = {false}, all = true;
+    for (int n = 0; n < 2; n++) {
+        for (int i = 0; i < MOTION_SHAFTS; i++) {
+            if (failed[i]) continue;
+            failed[i] = encoder_driver_read(i, &pair[i][n].angle) != ESP_OK;
+            pair[i][n].time_us = esp_timer_get_time();
+        }
+    }
     for (int i = 0; i < MOTION_SHAFTS; i++) {
-        uint16_t angle;
-        if (encoder_driver_read(i, &angle) == ESP_OK) {
-            shaft_motion_update(&s_shaft[i], angle, esp_timer_get_time());
-        } else {
+        if (failed[i]) {
             s_now.read_errors++;
             all = false;
+        } else {
+            shaft_motion_update(&s_shaft[i], pair[i]);
         }
         s_now.speed[i] = s_shaft[i].speed;
         s_now.turns[i] = s_shaft[i].turns;
@@ -191,7 +197,7 @@ static void cycle(int64_t now, float dt)
 
     const command_t command = take_command(now);
     if (command.clear_fault) {
-        s_now.cycle_max_ms = 0;
+        s_now.cycle_max_ms = s_now.round_max_ms = 0;
         /* After a fault, set the motor side up again: a PWM board that lost its power looks like a stall. */
         if (s_now.fault != MOTION_OK) s_now.bus_ready = false;
         s_now.fault = MOTION_OK;
@@ -228,11 +234,12 @@ static void run(void *arg)
         last = now;
         s_now.cycle_max_ms = fmaxf(s_now.cycle_max_ms, dt * 1000);
         cycle(now, dt);
+        s_now.round_max_ms = fmaxf(s_now.round_max_ms, (esp_timer_get_time() - now) * 1e-3f);
         portENTER_CRITICAL(&s_lock);
         s_shared = s_now;
         portEXIT_CRITICAL(&s_lock);
         esp_task_wdt_reset();
-        if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS(CYCLE_MS))) {
+        if (!xTaskDelayUntil(&wake, pdMS_TO_TICKS((int)(1000 / storage_settings_get(SETTING_ROUNDS_PER_S))))) {
             vTaskDelay(1); /* late: still give the idle task its time */
             wake = xTaskGetTickCount();
         }

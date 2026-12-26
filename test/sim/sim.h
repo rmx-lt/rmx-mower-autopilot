@@ -18,6 +18,8 @@ extern double sim_battery_volts; /* without load */
 extern bool sim_bus_broken, sim_pwm_lost_power, sim_button;
 extern bool sim_sda_stuck;       /* nine clock pulses free it */
 extern int sim_disturbed_writes; /* the next writes to the PWM board that fail */
+extern int sim_failed_reads;     /* the next encoder readings that fail */
+extern int64_t sim_read_us[3][3]; /* when each encoder was read, the last time at the end */
 extern int sim_bus_speed;
 extern int sim_saves_while_moving;
 extern char sim_wifi_name[33], sim_wifi_password[65]; /* of the open network */

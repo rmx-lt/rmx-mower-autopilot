@@ -138,6 +138,129 @@ static void send_certificate(const char *file)
 
 static bool all_off(void) { return sim_power(0) == 0 && sim_power(1) == 0 && sim_power(2) == 0; }
 
+/* Until the motion task waits for its next round, so that a round fails as a whole */
+static void end_round(void)
+{
+    const int64_t before = sim_read_us[MOTION_BLADE][2];
+    while (sim_read_us[MOTION_BLADE][2] == before || esp_timer_get_time() - sim_read_us[MOTION_BLADE][2] < 5000) sim_run(0.001);
+}
+
+#define PER_M (66 / (3.14159 * 0.30)) /* turns of a wheel motor for 1 m */
+
+static void motor_tests(void)
+{
+    motion_status_t m;
+
+    type("stop", 0.5);
+    type("status", 0.5);
+    SAID("read errors 0, longest cycle 20.0 ms, longest round 4.7 ms");
+
+    /* The bus carries little, and a pair is close enough for 150 turns per second. */
+    const struct { int rounds; double cycle; } rate[] = {{20, 50}, {100, 10}, {50, 20}};
+    for (int i = 0; i < 3; i++) {
+        char line[32];
+        snprintf(line, sizeof line, "set rounds_per_s %d", rate[i].rounds);
+        type(line, 0.5);
+        type("drive 0.6 0 2000 6", 3.5);
+        for (int k = 0; k < 200; k++) {
+            CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
+            CHECK_NEAR(sim_shaft[1].speed, 0.6 * PER_M, 1);
+            CHECK_NEAR(sim_shaft[2].speed, 2000 / 60.0, 1);
+            motion_read(&m);
+            for (int s = 0; s < 3; s++) CHECK_NEAR(m.speed[s], sim_shaft[s].speed, 0.5);
+            sim_run(0.01);
+        }
+        printf("%d rounds per second: longest cycle %.2f ms, longest round %.2f ms\n", rate[i].rounds, m.cycle_max_ms, m.round_max_ms);
+        CHECK_NEAR(m.cycle_max_ms, rate[i].cycle, 0.1);
+        CHECK_NEAR(m.round_max_ms, 7.34, 0.1);
+        for (int s = 0; s < 3; s++) {
+            const int64_t *t = sim_read_us[s];
+            const int64_t apart = t[2] - t[1] < t[1] - t[0] ? t[2] - t[1] : t[1] - t[0];
+            CHECK(apart > 2000 && apart < 3330);
+        }
+        sim_run(4);
+        SAID("PASS");
+    }
+
+    motion_read(&m);
+    double start[3];
+    for (int s = 0; s < 3; s++) start[s] = sim_shaft[s].turns - m.turns[s];
+    for (int sign = 1; sign >= -1; sign -= 2) {
+        type(sign > 0 ? "duty 100 100 100 5" : "duty -100 -100 -100 5", 4);
+        motion_read(&m);
+        for (int s = 0; s < 3; s++) CHECK(fabs(m.speed[s] - sim_shaft[s].speed) < 0.5 && m.speed[s] * sign > sim_shaft[s].full - 1);
+        sim_run(5);
+        motion_read(&m);
+        for (int s = 0; s < 3; s++) CHECK_NEAR(sim_shaft[s].turns - m.turns[s], start[s], 0.1);
+    }
+
+    /* One failed reading changes nothing, and four failed rounds are not a fault. */
+    type("drive 0.6 0 2000 20", 4);
+    end_round();
+    motion_read(&m);
+    const motion_status_t before = m;
+    sim_failed_reads = 1;
+    sim_run(0.02);
+    motion_read(&m);
+    CHECK(m.read_errors == before.read_errors + 1 && m.speed[0] == before.speed[0]);
+    for (int s = 0; s < 3; s++) CHECK_NEAR(sim_power(s), before.duty[s], 1);
+    end_round();
+    sim_failed_reads = 4 * 3;
+    sim_run(0.12);
+    motion_read(&m);
+    CHECK(sim_failed_reads == 0 && m.read_errors == before.read_errors + 13 && m.fault == MOTION_OK && m.bus_ready);
+    for (int s = 0; s < 3; s++) CHECK_NEAR(m.speed[s], sim_shaft[s].speed, 0.5);
+    CHECK_NEAR(sim_shaft[0].speed, 0.6 * PER_M, 1);
+
+    /* The fifth one is, and no motor starts by itself. */
+    end_round();
+    sim_failed_reads = 5 * 3;
+    sim_run(0.08);
+    CHECK(!all_off());
+    sim_run(0.03);
+    CHECK(all_off());
+    sim_run(3);
+    SAID("(i2c)");
+    CHECK(all_off());
+
+    type("duty 50 50 50 5", 2);
+    end_round();
+    sim_disturbed_writes = 2;
+    sim_run(0.03);
+    CHECK(all_off());
+    sim_run(3);
+    SAID("(i2c)");
+
+    /* A device holds the bus: each transfer waits for its time limit. */
+    type("duty 50 50 50 5", 2);
+    sim_sda_stuck = true;
+    sim_run(0.1);
+    CHECK(all_off());
+    sim_run(3);
+    SAID("(i2c)");
+
+    type("duty 100 100 100 5", 2);
+    type("stop", 0.05);
+    CHECK(all_off());
+    sim_run(3);
+
+    /* Every second round fails, and the wheels stop suddenly: no turns are guessed, so the stall is seen. */
+    type("duty 100 100 0 5", 2);
+    sim_shaft[0].blocked = sim_shaft[1].blocked = true;
+    for (int i = 0; i < 5; i++) {
+        end_round();
+        sim_failed_reads = 3;
+        sim_run(0.04);
+    }
+    motion_read(&m);
+    CHECK_NEAR(m.speed[0], 0, 0.1);
+    CHECK_NEAR(m.speed[1], 0, 0.1);
+    sim_run(1);
+    SAID("motor_stall");
+    CHECK(all_off());
+    sim_shaft[0].blocked = sim_shaft[1].blocked = false;
+}
+
 static void run_all_sequences(void)
 {
     const test_sequence_t *q;
@@ -527,13 +650,13 @@ static void link_tests(void)
     sim_clear();
     CHECK(sim_link_open(NULL));
     HEARD("CLOSE 4001 replaced");
-    sim_run(0.01);
+    sim_run(0.03);
     CHECK(all_off());
     command("manual_start\"");
     HEARD("\"ok\":true");
     steer(0.2, 0, 0.5);
     sim_link_leave();
-    sim_run(0.01);
+    sim_run(0.03);
     CHECK(all_off());
     CHECK(sim_link_open(NULL));
 
@@ -2592,7 +2715,7 @@ static void stream_tests(void)
     /* The setpoints stop: so do the wheels, as without a stream. */
     sim_clear();
     double seconds = time_to_stop();
-    CHECK(seconds >= 0.25 && seconds <= 0.33); /* the last setpoint is 0.1 s old */
+    CHECK(seconds >= 0.25 && seconds <= 0.35); /* the last setpoint is 0.1 s old */
     sim_run(0.1);
     HEARD("\"event\":\"drive_timeout\"");
     steer(0.2, 0, 1);
@@ -2608,12 +2731,12 @@ static void stream_tests(void)
     steer(0.2, 0, 6);
     CHECK(!heard("\"event\"") && !all_off() && follow_stream(CONTROL_LINK, "big", &samples) >= 29);
     seconds = time_to_stop();
-    CHECK(seconds >= 0.25 && seconds <= 0.33);
+    CHECK(seconds >= 0.25 && seconds <= 0.35);
     steer(0.2, 0, 1);
     sim_client_alive = false;
     sim_send_blocks = true;
     seconds = time_to_stop();
-    CHECK(seconds <= 0.33);
+    CHECK(seconds <= 0.35);
     sim_client_alive = true;
     sim_send_blocks = false;
     sim_internet_dead = false;
@@ -3543,7 +3666,7 @@ int main(int count, char **arguments)
     sim_run(1);
     SAID("motor side ready");
     SAID("Type help");
-    CHECK(sim_bus_speed == 400000);
+    CHECK(sim_bus_speed == 100000);
     CHECK(all_off());
 
     /* A second init changes nothing. */
@@ -3596,6 +3719,7 @@ int main(int count, char **arguments)
     if (only[0]) { /* takes long, so it runs beside the others */
         if (strcmp(only, "internet") == 0) internet_tests();
         else if (strcmp(only, "first_code") == 0) first_code_tests();
+        else if (strcmp(only, "motors") == 0) motor_tests();
         else if (strcmp(only, "lost_answer") == 0) lost_answer_tests();
         else if (strcmp(only, "enrollment") == 0) enrollment_tests();
         else if (strcmp(only, "server") == 0) server_tests();

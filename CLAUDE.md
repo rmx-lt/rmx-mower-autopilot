@@ -4,7 +4,7 @@ Project-wide agent rules live in the meta repo's [CLAUDE.md](https://github.com/
 
 ## Firmware
 
-The design is `.espstack/architecture/`: the brief (requirements first), the manifest, and the generated diagrams. Change it with the espstack plugin (`esp-mode`, playbook `arch-change`) before the code. Code never cites a requirement ID.
+The design is `.espstack/architecture/`: the brief (requirements first) and the manifest. Change it with the espstack plugin (`esp-mode`, playbook `arch-change`) before the code. Code never cites a requirement ID.
 
 The first architecture covers the epic https://github.com/rmx-lt/rmx-mower-autopilot/issues/26. Each later epic adds its own requirements and components.
 

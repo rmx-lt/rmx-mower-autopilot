@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: motor_output_driver
-subsystem: motor_output
 feature: motion
 layer: drivers
 description: The duty of each motor on the PWM board. The output enable is on only while a motor runs and new duties arrive, or its user holds it, and it goes off at the start of a crash.

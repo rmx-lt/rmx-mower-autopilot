@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: monitor_task
-subsystem: control
 feature: control
 layer: product_functions
 description: "Takes the samples of the streams, 100 times per second. Its task exists only while a stream runs."

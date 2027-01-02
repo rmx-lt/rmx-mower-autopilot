@@ -1,7 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "certificate_text.h"
-#include "connection_memory.h"
+#include "connection_memory_part.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
@@ -49,7 +49,7 @@ static esp_err_t shake_hands(esp_tls_t *tls, int socket, int64_t end_us)
 static esp_err_t open_connection(httpd_handle_t server, int socket, int wait_ms)
 {
     const int64_t start = esp_timer_get_time();
-    esp_err_t err = certificate_text_init();
+    esp_err_t err = certificate_init();
     if (err != ESP_OK) return err;
     char *text = certificate_text_read();
     if (!text) {
@@ -88,11 +88,11 @@ esp_err_t link_encryption_start(httpd_handle_t server, int socket, int wait_ms)
 {
     esp_err_t err = connection_memory_init();
     if (err != ESP_OK) return err;
-    if (!connection_memory_take(CONNECTION_MEMORY_LINK)) {
+    if (!connection_memory_part_take(CONNECTION_MEMORY_LINK)) {
         ESP_LOGW(TAG, "a connection is refused: not enough memory");
         return ESP_ERR_NO_MEM;
     }
     err = open_connection(server, socket, wait_ms);
-    connection_memory_release(CONNECTION_MEMORY_LINK);
+    connection_memory_part_release(CONNECTION_MEMORY_LINK);
     return err;
 }

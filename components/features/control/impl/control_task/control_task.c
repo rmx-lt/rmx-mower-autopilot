@@ -5,9 +5,9 @@
 #include "axle_position.h"
 #include "battery_last.h"
 #include "battery_now.h"
-#include "certificate.h"
+#include "certificate_until.h"
 #include "certificate_edit.h"
-#include "control.h"
+#include "control_side.h"
 #include "control_borrow.h"
 #include "control_catalogue.h"
 #include "control_connection.h"
@@ -17,7 +17,7 @@
 #include "control_receive.h"
 #include "control_start.h"
 #include "corrections.h"
-#include "crash_report.h"
+#include "crash_report_state.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_log.h"
@@ -30,8 +30,8 @@
 #include "gateway_link_power.h"
 #include "gateway_link_version.h"
 #include "geometry.h"
-#include "gnss.h"
-#include "internet.h"
+#include "gnss_position.h"
+#include "internet_status.h"
 #include "internet_clock.h"
 #include "internet_motors.h"
 #include "kept_text.h"
@@ -47,7 +47,7 @@
 #include "storage_list.h"
 #include "storage_settings.h"
 #include "system_meter.h"
-#include "update.h"
+#include "update_order.h"
 
 #define TICK_MS 20
 #define TICKS_PER_TELEMETRY 10
@@ -153,7 +153,7 @@ static shown_t show(void)
     now.control = s_mode.control;
     now.fault = s_fault.code;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) now.limit[i] = limit(i);
-    now.cert_until = certificate_until();
+    now.cert_until = certificate_until_read();
     now.new_certs = s_new_certs;
     strcpy(now.previous, s_update.previous);
     return now;
@@ -172,7 +172,7 @@ static void send_state(control_side_t only)
         .control = control[s_mode.control],
         .fault = s_fault.code,
         .fault_text = s_fault.text,
-        .cert_until = certificate_until(),
+        .cert_until = certificate_until_read(),
     };
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) state.limit[i] = limit(i);
     send(only, "state", control_message_write_state(&state, clock_now()));
@@ -180,7 +180,7 @@ static void send_state(control_side_t only)
 
 static void send_changes(void)
 {
-    update_read(&s_update);
+    update_order_read(&s_update);
     const shown_t now = show();
     if (memcmp(&now, &s_shown, sizeof now) == 0) return;
     s_shown = now;
@@ -203,7 +203,7 @@ static void follow_position(void)
     axle_position_roll(&s_axle, &size, wheels[0], wheels[1], before ? (now - before) * 1e-6f : 0);
     before = now;
     gnss_position_t p;
-    gnss_read(&p);
+    gnss_position_read(&p);
     if (p.reading == s_position.reading) return;
     axle_position_look(&s_axle, &size, p.direction);
     p.direction = isfinite(p.latitude) ? s_axle.heading : NAN;
@@ -264,7 +264,7 @@ static double signal(int dbm) { return dbm ? dbm : NAN; }
 static void measure_network(double out[METRIC_TABLE_METRICS])
 {
     internet_status_t internet;
-    internet_read(&internet);
+    internet_status_read(&internet);
     out[METRIC_TABLE_SIGNAL] = signal(internet.signal_dbm);
     out[METRIC_TABLE_SENT] = internet.sent;
     out[METRIC_TABLE_RECEIVED] = internet.received;
@@ -417,7 +417,7 @@ static const char *move(control_side_t side, mower_mode_command_t command, const
         *text = s_fault.text;
         return s_fault.code;
     }
-    if (command == MOWER_MODE_STOP) update_cancel();
+    if (command == MOWER_MODE_STOP) update_order_cancel();
     const mower_mode_kind_t before = s_mode.mode;
     const mower_mode_result_t result = mower_mode_obey(&s_mode, side, command);
     if (command == MOWER_MODE_STOP || s_mode.mode != before) motion_stop();
@@ -452,7 +452,7 @@ static const char *take_certificate(const control_message_command_t *c, const ch
     const esp_err_t err = certificate_edit_save(&s_new_cert, text);
     if (err != ESP_OK) return err == ESP_ERR_INVALID_ARG ? "bad_cert" : "failed";
     s_new_certs++;
-    *result = (control_message_result_t){.key = "cert_until", .number = certificate_until()};
+    *result = (control_message_result_t){.key = "cert_until", .number = certificate_until_read()};
     return NULL;
 }
 
@@ -479,7 +479,7 @@ static char *write_status(void)
     control_connection_t wifi = {0};
     if (s_connection[CONTROL_LINK]) s_connection[CONTROL_LINK](&wifi);
     gnss_position_t position;
-    gnss_read(&position);
+    gnss_position_read(&position);
     const control_message_status_t status = {
         .uptime = esp_timer_get_time() / 1000000,
         .reset = system_meter_ioctl_reset(),
@@ -488,7 +488,7 @@ static char *write_status(void)
         .load = {s_meter->load[0], s_meter->load[1]},
         .gateway = gateway_link_version_read(version) ? version : NULL,
         .log_level = control_message_level(logbook_level_read()),
-        .crash_report = crash_report_exists(),
+        .crash_report = crash_report_state_exists(),
         .motors = part(s_motion.bus_ready),
         .gnss = part(position.answers),
         .gateway_board = part(power != GATEWAY_LINK_POWER_UNKNOWN),
@@ -520,7 +520,7 @@ static char *write_memory(void)
 static char *write_network(void)
 {
     internet_status_t internet;
-    internet_read(&internet);
+    internet_status_read(&internet);
     corrections_status_t ntrip;
     corrections_read(&ntrip);
     control_connection_t server = {0}, wifi = {0};
@@ -561,14 +561,14 @@ static const char *start_update(const control_message_command_t *c, const char *
     }
     if (strcmp(c->version, esp_app_get_description()->version) == 0) return "same_version";
     internet_status_t internet;
-    internet_read(&internet);
+    internet_status_read(&internet);
     if (internet.signal_dbm && internet.signal_dbm < UPDATE_SIGNAL_DBM) return "low_signal";
     motion_stop();
     update_order_t order = {.size = c->size};
     strcpy(order.id, c->id);
     strcpy(order.version, c->version);
     strcpy(order.file, c->file);
-    update_begin(&order);
+    update_order_begin(&order);
     result->accepted = true;
     return NULL;
 }
@@ -623,7 +623,7 @@ static const char *refuse(control_side_t side, const control_message_command_t *
         if (!now) return "no_clock";
         if (now > c->expires_at) return "expired";
     }
-    update_read(&s_update);
+    update_order_read(&s_update);
     if (s_update.busy && !may_run_during_update(c->kind)) return "busy";
     switch (mower_mode_allows(&s_mode, side, c->rule.modes, c->rule.without_control)) {
     case MOWER_MODE_NOT_IN_CONTROL: return "not_in_control";
@@ -715,8 +715,8 @@ static void answer_update(control_message_result_t result)
 
 static void follow_update(void)
 {
-    update_motors_set(shafts_stand());
-    update_read(&s_update);
+    update_order_motors_set(shafts_stand());
+    update_order_read(&s_update);
     if (!s_update.ended) return;
     if (!s_update_told && s_send[CONTROL_SERVER]) {
         const control_message_update_t done = {esp_app_get_description()->version, s_update.previous, esp_ota_get_running_partition()->label};
@@ -725,7 +725,7 @@ static void follow_update(void)
         s_update_told = true;
     }
     if (!s_update_told || s_mode.mode == MOWER_MODE_MANUAL || s_mode.test != MOWER_MODE_NO_TEST || !motors_off()) return;
-    update_close();
+    update_order_close();
     s_update_told = false;
 }
 
@@ -832,22 +832,13 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size, unsigned mo
     esp_err_t err = certificate_init(); /* first: it can make a key, and the battery then uses the ADC for good */
     if (err == ESP_OK) err = motion_init();
     if (err == ESP_OK) err = battery_last_init();
-    if (err == ESP_OK) err = battery_now_init();
     if (err == ESP_OK) err = gnss_init();
     if (err == ESP_OK) err = geometry_init();
-    if (err == ESP_OK) err = internet_motors_init();
-    if (err == ESP_OK) err = storage_settings_init();
-    if (err == ESP_OK) err = storage_edit_init();
-    if (err == ESP_OK) err = storage_list_init();
-    if (err == ESP_OK) err = storage_boot_init();
-    if (err == ESP_OK) err = storage_fill_init();
-    if (err == ESP_OK) err = storage_caster_edit_init();
-    if (err == ESP_OK) err = gateway_link_power_init();
-    if (err == ESP_OK) err = gateway_link_version_init();
-    if (err == ESP_OK) err = certificate_edit_init();
     if (err == ESP_OK) err = internet_init();
+    if (err == ESP_OK) err = storage_init();
+    if (err == ESP_OK) err = gateway_link_init();
     if (err == ESP_OK) err = corrections_init();
-    if (err == ESP_OK) err = logbook_level_init();
+    if (err == ESP_OK) err = logbook_init();
     if (err == ESP_OK) err = crash_report_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = update_init();
@@ -857,7 +848,7 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size, unsigned mo
     if (!s_remembered) s_remembered = calloc(REMEMBERED, sizeof *s_remembered);
     if (!s_mutex || !s_remembered) return ESP_ERR_NO_MEM;
     for (int i = 0; i < CONTROL_MESSAGE_LIMITS; i++) s_new_limit[i] = -1;
-    update_read(&s_update);
+    update_order_read(&s_update);
     if (s_update.id[0]) answer_update((control_message_result_t){.accepted = true}); /* the server can send the command again */
     s_shown = show();
     if (!s_waiting) {
@@ -869,14 +860,6 @@ esp_err_t control_start_init(unsigned priority, uint32_t stack_size, unsigned mo
 }
 
 esp_err_t control_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
-
-esp_err_t control_receive_init(void) { return control_init(); }
-
-esp_err_t control_connection_init(void) { return control_init(); }
-
-esp_err_t control_catalogue_init(void) { return control_init(); }
-
-esp_err_t control_event_init(void) { return control_init(); }
 
 char *control_event_read(uint32_t *number)
 {
@@ -907,7 +890,7 @@ void control_connection_watch(control_side_t side, control_connection_read_t rea
     unlock();
 }
 
-void control_open(control_side_t side, control_send_t send_message, control_wake_t wake)
+void control_side_open(control_side_t side, control_send_t send_message, control_wake_t wake)
 {
     lock();
     s_send[side] = send_message;
@@ -921,7 +904,7 @@ void control_open(control_side_t side, control_send_t send_message, control_wake
     unlock();
 }
 
-void control_close(control_side_t side)
+void control_side_close(control_side_t side)
 {
     lock();
     s_send[side] = NULL;
@@ -961,14 +944,10 @@ void control_receive_message(control_side_t side, const char *type, const char *
     unlock();
 }
 
-esp_err_t control_local_init(void) { return control_init(); }
-
-esp_err_t control_borrow_init(void) { return control_init(); }
-
 bool control_borrow_take(void)
 {
     lock();
-    update_read(&s_update);
+    update_order_read(&s_update);
     const bool taken = !s_update.busy && mower_mode_lend(&s_mode);
     unlock();
     return taken;

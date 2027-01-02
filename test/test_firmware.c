@@ -4,18 +4,18 @@
 #include <time.h>
 #include "battery.h"
 #include "battery_last.h"
-#include "certificate.h"
+#include "certificate_until.h"
 #include "certificate_edit.h"
 #include "certificate_name.h"
 #include "certificate_new.h"
 #include "certificate_text.h"
 #include "cJSON.h"
 #include "check.h"
-#include "control.h"
+#include "control_side.h"
 #include "certificate_login.h"
 #include "control_receive.h"
 #include "control_borrow.h"
-#include "crash_report.h"
+#include "crash_report_state.h"
 #include "psa/crypto.h"
 #include "control_local.h"
 #include "control_start.h"
@@ -30,7 +30,7 @@
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "gnss.h"
+#include "gnss_position.h"
 #include "gnss_correction.h"
 #include "gnss_gga.h"
 #include "gnss_start.h"
@@ -40,7 +40,7 @@
 #include "gateway_link_radio.h"
 #include "gateway_link_start.h"
 #include "gateway_link_version.h"
-#include "internet.h"
+#include "internet_status.h"
 #include "internet_clock.h"
 #include "internet_pause.h"
 #include "internet_start.h"
@@ -749,7 +749,7 @@ static void bus_record_tests(void)
 
 static void bus_tests(void)
 {
-    CHECK(motion_silence_init() == ESP_OK && motion_report_init() == ESP_OK);
+    CHECK(motion_init() == ESP_OK && motion_report_init() == ESP_OK);
     bus_tolerance_tests();
     bus_certainty_tests();
     bus_record_tests();
@@ -807,7 +807,7 @@ static void certificate_tests(void)
 {
     char name[CERTIFICATE_NAME_SIZE];
     /* Older firmware stored it in another place. No command over USB changes it. */
-    CHECK(certificate_until() == 2087901296 && sim_has_old_certificate());
+    CHECK(certificate_until_read() == 2087901296 && sim_has_old_certificate());
     certificate_name_read(name);
     CHECK(strcmp(name, "mower-01.direct.rmx.lt") == 0);
     type("cert", 1);
@@ -857,7 +857,7 @@ static void link_certificate_tests(void)
     send_certificate("next");
     HEARD("\"error\":\"failed\"");
     sim_flash_full = false;
-    CHECK(certificate_until() == 2087901296);
+    CHECK(certificate_until_read() == 2087901296);
 
     /* Only in idle and fault, and not while a test over USB runs */
     command("manual_start\"");
@@ -1284,7 +1284,7 @@ static gnss_position_t position(double seconds)
 {
     gnss_position_t p;
     sim_run(seconds);
-    gnss_read(&p);
+    gnss_position_read(&p);
     return p;
 }
 
@@ -1431,7 +1431,7 @@ static void position_report_tests(void)
 static bool is_online(void)
 {
     internet_status_t status;
-    internet_read(&status);
+    internet_status_read(&status);
     return status.online;
 }
 
@@ -1443,7 +1443,7 @@ static void wait_online(int seconds)
 
 static void internet_tests(void)
 {
-    CHECK(internet_start_init(1, 1, 1, 1) == ESP_OK && internet_init() == ESP_OK && internet_pause_init() == ESP_OK);
+    CHECK(internet_start_init(1, 1, 1, 1) == ESP_OK && internet_init() == ESP_OK && internet_init() == ESP_OK);
     wait_online(30);
     CHECK(sim_sessions == 1 && internet_clock_init() == ESP_OK);
     SAID("the clock is set");
@@ -1522,7 +1522,7 @@ static void internet_tests(void)
     SAID("the repair waits until the motors stand");
     CHECK(sim_power(2) != 0 && sim_dials == dials + 1 && sim_sessions == sessions && sim_radio_steps == steps);
     internet_status_t status;
-    internet_read(&status);
+    internet_status_read(&status);
     CHECK(strcmp(status.error, "waits until the motors stand") == 0);
     sim_internet = true;
     type("stop", 1);
@@ -1597,7 +1597,7 @@ static void open_code(void)
 static void expect_login(const char *file, uint32_t until)
 {
     char *now = certificate_text_read(), *wanted = read_certificate(file);
-    CHECK(now && strcmp(now, wanted) == 0 && certificate_until() == until);
+    CHECK(now && strcmp(now, wanted) == 0 && certificate_until_read() == until);
     free(now);
     free(wanted);
 }
@@ -1605,7 +1605,7 @@ static void expect_login(const char *file, uint32_t until)
 static void first_code_tests(void)
 {
     /* The network is open without a certificate, and the page has only one address. */
-    CHECK(strcmp(sim_page_network, "ap1") == 0 && !certificate_text_read() && certificate_until() == 0 && !sim_link_open(NULL));
+    CHECK(strcmp(sim_page_network, "ap1") == 0 && !certificate_text_read() && certificate_until_read() == 0 && !sim_link_open(NULL));
     CHECK(sim_page(HTTP_POST, "/") == 405 && sim_page(HTTP_GET, "/link") == 404 && sim_page(HTTP_GET, "/index.html") == 404);
     SHOWS("Waiting for the internet");
     SHOWS("The mower has no internet");
@@ -1747,7 +1747,7 @@ static void good_certificate_tests(void)
     sim_server_name = "mower-01";
     sim_server_lost = 1; /* and the first answer with them is lost */
     sim_run(16);
-    CHECK(sim_power(0) == 50 && certificate_until() == 0);
+    CHECK(sim_power(0) == 50 && certificate_until_read() == 0);
     sim_run(30);
     expect_login("mower", 2087901296);
     CHECK(sim_saves_while_moving == 0);
@@ -1909,7 +1909,7 @@ static void ntrip_settings_tests(void)
     storage_caster_t c;
     char long_text[66] = {0};
     memset(long_text, 'x', 65);
-    CHECK(storage_caster_init() == ESP_OK && storage_caster_edit_init() == ESP_OK && !storage_caster_get(&c));
+    CHECK(storage_init() == ESP_OK && !storage_caster_get(&c));
     wait_online(30);
     log_in();
     order("ntrip_clear\"");
@@ -2052,10 +2052,10 @@ static void corrections_tests(void)
         sim_gnss_corrections = sim_caster_corrections;
         gnss_position_t p;
         sim_run(1.5 + i * 0.013);
-        gnss_read(&p);
+        gnss_position_read(&p);
         CHECK(!p.answers);
         sim_run(2.5);
-        gnss_read(&p);
+        gnss_position_read(&p);
         CHECK(p.answers && sim_gnss_refused == 1);
     }
     CHECK(sim_caster_tries == 1);
@@ -2067,10 +2067,10 @@ static void corrections_tests(void)
         sim_gnss_sum = sim_caster_sum;
         sim_gnss_corrections = sim_caster_corrections;
         sim_run(0.5 + i * 0.013);
-        gnss_read(&p);
+        gnss_position_read(&p);
         const unsigned reading = p.reading;
         sim_run(0.3);
-        gnss_read(&p);
+        gnss_position_read(&p);
         CHECK(p.answers && p.reading >= reading + 2 && sim_gnss_refused == 1);
         sim_run(1);
     }
@@ -2354,7 +2354,7 @@ static void server_drive_tests(void)
     /* Without a clock, the age of a setpoint is not known. The real server cannot reach the mower then. */
     double now;
     CHECK(!internet_clock_read(&now));
-    control_open(CONTROL_SERVER, ignore, NULL);
+    control_side_open(CONTROL_SERVER, ignore, NULL);
     control_receive_message(CONTROL_SERVER, "cmd", "{\"id\":\"early\",\"cmd\":\"manual_start\"}");
     for (int i = 0; i < 5; i++) {
         char text[96];
@@ -2364,7 +2364,7 @@ static void server_drive_tests(void)
         CHECK(all_off());
     }
     control_receive_message(CONTROL_SERVER, "cmd", "{\"id\":\"early-2\",\"cmd\":\"stop\"}");
-    control_close(CONTROL_SERVER);
+    control_side_close(CONTROL_SERVER);
     wait_online(30);
     log_in();
     CHECK(sim_link_open(NULL));
@@ -3400,7 +3400,7 @@ static void log_tests(void)
     CHECK(!logged("too late") && !logged("only a warning"));
 
     /* Mistakes of a programmer: each secret in free text, in JSON, and at the end of a line that is too long */
-    CHECK(logbook_start_init() == ESP_OK && logbook_secret_init() == ESP_OK);
+    CHECK(logbook_start_init() == ESP_OK && logbook_init() == ESP_OK);
     static const char *const secret[] = {"a-test-password", "surveyor7", "corr3ct horse", "c3VydmV5b3I3OmNvcnIzY3QgaG9yc2U=", "BCDF-GHJK", "7f3kQm2vXr9TzLp4WbNc8YhSd6JgEa1u", "490154203237518"};
     logbook_secret_set(LOGBOOK_NTRIP_USER, "an old name");
     logbook_secret_set(LOGBOOK_NTRIP_USER, secret[1]);
@@ -3581,7 +3581,7 @@ static void refused(const char *request, const char *id, const char *code)
     CHECK(size == 0);
 }
 
-static bool has_report(void) { return crash_report_exists() && sim_report[0] != 0xFF; }
+static bool has_report(void) { return crash_report_state_exists() && sim_report[0] != 0xFF; }
 
 static void end_at_crash(const char *details)
 {
@@ -3655,7 +3655,7 @@ static void crash_tests(void)
     order("stop\"");
     order("manual_stop\"");
     sim_run(2);
-    CHECK(!has_report() && !crash_report_exists() && sim_report[REPORT - 1] == 0xFF);
+    CHECK(!has_report() && !crash_report_state_exists() && sim_report[REPORT - 1] == 0xFF);
     order("status\"");
     ANSWERED("\"crash_report\":false");
     snprintf(request, sizeof request, "{\"request_id\":\"e4\",\"sha256\":\"%s\",\"chunk\":0}", sha256);
@@ -3684,7 +3684,7 @@ static void crash_tests(void)
 
 static void damaged_crash_tests(void)
 {
-    CHECK(!crash_report_exists() && sim_report[0] == 0xFF && sim_report[REPORT - 1] == 0xFF);
+    CHECK(!crash_report_state_exists() && sim_report[0] == 0xFF && sim_report[REPORT - 1] == 0xFF);
     wait_online(30);
     log_in();
     sim_run(3);
@@ -4084,8 +4084,8 @@ static void restart_tests(void)
 
 static void gateway_tests(void)
 {
-    CHECK(gateway_link_start_init(1, 1) == ESP_OK && gateway_link_version_init() == ESP_OK && gateway_link_power_init() == ESP_OK);
-    CHECK(gateway_link_power_key_init() == ESP_OK && gateway_link_radio_init() == ESP_OK && gateway_link_data_init() == ESP_OK && modem_test_init() == ESP_OK);
+    CHECK(gateway_link_start_init(1, 1) == ESP_OK && gateway_link_init() == ESP_OK && gateway_link_init() == ESP_OK);
+    CHECK(modem_test_init() == ESP_OK);
     type("status", 0.1);
     SAID("gateway board: rmx-mower-gateway,1.0.0,14d02ee, modem: on");
 
@@ -4204,17 +4204,16 @@ int main(int count, char **arguments)
     CHECK(all_off());
 
     /* A second init changes nothing. */
-    CHECK(motion_start_init(1, 1) == ESP_OK && motion_init() == ESP_OK && motion_duty_init() == ESP_OK && drive_test_init(1, 1) == ESP_OK && battery_init() == ESP_OK);
-    CHECK(storage_settings_init() == ESP_OK && storage_edit_init() == ESP_OK && storage_list_init() == ESP_OK && storage_log_init() == ESP_OK);
+    CHECK(motion_start_init(1, 1) == ESP_OK && motion_init() == ESP_OK && motion_init() == ESP_OK && drive_test_init(1, 1) == ESP_OK);
+    CHECK(storage_init() == ESP_OK && storage_init() == ESP_OK);
 
-    CHECK(control_start_init(1, 1, 1, 1) == ESP_OK && control_init() == ESP_OK && control_local_init() == ESP_OK && battery_last_init() == ESP_OK);
-    CHECK(storage_boot_init() == ESP_OK && storage_boot_count() == (strcmp(only, "events_restart") == 0 || strcmp(only, "crash_update_restart") == 0 ? 2 : 1));
-    CHECK(storage_password_init() == ESP_OK && storage_password_edit_init() == ESP_OK && storage_certificate_init() == ESP_OK);
-    CHECK(certificate_init() == ESP_OK && certificate_edit_init() == ESP_OK && certificate_name_init() == ESP_OK && certificate_text_init() == ESP_OK);
-    CHECK(certificate_new_init() == ESP_OK && storage_identity_init() == ESP_OK && control_borrow_init() == ESP_OK);
-    CHECK(corrections_start_init(1, 1) == ESP_OK && corrections_init() == ESP_OK && gnss_gga_init() == ESP_OK && gnss_correction_init() == ESP_OK);
-    CHECK(enrollment_start_init(1, 1) == ESP_OK && enrollment_page_init() == ESP_OK && enrollment_login_init() == ESP_OK);
-    CHECK(control_receive_init() == ESP_OK && certificate_login_init() == ESP_OK && server_link_start_init(1, 1, 1, 1) == ESP_OK && server_link_init() == ESP_OK);
+    CHECK(control_start_init(1, 1, 1, 1) == ESP_OK && control_init() == ESP_OK && control_init() == ESP_OK);
+    CHECK(battery_last_init() == ESP_OK && battery_last_init() == ESP_OK);
+    CHECK(storage_boot_count() == (strcmp(only, "events_restart") == 0 || strcmp(only, "crash_update_restart") == 0 ? 2 : 1));
+    CHECK(certificate_init() == ESP_OK && certificate_init() == ESP_OK);
+    CHECK(corrections_start_init(1, 1) == ESP_OK && corrections_init() == ESP_OK && gnss_init() == ESP_OK && gnss_init() == ESP_OK);
+    CHECK(enrollment_start_init(1, 1) == ESP_OK && enrollment_init() == ESP_OK && enrollment_init() == ESP_OK);
+    CHECK(server_link_start_init(1, 1, 1, 1) == ESP_OK && server_link_init() == ESP_OK);
 
     if (strcmp(only, "crash_update_restart") == 0) { /* the rest is for a first start */
         crash_update_restart_tests();

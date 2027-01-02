@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include "connection_memory.h"
+#include "connection_memory_part.h"
 #include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 
@@ -56,9 +56,9 @@ static int post(const char *path, const char *json, char *body, size_t body_size
 int server_request_post(const char *path, const char *json, char *body, size_t body_size, int *retry_after_s)
 {
     *retry_after_s = 0;
-    if (connection_memory_init() != ESP_OK || !connection_memory_take(CONNECTION_MEMORY_REQUEST)) return 0;
+    if (connection_memory_init() != ESP_OK || !connection_memory_part_take(CONNECTION_MEMORY_REQUEST)) return 0;
     const int status = post(path, json, body, body_size, retry_after_s);
-    connection_memory_release(CONNECTION_MEMORY_REQUEST);
+    connection_memory_part_release(CONNECTION_MEMORY_REQUEST);
     return status;
 }
 

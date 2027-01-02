@@ -14,7 +14,7 @@ uses:
   - gateway_link_power_key.h
   - gateway_link_radio.h
   - corrections.h
-  - internet.h
+  - internet_status.h
   - internet_clock.h
   - server_link.h
   - logbook_count.h
@@ -23,7 +23,7 @@ uses:
   - motion_silence.h
   - motion_report.h
   - battery.h
-  - gnss.h
+  - gnss_position.h
   - control_local.h
   - control_borrow.h
   - console_driver.h

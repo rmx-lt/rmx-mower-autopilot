@@ -2,7 +2,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
-#include "esp_err.h"
+#include "certificate.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,8 +14,6 @@ typedef struct {
     size_t size;
     int part, parts;
 } certificate_edit_t;
-
-esp_err_t certificate_edit_init(void);
 
 /* Part 1 starts again. False if the part is out of order or the text gets too long: then all parts are dropped. */
 bool certificate_edit_add(certificate_edit_t *edit, int part, int parts, const char *text);

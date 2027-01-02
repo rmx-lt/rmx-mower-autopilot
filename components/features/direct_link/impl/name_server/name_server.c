@@ -48,7 +48,7 @@ esp_err_t name_server_start(const char *interface)
     static bool started;
     static char name[NETIF_NAMESIZE];
     if (started) return ESP_OK;
-    const esp_err_t err = certificate_name_init();
+    const esp_err_t err = certificate_init();
     if (err != ESP_OK) return err;
     strlcpy(name, interface, sizeof name);
     started = tcpip_callback(listen_to_questions, name) == ERR_OK;

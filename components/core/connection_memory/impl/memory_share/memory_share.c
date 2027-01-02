@@ -1,5 +1,5 @@
 #include <stdint.h>
-#include "connection_memory.h"
+#include "connection_memory_part.h"
 #include "connection_memory_login.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
@@ -22,10 +22,8 @@ static bool s_login_wanted;
 
 esp_err_t connection_memory_init(void) { return ESP_OK; }
 
-esp_err_t connection_memory_login_init(void) { return ESP_OK; }
-
 /* One that starts counts with its whole size until its end, also when it has a part already. So the result is never too high. */
-bool connection_memory_take(connection_memory_kind_t kind)
+bool connection_memory_part_take(connection_memory_kind_t kind)
 {
     portENTER_CRITICAL(&s_lock);
     uint32_t needed = s_size[kind] + RESERVE;
@@ -39,7 +37,7 @@ bool connection_memory_take(connection_memory_kind_t kind)
     return fits;
 }
 
-void connection_memory_release(connection_memory_kind_t kind)
+void connection_memory_part_release(connection_memory_kind_t kind)
 {
     portENTER_CRITICAL(&s_lock);
     s_starts[kind] = false;

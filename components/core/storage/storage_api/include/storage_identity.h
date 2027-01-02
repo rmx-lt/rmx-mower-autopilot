@@ -1,6 +1,6 @@
 #pragma once
 
-#include "esp_err.h"
+#include "storage.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -9,8 +9,6 @@ extern "C" {
 /* What the server knows this mower by. In its own partition, together with the certificate of the link. */
 
 #define STORAGE_LOGIN_MAX 4096
-
-esp_err_t storage_identity_init(void);
 
 /* The private key in PEM format. The caller frees the texts, and never prints the key. NULL if none is stored. */
 char *storage_identity_get_key(void);

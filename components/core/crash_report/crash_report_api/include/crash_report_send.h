@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "esp_err.h"
+#include "crash_report.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,9 +16,6 @@ typedef struct {
     char task[17];
     char reason[201];
 } crash_report_send_info_t;
-
-/* ESP_ERR_INVALID_STATE before crash_report_start_init. */
-esp_err_t crash_report_send_init(void);
 
 /* The next three are for one task. NULL: there is no report. */
 const crash_report_send_info_t *crash_report_send_info(void);

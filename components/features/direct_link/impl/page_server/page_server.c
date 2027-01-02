@@ -22,7 +22,7 @@ static esp_err_t send_page(httpd_req_t *request)
 esp_err_t page_server_start(struct ifreq *network, unsigned priority)
 {
     if (s_server) return ESP_OK;
-    esp_err_t err = enrollment_page_init();
+    esp_err_t err = enrollment_init();
     if (err != ESP_OK) return err;
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.task_priority = priority;

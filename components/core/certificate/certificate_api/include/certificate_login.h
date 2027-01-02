@@ -2,7 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "esp_err.h"
+#include "certificate.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,8 +16,6 @@ typedef struct {
     char name[CERTIFICATE_LOGIN_NAME_SIZE]; /* of the mower */
     char *certificate, *key;          /* PEM. Never print them */
 } certificate_login_t;
-
-esp_err_t certificate_login_init(void);
 
 /* When it ends, in Unix time. 0: none is stored. */
 uint32_t certificate_login_until(void);

@@ -125,10 +125,8 @@ static void end_round(void)
 
 esp_err_t modem_test_init(void)
 {
-    esp_err_t err = gateway_link_data_init();
-    if (err == ESP_OK) err = gateway_link_power_init();
-    if (err == ESP_OK) err = gateway_link_power_key_init();
-    if (err == ESP_OK) err = internet_pause_init();
+    esp_err_t err = gateway_link_init();
+    if (err == ESP_OK) err = internet_init();
     return err;
 }
 

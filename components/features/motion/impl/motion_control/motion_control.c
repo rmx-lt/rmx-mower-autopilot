@@ -527,7 +527,7 @@ static void run(void *arg)
 esp_err_t motion_start_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
-    esp_err_t err = storage_settings_init();
+    esp_err_t err = storage_init();
     if (err == ESP_OK) err = geometry_init();
     if (err != ESP_OK) return err;
     return xTaskCreatePinnedToCore(run, "motion", stack_size, NULL, priority, &s_task, CORE) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
@@ -535,9 +535,6 @@ esp_err_t motion_start_init(unsigned priority, uint32_t stack_size)
 
 esp_err_t motion_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
-esp_err_t motion_duty_init(void) { return motion_init(); }
-
-esp_err_t motion_silence_init(void) { return motion_init(); }
 static void command(motion_mode_t mode, float a, float b, float blade)
 {
     const int64_t now = esp_timer_get_time();

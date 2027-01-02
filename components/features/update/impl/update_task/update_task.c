@@ -12,7 +12,7 @@
 #include "storage_boot.h"
 #include "storage_firmware.h"
 #include "storage_update.h"
-#include "update.h"
+#include "update_order.h"
 #include "update_link.h"
 #include "update_start.h"
 
@@ -234,8 +234,7 @@ static void run(void *arg)
 esp_err_t update_start_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
-    esp_err_t err = storage_boot_init();
-    if (err == ESP_OK) err = storage_update_init();
+    esp_err_t err = storage_init();
     if (err == ESP_OK) err = storage_firmware_init();
     if (err != ESP_OK) return err;
     if (!s_mutex) s_mutex = xSemaphoreCreateMutex();
@@ -249,7 +248,7 @@ esp_err_t update_start_init(unsigned priority, uint32_t stack_size)
 
 esp_err_t update_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
-void update_begin(const update_order_t *order)
+void update_order_begin(const update_order_t *order)
 {
     lock();
     s_order = *order;
@@ -262,21 +261,21 @@ void update_begin(const update_order_t *order)
     unlock();
 }
 
-void update_cancel(void)
+void update_order_cancel(void)
 {
     lock();
     if (s_phase == ORDERED || s_phase == WORKS) s_cancelled = true;
     unlock();
 }
 
-void update_motors_set(bool standing)
+void update_order_motors_set(bool standing)
 {
     lock();
     s_standing = standing;
     unlock();
 }
 
-void update_read(update_status_t *out)
+void update_order_read(update_status_t *out)
 {
     lock();
     *out = (update_status_t){.ended = s_phase == ENDED, .error = s_result.error, .text = s_result.text};
@@ -286,7 +285,7 @@ void update_read(update_status_t *out)
     unlock();
 }
 
-void update_close(void)
+void update_order_close(void)
 {
     lock();
     s_open.id[0] = 0;
@@ -294,8 +293,6 @@ void update_close(void)
     unlock();
     storage_update_set(&s_open);
 }
-
-esp_err_t update_link_init(void) { return update_init(); }
 
 void update_link_open(update_link_send_t send)
 {

@@ -18,20 +18,20 @@ uses:
   - battery_now.h
   - kept_text.h
   - logbook_level.h
-  - crash_report.h
-  - gnss.h
+  - crash_report_state.h
+  - gnss_position.h
   - storage_settings.h
   - storage_edit.h
   - storage_list.h
   - storage_boot.h
   - storage_fill.h
   - storage_caster_edit.h
-  - certificate.h
+  - certificate_until.h
   - certificate_edit.h
   - corrections.h
-  - internet.h
+  - internet_status.h
   - internet_clock.h
   - internet_motors.h
   - gateway_link_version.h
   - gateway_link_power.h
-  - update.h
+  - update_order.h

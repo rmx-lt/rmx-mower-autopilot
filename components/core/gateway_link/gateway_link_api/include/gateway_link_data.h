@@ -2,15 +2,13 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include "esp_err.h"
+#include "gateway_link.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* The bytes of the modem, for one reader and one writer. */
-
-esp_err_t gateway_link_data_init(void);
 
 /* The bytes from the modem are kept from now on. Without a start they are dropped. */
 void gateway_link_data_start(void);

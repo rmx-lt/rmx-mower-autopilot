@@ -10,7 +10,7 @@
 #include "freertos/task.h"
 #include "gnss_correction.h"
 #include "gnss_gga.h"
-#include "internet.h"
+#include "internet_status.h"
 #include "logbook_secret.h"
 #include "storage_caster.h"
 
@@ -74,7 +74,7 @@ static bool read_login(void)
 static bool is_online(void)
 {
     internet_status_t internet;
-    internet_read(&internet);
+    internet_status_read(&internet);
     return internet.online;
 }
 
@@ -180,11 +180,10 @@ static void run(void *arg)
 esp_err_t corrections_start_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
-    esp_err_t err = storage_caster_init();
+    esp_err_t err = storage_init();
     if (err == ESP_OK) err = internet_init();
-    if (err == ESP_OK) err = gnss_gga_init();
-    if (err == ESP_OK) err = gnss_correction_init();
-    if (err == ESP_OK) err = logbook_secret_init();
+    if (err == ESP_OK) err = gnss_init();
+    if (err == ESP_OK) err = logbook_init();
     if (err != ESP_OK) return err;
     read_login();
     return xTaskCreate(run, "corrections", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;

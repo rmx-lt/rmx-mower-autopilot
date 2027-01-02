@@ -2,7 +2,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "control.h"
+#include "control_side.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,9 +20,6 @@ typedef struct {
 
 /* It must return at once: the motors wait for it. */
 typedef void (*control_connection_read_t)(control_connection_t *out);
-
-/* ESP_ERR_INVALID_STATE before control_start_init. */
-esp_err_t control_connection_init(void);
 
 /* Control reads it when somebody asks for the condition of the mower. */
 void control_connection_watch(control_side_t side, control_connection_read_t read);

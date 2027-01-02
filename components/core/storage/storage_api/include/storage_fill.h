@@ -1,6 +1,6 @@
 #pragma once
 
-#include "esp_err.h"
+#include "storage.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -9,8 +9,6 @@ extern "C" {
 typedef struct {
     float settings, identity; /* %. NAN: unknown */
 } storage_fill_t;
-
-esp_err_t storage_fill_init(void);
 
 /* How full each area is. It reads no flash. */
 storage_fill_t storage_fill_read(void);

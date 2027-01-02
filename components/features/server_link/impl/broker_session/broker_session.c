@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "connection_memory.h"
+#include "connection_memory_part.h"
 #include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -155,7 +155,7 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     const esp_mqtt_event_t *event = data;
     switch (id) {
     case MQTT_EVENT_CONNECTED:
-        connection_memory_release(CONNECTION_MEMORY_LOGIN);
+        connection_memory_part_release(CONNECTION_MEMORY_LOGIN);
         s_session->connected = true;
         subscribe(); /* first: the server can send as soon as it sees the mower */
         publish("status", "online", 1, true);
@@ -173,7 +173,7 @@ static void take_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                              is_refusal(event->error_handle->esp_tls_stack_err);
         break;
     case MQTT_EVENT_DISCONNECTED:
-        connection_memory_release(CONNECTION_MEMORY_LOGIN); /* it is gone before the login too */
+        connection_memory_part_release(CONNECTION_MEMORY_LOGIN); /* it is gone before the login too */
         s_session->connected = false;
         s_session->note(s_session->refused ? BROKER_SESSION_REFUSED : BROKER_SESSION_ENDED);
         break;
@@ -224,9 +224,9 @@ static bool start(const char *name, const char *certificate, const char *key, un
 
 bool broker_session_open(const char *name, const char *certificate, const char *key, unsigned priority, uint32_t stack_size, broker_session_note_t note, broker_session_receive_t receive)
 {
-    if (s_session || connection_memory_init() != ESP_OK || !connection_memory_take(CONNECTION_MEMORY_LOGIN)) return false;
+    if (s_session || connection_memory_init() != ESP_OK || !connection_memory_part_take(CONNECTION_MEMORY_LOGIN)) return false;
     if (start(name, certificate, key, priority, stack_size, note, receive)) return true;
-    connection_memory_release(CONNECTION_MEMORY_LOGIN);
+    connection_memory_part_release(CONNECTION_MEMORY_LOGIN);
     return false;
 }
 
@@ -275,5 +275,5 @@ void broker_session_close(void)
     esp_mqtt_client_destroy(s_session->client);
     free(s_session);
     s_session = NULL;
-    connection_memory_release(CONNECTION_MEMORY_LOGIN);
+    connection_memory_part_release(CONNECTION_MEMORY_LOGIN);
 }

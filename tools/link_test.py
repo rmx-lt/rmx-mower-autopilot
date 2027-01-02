@@ -104,7 +104,7 @@ class Usb:
         """The first answer that fits, as a match."""
         asked = len(self.lines)
         self.type(line)
-        end = time.monotonic() + 3
+        end = time.monotonic() + 10  # a slow test runner starts six mowers at once
         while time.monotonic() < end:
             for _, text in self.lines[asked:]:
                 if found := re.search(pattern, text):

@@ -16,9 +16,9 @@ static char *s_request, *s_done; /* the newest ones, from malloc. The server has
 esp_err_t crash_sender_init(crash_sender_send_t send)
 {
     s_send = send;
-    esp_err_t err = crash_report_send_init();
-    if (err == ESP_OK) err = control_borrow_init();
-    if (err == ESP_OK) err = storage_boot_init();
+    esp_err_t err = crash_report_init();
+    if (err == ESP_OK) err = control_init();
+    if (err == ESP_OK) err = storage_init();
     return err;
 }
 

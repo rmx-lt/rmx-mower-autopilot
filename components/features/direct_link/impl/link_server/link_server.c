@@ -5,7 +5,7 @@
 #include <unistd.h>
 #include "access_point_driver.h"
 #include "cJSON.h"
-#include "control.h"
+#include "control_side.h"
 #include "control_connection.h"
 #include "control_receive.h"
 #include "direct_link.h"
@@ -76,7 +76,7 @@ static void drop_client(const char *why)
     ESP_LOGI(TAG, "link closed: %s", why);
     const int fd = s_client;
     s_client = -1;
-    control_close(CONTROL_LINK);
+    control_side_close(CONTROL_LINK);
     empty_queue();
     abort_at_close(fd);
     if (httpd_sess_trigger_close(s_server, fd) != ESP_OK) ESP_LOGE(TAG, "the socket stays open");
@@ -143,7 +143,7 @@ static void replace_client(void)
     ESP_LOGI(TAG, "link closed: a new client came");
     abort_at_close(s_client); /* it is often the same client, which lost the Wi-Fi and never answers */
     s_client = -1;
-    control_close(CONTROL_LINK);
+    control_side_close(CONTROL_LINK);
     empty_queue();
 }
 
@@ -179,7 +179,7 @@ static esp_err_t take_client(httpd_req_t *request)
     s_heard_us = esp_timer_get_time();
     s_ping_us = s_heard_us;
     ESP_LOGI(TAG, "link open");
-    control_open(CONTROL_LINK, queue_message, ask_server);
+    control_side_open(CONTROL_LINK, queue_message, ask_server);
     return ESP_OK;
 }
 
@@ -221,7 +221,7 @@ static void close_socket(httpd_handle_t server, int fd)
     if (fd == s_client) {
         s_client = -1;
         ESP_LOGI(TAG, "link closed by the client");
-        control_close(CONTROL_LINK);
+        control_side_close(CONTROL_LINK);
         empty_queue();
     }
     close(fd);
@@ -248,10 +248,8 @@ esp_err_t direct_link_init(unsigned priority, uint32_t stack_size)
     if (s_server) return ESP_OK;
     char password[STORAGE_PASSWORD_SIZE];
     esp_err_t err = control_init();
-    if (err == ESP_OK) err = control_receive_init();
-    if (err == ESP_OK) err = control_connection_init();
-    if (err == ESP_OK) err = storage_password_init();
-    if (err == ESP_OK) err = logbook_secret_init();
+    if (err == ESP_OK) err = storage_init();
+    if (err == ESP_OK) err = logbook_init();
     if (err != ESP_OK) return err;
     control_connection_watch(CONTROL_LINK, tell_condition);
     err = storage_password_get(password);

@@ -16,12 +16,12 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "gnss.h"
+#include "gnss_position.h"
 #include "gateway_link_power.h"
 #include "gateway_link_power_key.h"
 #include "gateway_link_radio.h"
 #include "gateway_link_version.h"
-#include "internet.h"
+#include "internet_status.h"
 #include "internet_clock.h"
 #include "logbook_count.h"
 #include "modem_test.h"
@@ -328,7 +328,7 @@ static void print_position(bool place)
 {
     static const char *const fix[] = {"none", "single", "dgps", "rtk_float", "rtk_fixed"};
     gnss_position_t p;
-    gnss_read(&p);
+    gnss_position_read(&p);
     if (!p.answers) {
         printf("position: the GNSS module does not answer\n");
         return;
@@ -355,7 +355,7 @@ static void print_status(void)
     char version[GATEWAY_LINK_VERSION_SIZE];
     printf("gateway board: %s, modem: %s\n", gateway_link_version_read(version) ? version : "version unknown", power[gateway_link_power_read()]);
     internet_status_t internet;
-    internet_read(&internet);
+    internet_status_read(&internet);
     printf("internet: %s for %" PRIu32 " s", internet.online ? "online" : "offline", internet.seconds);
     if (internet.error) printf(", %s", internet.error);
     if (internet.signal_dbm) printf(", signal %d dBm", internet.signal_dbm);
@@ -529,7 +529,7 @@ static void print_bus(void)
 static void report_bus(void)
 {
     internet_status_t internet;
-    internet_read(&internet);
+    internet_status_read(&internet);
     motion_report_step(&(motion_report_around_t){
         .volts = s_battery.volts, .signal_dbm = internet.signal_dbm, .online = internet.online, .seconds = internet.seconds});
 }
@@ -640,29 +640,18 @@ esp_err_t drive_test_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
     esp_err_t err = motion_init();
-    if (err == ESP_OK) err = motion_duty_init();
-    if (err == ESP_OK) err = motion_silence_init();
     if (err == ESP_OK) err = motion_report_init();
-    if (err == ESP_OK) err = storage_settings_init();
-    if (err == ESP_OK) err = storage_edit_init();
-    if (err == ESP_OK) err = storage_list_init();
-    if (err == ESP_OK) err = storage_log_init();
-    if (err == ESP_OK) err = storage_password_edit_init();
+    if (err == ESP_OK) err = storage_init();
     if (err == ESP_OK) err = corrections_init();
-    if (err == ESP_OK) err = battery_init();
     if (err == ESP_OK) err = battery_last_init();
-    if (err == ESP_OK) err = control_borrow_init();
-    if (err == ESP_OK) err = control_local_init();
+    if (err == ESP_OK) err = control_init();
     if (err == ESP_OK) err = gnss_init();
-    if (err == ESP_OK) err = gateway_link_version_init();
-    if (err == ESP_OK) err = gateway_link_power_init();
-    if (err == ESP_OK) err = gateway_link_power_key_init();
-    if (err == ESP_OK) err = gateway_link_radio_init();
+    if (err == ESP_OK) err = gateway_link_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err == ESP_OK) err = server_link_init();
     if (err == ESP_OK) err = modem_test_init();
-    if (err == ESP_OK) err = logbook_count_init();
+    if (err == ESP_OK) err = logbook_init();
     if (err == ESP_OK) err = console_driver_open();
     if (err == ESP_OK) err = button_driver_open();
     if (err != ESP_OK) return err;

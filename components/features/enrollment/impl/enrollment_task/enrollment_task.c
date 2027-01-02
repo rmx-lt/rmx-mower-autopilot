@@ -14,7 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "internet.h"
+#include "internet_status.h"
 #include "internet_clock.h"
 #include "server_request.h"
 
@@ -37,7 +37,7 @@ static void unlock(void) { xSemaphoreGive(s_mutex); }
 static bool is_online(void)
 {
     internet_status_t internet;
-    internet_read(&internet);
+    internet_status_read(&internet);
     return internet.online;
 }
 
@@ -133,9 +133,8 @@ static void run(void *arg)
 esp_err_t enrollment_start_init(unsigned priority, uint32_t stack_size)
 {
     if (s_task) return ESP_OK;
-    esp_err_t err = certificate_new_init();
-    if (err == ESP_OK) err = certificate_name_init();
-    if (err == ESP_OK) err = control_borrow_init();
+    esp_err_t err = certificate_init();
+    if (err == ESP_OK) err = control_init();
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
     if (err != ESP_OK) return err;
@@ -145,7 +144,7 @@ esp_err_t enrollment_start_init(unsigned priority, uint32_t stack_size)
     return xTaskCreate(run, "code", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-esp_err_t enrollment_page_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
+esp_err_t enrollment_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
 static const char *what_it_waits_for(bool online)
 {
@@ -181,8 +180,6 @@ char *enrollment_page_open(void)
     unlock();
     return text;
 }
-
-esp_err_t enrollment_login_init(void) { return enrollment_page_init(); }
 
 void enrollment_login_refused(void)
 {

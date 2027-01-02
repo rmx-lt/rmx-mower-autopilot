@@ -4,7 +4,7 @@
 #include "broker_session.h"
 #include "certificate_login.h"
 #include "connection_memory_login.h"
-#include "control.h"
+#include "control_side.h"
 #include "control_catalogue.h"
 #include "control_connection.h"
 #include "control_event.h"
@@ -16,7 +16,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
-#include "internet.h"
+#include "internet_status.h"
 #include "internet_clock.h"
 #include "logbook_send.h"
 #include "server_link.h"
@@ -139,7 +139,7 @@ static void take_data(const char *type, const char *data, size_t size)
 static const char *find_missing(void)
 {
     internet_status_t internet;
-    internet_read(&internet);
+    internet_status_read(&internet);
     double now;
     if (!internet.online) return "no internet";
     if (!internet_clock_read(&now)) return "the time is not known";
@@ -286,11 +286,11 @@ static void follow_link(void)
         if (state.links != links) part = 0;
         links = state.links;
         open = true;
-        control_open(CONTROL_SERVER, take_message, NULL);
+        control_side_open(CONTROL_SERVER, take_message, NULL);
     } else if (open && server_state_is_lost(&state, esp_timer_get_time())) {
         ESP_LOGW(TAG, "lost");
         open = false;
-        control_close(CONTROL_SERVER);
+        control_side_close(CONTROL_SERVER);
     }
     join_update(server_state_is_ready(&state));
     const bool up = server_state_is_up(&state);
@@ -337,19 +337,15 @@ static void run(void *arg)
 esp_err_t server_link_start_init(unsigned priority, uint32_t stack_size, unsigned mqtt_priority, uint32_t mqtt_stack_size)
 {
     if (s_task) return ESP_OK;
-    esp_err_t err = certificate_login_init();
-    if (err == ESP_OK) err = connection_memory_login_init();
+    esp_err_t err = certificate_init();
+    if (err == ESP_OK) err = connection_memory_init();
     if (err == ESP_OK) err = control_init();
-    if (err == ESP_OK) err = control_receive_init();
-    if (err == ESP_OK) err = control_connection_init();
-    if (err == ESP_OK) err = control_catalogue_init();
-    if (err == ESP_OK) err = control_event_init();
-    if (err == ESP_OK) err = enrollment_login_init();
-    if (err == ESP_OK) err = logbook_send_init();
+    if (err == ESP_OK) err = enrollment_init();
+    if (err == ESP_OK) err = logbook_init();
     if (err == ESP_OK) err = crash_sender_init(send_crash);
     if (err == ESP_OK) err = internet_init();
     if (err == ESP_OK) err = internet_clock_init();
-    if (err == ESP_OK) err = update_link_init();
+    if (err == ESP_OK) err = update_init();
     if (err != ESP_OK) return err;
     if (!s_messages) s_messages = xQueueCreate(WAITING_MESSAGES, sizeof(message_t));
     if (!s_samples) s_samples = xQueueCreate(WAITING_SAMPLES, sizeof(char *));

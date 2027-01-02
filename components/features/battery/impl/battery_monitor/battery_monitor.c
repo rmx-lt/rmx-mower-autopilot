@@ -16,20 +16,16 @@ static int64_t s_last_us;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED; /* s_status */
 static battery_status_t s_status;
 
-esp_err_t battery_init(void)
+esp_err_t battery_last_init(void)
 {
     if (s_last_us) return ESP_OK;
     if (!s_sensor) s_sensor = xSemaphoreCreateMutex();
-    esp_err_t err = s_sensor ? storage_settings_init() : ESP_ERR_NO_MEM;
+    esp_err_t err = s_sensor ? storage_init() : ESP_ERR_NO_MEM;
     if (err == ESP_OK) err = battery_sensor_driver_open();
     if (err != ESP_OK) return err;
     s_last_us = esp_timer_get_time();
     return ESP_OK;
 }
-
-esp_err_t battery_last_init(void) { return battery_init(); }
-
-esp_err_t battery_now_init(void) { return battery_init(); }
 
 static esp_err_t read_volts(int samples, float *out)
 {

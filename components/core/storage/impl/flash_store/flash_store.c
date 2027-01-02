@@ -82,7 +82,7 @@ static esp_err_t open_partition(const char *partition, const char *space, nvs_ha
     return err == ESP_OK ? nvs_open_from_partition(partition, space, NVS_READWRITE, out) : err;
 }
 
-esp_err_t storage_settings_init(void)
+esp_err_t storage_init(void)
 {
     if (s_log) return ESP_OK;
     esp_err_t err = open_partition("nvs", "settings", &s_nvs);
@@ -105,8 +105,6 @@ esp_err_t storage_settings_init(void)
 
 float storage_settings_get(storage_setting_t id) { return s_value[id]; }
 
-esp_err_t storage_edit_init(void) { return storage_settings_init(); }
-
 esp_err_t storage_edit_set(storage_setting_t id, float value)
 {
     if (id >= SETTING_COUNT || !in_range(id, value)) return ESP_ERR_INVALID_ARG;
@@ -118,11 +116,7 @@ esp_err_t storage_edit_set(storage_setting_t id, float value)
     return err;
 }
 
-esp_err_t storage_list_init(void) { return storage_settings_init(); }
-
 storage_list_item_t storage_list_item(storage_setting_t id) { return s_table[id]; }
-
-esp_err_t storage_log_init(void) { return storage_settings_init(); }
 
 esp_err_t storage_log_save(const void *head, size_t head_size, const void *body, size_t body_size)
 {
@@ -137,16 +131,12 @@ esp_err_t storage_log_save(const void *head, size_t head_size, const void *body,
 
 esp_err_t storage_log_load(size_t offset, void *out, size_t size) { return esp_partition_read(s_log, offset, out, size); }
 
-esp_err_t storage_password_init(void) { return storage_settings_init(); }
-
 esp_err_t storage_password_get(char out[STORAGE_PASSWORD_SIZE])
 {
     size_t size = STORAGE_PASSWORD_SIZE;
     const esp_err_t err = nvs_get_str(s_nvs, PASSWORD_KEY, out, &size);
     return err == ESP_ERR_NVS_NOT_FOUND ? ESP_ERR_NOT_FOUND : err;
 }
-
-esp_err_t storage_password_edit_init(void) { return storage_settings_init(); }
 
 esp_err_t storage_password_edit_set(const char *password)
 {
@@ -163,15 +153,11 @@ static unsigned s_casters;
 
 unsigned storage_caster_count(void) { return s_casters; }
 
-esp_err_t storage_caster_init(void) { return storage_settings_init(); }
-
 bool storage_caster_get(storage_caster_t *out)
 {
     size_t size = sizeof *out;
     return nvs_get_blob(s_nvs, CASTER_KEY, out, &size) == ESP_OK && size == sizeof *out;
 }
-
-esp_err_t storage_caster_edit_init(void) { return storage_settings_init(); }
 
 esp_err_t storage_caster_edit_set(const char *host, unsigned port, const char *mountpoint, const char *user, const char *password)
 {
@@ -200,8 +186,6 @@ esp_err_t storage_caster_edit_clear(void)
     s_casters++;
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
-
-esp_err_t storage_certificate_init(void) { return storage_settings_init(); }
 
 static char *get_blob(nvs_handle_t nvs, const char *key)
 {
@@ -239,8 +223,6 @@ esp_err_t storage_certificate_set(const char *text)
     return err;
 }
 
-esp_err_t storage_identity_init(void) { return storage_settings_init(); }
-
 char *storage_identity_get_key(void) { return get_blob(s_identity, IDENTITY_KEY); }
 
 esp_err_t storage_identity_set_key(const char *key) { return set_blob(IDENTITY_KEY, key, strlen(key)); }
@@ -261,8 +243,6 @@ esp_err_t storage_identity_set(const char *login, const char *link)
     return err;
 }
 
-esp_err_t storage_update_init(void) { return storage_settings_init(); }
-
 void storage_update_get(storage_update_t *out)
 {
     size_t size = sizeof *out;
@@ -275,11 +255,7 @@ esp_err_t storage_update_set(const storage_update_t *update)
     return err == ESP_OK ? nvs_commit(s_nvs) : err;
 }
 
-esp_err_t storage_boot_init(void) { return storage_settings_init(); }
-
 uint32_t storage_boot_count(void) { return s_boot; }
-
-esp_err_t storage_fill_init(void) { return storage_settings_init(); }
 
 static float read_fill(const char *partition)
 {

@@ -5,7 +5,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "gnss.h"
+#include "gnss_position.h"
 #include "gnss_correction.h"
 #include "gnss_gga.h"
 #include "gnss_message.h"
@@ -112,7 +112,7 @@ esp_err_t gnss_start_init(unsigned priority, uint32_t stack_size)
 
 esp_err_t gnss_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
-void gnss_read(gnss_position_t *out)
+void gnss_position_read(gnss_position_t *out)
 {
     portENTER_CRITICAL(&s_lock);
     *out = s_position;
@@ -121,8 +121,6 @@ void gnss_read(gnss_position_t *out)
     if (!at || esp_timer_get_time() - at > TOO_OLD_US) *out = s_unknown;
 }
 
-esp_err_t gnss_gga_init(void) { return gnss_init(); }
-
 bool gnss_gga_read(char out[GNSS_GGA_SIZE])
 {
     portENTER_CRITICAL(&s_lock);
@@ -130,7 +128,5 @@ bool gnss_gga_read(char out[GNSS_GGA_SIZE])
     portEXIT_CRITICAL(&s_lock);
     return out[0];
 }
-
-esp_err_t gnss_correction_init(void) { return gnss_init(); }
 
 void gnss_correction_write(const uint8_t *data, size_t size) { gnss_uart_driver_write((const char *)data, size); }

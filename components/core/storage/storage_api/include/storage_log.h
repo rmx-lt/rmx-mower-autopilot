@@ -1,13 +1,11 @@
 #pragma once
 
 #include <stddef.h>
-#include "esp_err.h"
+#include "storage.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-esp_err_t storage_log_init(void);
 
 /* Replaces the last record by head and body, one after the other. It takes up to some seconds and stops both cores
  * again and again: call it only while the motors are off. */

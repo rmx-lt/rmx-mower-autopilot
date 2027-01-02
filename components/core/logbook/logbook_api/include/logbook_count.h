@@ -1,6 +1,6 @@
 #pragma once
 
-#include "esp_err.h"
+#include "logbook.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -10,8 +10,6 @@ typedef struct {
     unsigned waiting; /* lines for the server */
     unsigned lost;    /* since the start: too many at once, or too long without a connection */
 } logbook_count_t;
-
-esp_err_t logbook_count_init(void);
 
 logbook_count_t logbook_count_read(void);
 

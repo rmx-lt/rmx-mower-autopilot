@@ -7,7 +7,7 @@
 #include "gateway_link_power_key.h"
 #include "gateway_link_radio.h"
 #include "gateway_link_radio_state.h"
-#include "internet.h"
+#include "internet_status.h"
 #include "internet_motors.h"
 #include "internet_pause.h"
 #include "internet_start.h"
@@ -241,10 +241,7 @@ static void run(void *arg)
 esp_err_t internet_start_init(unsigned priority, uint32_t stack_size, unsigned modem_priority, uint32_t modem_stack_size)
 {
     if (s_task) return ESP_OK;
-    esp_err_t err = gateway_link_power_init();
-    if (err == ESP_OK) err = gateway_link_power_key_init();
-    if (err == ESP_OK) err = gateway_link_radio_init();
-    if (err == ESP_OK) err = gateway_link_radio_state_init();
+    esp_err_t err = gateway_link_init();
     if (err == ESP_OK) err = modem_session_init(modem_priority, modem_stack_size);
     if (err == ESP_OK) err = network_time_init();
     if (err != ESP_OK) return err;
@@ -254,7 +251,7 @@ esp_err_t internet_start_init(unsigned priority, uint32_t stack_size, unsigned m
 
 esp_err_t internet_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
-void internet_read(internet_status_t *out)
+void internet_status_read(internet_status_t *out)
 {
     portENTER_CRITICAL(&s_lock);
     *out = s_status;
@@ -263,11 +260,7 @@ void internet_read(internet_status_t *out)
     modem_session_count(&out->sent, &out->received);
 }
 
-esp_err_t internet_motors_init(void) { return internet_init(); }
-
 void internet_motors_set(bool running) { s_motors_run = running; }
-
-esp_err_t internet_pause_init(void) { return internet_init(); }
 
 void internet_pause_begin(void)
 {

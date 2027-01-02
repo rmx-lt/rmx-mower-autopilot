@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "bootloader_random.h"
-#include "certificate.h"
+#include "certificate_until.h"
 #include "certificate_check.h"
 #include "certificate_edit.h"
 #include "certificate_login.h"
@@ -73,8 +73,7 @@ static void read_login(void)
 esp_err_t certificate_init(void)
 {
     if (s_ready) return ESP_OK;
-    esp_err_t err = storage_certificate_init();
-    if (err == ESP_OK) err = storage_identity_init();
+    esp_err_t err = storage_init();
     if (err != ESP_OK) return err;
     char *key = storage_identity_get_key();
     if (!key) err = make_key();
@@ -93,15 +92,13 @@ esp_err_t certificate_init(void)
     return ESP_OK;
 }
 
-uint32_t certificate_until(void)
+uint32_t certificate_until_read(void)
 {
     portENTER_CRITICAL(&s_lock);
     const uint32_t until = s_now.until;
     portEXIT_CRITICAL(&s_lock);
     return until;
 }
-
-esp_err_t certificate_name_init(void) { return certificate_init(); }
 
 void certificate_name_read(char out[CERTIFICATE_NAME_SIZE])
 {
@@ -110,11 +107,7 @@ void certificate_name_read(char out[CERTIFICATE_NAME_SIZE])
     portEXIT_CRITICAL(&s_lock);
 }
 
-esp_err_t certificate_text_init(void) { return certificate_init(); }
-
-char *certificate_text_read(void) { return certificate_until() ? storage_certificate_get() : NULL; }
-
-esp_err_t certificate_login_init(void) { return certificate_init(); }
+char *certificate_text_read(void) { return certificate_until_read() ? storage_certificate_get() : NULL; }
 
 uint32_t certificate_login_until(void)
 {
@@ -150,8 +143,6 @@ void certificate_login_free(certificate_login_t *login)
     free(login->certificate);
     *login = (certificate_login_t){0};
 }
-
-esp_err_t certificate_edit_init(void) { return certificate_init(); }
 
 void certificate_edit_drop(certificate_edit_t *edit)
 {
@@ -189,8 +180,6 @@ esp_err_t certificate_edit_save(certificate_edit_t *edit, const char **why)
     certificate_edit_drop(edit);
     return err;
 }
-
-esp_err_t certificate_new_init(void) { return certificate_init(); }
 
 bool certificate_new_needed(uint32_t now)
 {

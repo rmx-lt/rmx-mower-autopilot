@@ -1,6 +1,6 @@
 #pragma once
 
-#include "esp_err.h"
+#include "storage.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -37,8 +37,6 @@ typedef enum {
     SETTING_LIMIT_MANUAL,
     SETTING_COUNT
 } storage_setting_t;
-
-esp_err_t storage_settings_init(void);
 
 float storage_settings_get(storage_setting_t id);
 

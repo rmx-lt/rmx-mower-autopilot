@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
-#include "esp_err.h"
+#include "storage.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -15,8 +15,6 @@ typedef struct {
     char previous[32]; /* the version before the last good update, or empty */
     bool restarted;    /* into the new version */
 } storage_update_t;
-
-esp_err_t storage_update_init(void);
 
 /* All zero if none was stored. */
 void storage_update_get(storage_update_t *out);

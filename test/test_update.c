@@ -4,7 +4,7 @@
 #include <sys/wait.h>
 #endif
 #include "check.h"
-#include "control.h"
+#include "control_side.h"
 #include "control_receive.h"
 #include "direct_link.h"
 #include "esp_system.h"
@@ -15,7 +15,7 @@
 #include "storage_firmware.h"
 #include "storage_password_edit.h"
 #include "storage_update.h"
-#include "update.h"
+#include "update_order.h"
 #include "update_link.h"
 #include "update_start.h"
 
@@ -125,7 +125,7 @@ static void ends_with(const char *error, double seconds)
 
 static void open_server(void)
 {
-    control_open(CONTROL_SERVER, listen, NULL);
+    control_side_open(CONTROL_SERVER, listen, NULL);
     update_link_open(request);
 }
 
@@ -141,13 +141,13 @@ static void refuse(void)
     first_step();
     sim_battery_volts = 11; /* never a reason to refuse */
     sim_boot();
-    CHECK(update_start_init(1, 1) == ESP_OK && update_init() == ESP_OK && update_link_init() == ESP_OK && storage_update_init() == ESP_OK && storage_firmware_init() == ESP_OK);
+    CHECK(update_start_init(1, 1) == ESP_OK && update_init() == ESP_OK && update_init() == ESP_OK && storage_init() == ESP_OK && storage_firmware_init() == ESP_OK);
     run(2);
     open_server();
     HEARD("\"previous\":null");
     take_image("1.1.0");
 
-    control_open(CONTROL_LINK, listen, NULL);
+    control_side_open(CONTROL_LINK, listen, NULL);
     command(CONTROL_LINK, "ota\",\"version\":\"1.1.0\"");
     HEARD("unknown_cmd");
     command(CONTROL_LINK, "ota\"");
@@ -258,7 +258,7 @@ static void no_buffers(void)
     run(1);
     HEARD("The mower has no memory for updates");
     ends_with("failed", 0);
-    control_open(CONTROL_LINK, listen, NULL);
+    control_side_open(CONTROL_LINK, listen, NULL);
     command(CONTROL_LINK, "manual_start\"");
     HEARD("\"done\"");
     steer(0.5, 1);
@@ -297,11 +297,11 @@ static void confirm(void)
     CHECK(strcmp(sim_firmware_next(), "1.1.0") == 0);
     run(100);
     /* The state is there, and the server is not reached yet. */
-    control_open(CONTROL_SERVER, listen, NULL);
+    control_side_open(CONTROL_SERVER, listen, NULL);
     command(CONTROL_SERVER, "ota\",\"version\":\"1.1.0\"");
     HEARD("\"state\":\"accepted\"");
     command(CONTROL_LINK, "manual_start\"");
-    control_open(CONTROL_LINK, listen, NULL);
+    control_side_open(CONTROL_LINK, listen, NULL);
     command(CONTROL_LINK, "manual_start\"");
     HEARD("\"busy\"");
     s_heard[0] = 0;
@@ -354,7 +354,7 @@ static void back(void)
 {
     sim_boot();
     CHECK(strcmp(sim_firmware_next(), "1.1.0") == 0);
-    control_open(CONTROL_LINK, listen, NULL);
+    control_side_open(CONTROL_LINK, listen, NULL);
     command(CONTROL_LINK, "manual_start\"");
     HEARD("\"done\"");
     steer(0.5, 1);

@@ -1,15 +1,13 @@
 #pragma once
 
 #include <stdbool.h>
-#include "esp_err.h"
+#include "internet.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* Gives the modem to one other user. */
-
-esp_err_t internet_pause_init(void);
 
 void internet_pause_begin(void);
 

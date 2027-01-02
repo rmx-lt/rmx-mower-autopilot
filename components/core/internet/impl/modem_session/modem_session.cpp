@@ -152,7 +152,7 @@ esp_err_t modem_session_init(unsigned priority, uint32_t stack_size)
     if (s_events) return ESP_OK;
     s_priority = priority;
     s_stack_size = stack_size;
-    esp_err_t err = gateway_link_data_init();
+    esp_err_t err = gateway_link_init();
     if (err == ESP_OK) err = esp_netif_init();
     if (err == ESP_OK) err = esp_event_loop_create_default();
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) return err; /* the Wi-Fi also creates the loop */

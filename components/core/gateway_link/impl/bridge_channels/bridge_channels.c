@@ -187,7 +187,7 @@ esp_err_t gateway_link_start_init(unsigned priority, uint32_t stack_size)
     return xTaskCreate(run, "gateway", stack_size, NULL, priority, &s_task) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-esp_err_t gateway_link_version_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
+esp_err_t gateway_link_init(void) { return s_task ? ESP_OK : ESP_ERR_INVALID_STATE; }
 
 bool gateway_link_version_read(char out[GATEWAY_LINK_VERSION_SIZE])
 {
@@ -197,18 +197,12 @@ bool gateway_link_version_read(char out[GATEWAY_LINK_VERSION_SIZE])
     return out[0];
 }
 
-esp_err_t gateway_link_power_init(void) { return gateway_link_version_init(); }
-
 gateway_link_power_t gateway_link_power_read(void) { return s_power; }
-
-esp_err_t gateway_link_power_key_init(void) { return gateway_link_version_init(); }
 
 void gateway_link_power_key_press(uint16_t ms)
 {
     send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){PWRKEY_PULSE, ms & 0xFF, ms >> 8}, 3);
 }
-
-esp_err_t gateway_link_radio_init(void) { return gateway_link_version_init(); }
 
 void gateway_link_radio_set(bool on)
 {
@@ -216,11 +210,7 @@ void gateway_link_radio_set(bool on)
     send(BRIDGE_FRAME_CONTROL, (const uint8_t[]){PIN_SET, PIN_FLIGHT, on}, 3);
 }
 
-esp_err_t gateway_link_radio_state_init(void) { return gateway_link_version_init(); }
-
 bool gateway_link_radio_state_read(void) { return s_radio; }
-
-esp_err_t gateway_link_data_init(void) { return gateway_link_version_init(); }
 
 void gateway_link_data_start(void)
 {

@@ -1,13 +1,11 @@
 #pragma once
 
 #include <stdbool.h>
-#include "esp_err.h"
+#include "control.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-esp_err_t control_local_init(void);
 
 /* False after a stop from any side: end the work and give the mower back with control_borrow_release. */
 bool control_local_held(void);

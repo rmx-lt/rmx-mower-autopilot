@@ -125,7 +125,7 @@ static int take_line(const char *format, va_list values)
 esp_err_t logbook_start_init(void)
 {
     if (s_kept) return ESP_OK;
-    const esp_err_t err = storage_boot_init();
+    const esp_err_t err = storage_init();
     if (err != ESP_OK) return err;
     s_kept = kept_text_init(s_memory, sizeof s_memory);
     s_console = esp_log_set_vprintf(vprintf); /* only to read it */
@@ -134,10 +134,7 @@ esp_err_t logbook_start_init(void)
 }
 
 static esp_err_t check(void) { return s_kept ? ESP_OK : ESP_ERR_INVALID_STATE; }
-esp_err_t logbook_send_init(void) { return check(); }
-esp_err_t logbook_level_init(void) { return check(); }
-esp_err_t logbook_secret_init(void) { return check(); }
-esp_err_t logbook_count_init(void) { return check(); }
+esp_err_t logbook_init(void) { return check(); }
 
 void logbook_secret_set(logbook_secret_t which, const char *text)
 {

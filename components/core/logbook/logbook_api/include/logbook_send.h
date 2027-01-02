@@ -2,13 +2,11 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "esp_err.h"
+#include "logbook.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-esp_err_t logbook_send_init(void);
 
 bool logbook_send_waiting(void);
 

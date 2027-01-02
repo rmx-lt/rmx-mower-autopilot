@@ -2,15 +2,13 @@
 
 #include <stdbool.h>
 #include <stdint.h>
-#include "esp_err.h"
+#include "certificate.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /* The certificates that the server gives for a one-time code: the login certificate and the one of the direct link. */
-
-esp_err_t certificate_new_init(void);
 
 /* One of the two is missing or ended. now is Unix time, 0 while the clock is not set. */
 bool certificate_new_needed(uint32_t now);

@@ -136,7 +136,7 @@ static esp_err_t open_driver(void)
 esp_err_t motor_bus_open(void)
 {
     if (s_bus) return ESP_OK;
-    esp_err_t err = storage_settings_init();
+    esp_err_t err = storage_init();
     if (err != ESP_OK) return err;
     esp_log_level_set("i2c.master", ESP_LOG_NONE); /* its error text would block the caller's control loop */
     err = free_bus();

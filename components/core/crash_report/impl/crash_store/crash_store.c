@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "crash_report.h"
+#include "crash_report_state.h"
 #include "crash_report_send.h"
 #include "crash_report_start.h"
 #include "esp_core_dump.h"
@@ -92,11 +92,9 @@ esp_err_t crash_report_start_init(void)
 
 static esp_err_t check(void) { return s_partition ? ESP_OK : ESP_ERR_INVALID_STATE; }
 esp_err_t crash_report_init(void) { return check(); }
-esp_err_t crash_report_send_init(void) { return check(); }
+bool crash_report_state_exists(void) { return atomic_load(&s_exists); }
 
-bool crash_report_exists(void) { return atomic_load(&s_exists); }
-
-const crash_report_send_info_t *crash_report_send_info(void) { return crash_report_exists() ? &s_info : NULL; }
+const crash_report_send_info_t *crash_report_send_info(void) { return crash_report_state_exists() ? &s_info : NULL; }
 
 esp_err_t crash_report_send_read(uint32_t offset, void *out, size_t size) { return esp_partition_read(s_partition, offset, out, size); }
 

@@ -1,13 +1,10 @@
 #pragma once
 
-#include "esp_err.h"
+#include "control.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-/* ESP_ERR_INVALID_STATE before control_start_init. */
-esp_err_t control_catalogue_init(void);
 
 /* The name of part n of the list of all measurements, or NULL after the last one. */
 const char *control_catalogue_part(unsigned n);

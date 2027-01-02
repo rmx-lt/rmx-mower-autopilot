@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: motion_control
-subsystem: drive
 feature: motion
 layer: product_functions
 description: The motion task. In each round it reads every encoder twice and writes the motor outputs. It owns the motors, follows the last command and latches a fault. It carries the motors over a short silence of the bus and notes what each part of the bus did in it.

@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: system_meter
-subsystem: processor
 feature: control
 layer: drivers
 description: "Measures the processor: the load of each core and each task, the free stacks, the memory and the temperature. Tells why it started last."

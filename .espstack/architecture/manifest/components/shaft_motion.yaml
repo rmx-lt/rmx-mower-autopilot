@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: shaft_motion
-subsystem: drive
 feature: motion
 layer: algorithms
 description: Turns pairs of angle readings into speed and continuous rotation. The speed comes only from the two readings of one pair.

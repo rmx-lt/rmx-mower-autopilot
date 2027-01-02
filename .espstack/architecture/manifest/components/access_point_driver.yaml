@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: access_point_driver
-subsystem: wifi
 feature: direct_link
 layer: drivers
 description: The Wi-Fi network of the mower, with its address service. Tells the signal of its devices.

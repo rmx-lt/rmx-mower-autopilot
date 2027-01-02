@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: bus_report
-subsystem: drive
 feature: motion
 layer: product_functions
 description: Writes the failures of the motor bus and its counters into the log, at most 10 records per minute. It works in the task of its caller, so that the motion task never waits for the log.

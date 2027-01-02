@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: motor_bus
-subsystem: motor_link
 feature: motion
 layer: drivers
 description: The one owner of the motor I2C bus and of the hub. Each transfer selects its hub channel first. It counts the messages of each part, notes a failed one, and sends no clock pulses to free the bus unless its user allows them.

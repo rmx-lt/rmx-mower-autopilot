@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: control_task
-subsystem: control
 feature: control
 layer: product_functions
 description: Takes the messages of each side, moves the mower by the mode, and reports.

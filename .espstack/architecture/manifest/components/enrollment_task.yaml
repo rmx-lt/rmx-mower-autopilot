@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: enrollment_task
-subsystem: enrollment
 feature: enrollment
 layer: product_functions
 description: "Gets a code while the page is open, collects the certificates, and stores them while nobody drives."

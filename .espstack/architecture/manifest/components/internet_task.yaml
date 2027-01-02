@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jRmx0/plugins/development/plugins/espstack/schema/component.schema.json
 version: 1
 id: internet_task
-subsystem: online
 feature: internet
 layer: product_functions
 description: Restarts the modem with its power key, keeps one session open, repairs it, and tells if the mower is online.

@@ -8,6 +8,8 @@ extern "C" {
 
 typedef enum {
     SETTING_BUS_KHZ,           /* applies when the bus opens */
+    SETTING_ROUNDS_PER_S,      /* how often the encoders are read and the motors are set */
+    SETTING_BUS_SILENCE,       /* s, how long the motors run on while the I2C bus is silent */
     SETTING_BATTERY_SCALE,     /* battery volts for one volt at the sensor pin */
     SETTING_WHEEL_RATIO,       /* encoder turns for one wheel turn */
     SETTING_FULL_LEFT,         /* encoder turns per second at 100 % duty, forward */

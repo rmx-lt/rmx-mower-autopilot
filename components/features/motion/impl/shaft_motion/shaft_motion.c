@@ -3,26 +3,25 @@
 
 #define TURN 4096
 #define MAX_SPEED 150.0f /* turns per second */
-#define SMOOTH_S 0.015f
 
 void shaft_motion_reset(shaft_motion_t *shaft) { *shaft = (shaft_motion_t){0}; }
 
-void shaft_motion_update(shaft_motion_t *shaft, uint16_t angle, int64_t time_us)
+/* The shorter way from one angle to the other, in turns */
+static float way(int from, int to) { return (((to - from + TURN + TURN / 2) & (TURN - 1)) - TURN / 2) / (float)TURN; }
+
+bool shaft_motion_update(shaft_motion_t *shaft, const shaft_motion_reading_t pair[2])
 {
-    if (!shaft->started) {
-        shaft->started = true;
-        shaft->angle = angle;
-        shaft->time_us = time_us;
-        return;
+    const float between = (pair[1].time_us - pair[0].time_us) * 1e-6f;
+    if (between <= 0 || between * MAX_SPEED > 0.5f) return false; /* more than half a turn is possible: the way is not certain */
+    const float speed = way(pair[0].angle, pair[1].angle) / between;
+    if (shaft->started) {
+        const float moved = way(shaft->angle, pair[1].angle);
+        const float expected = (shaft->speed + speed) / 2 * (pair[1].time_us - shaft->time_us) * 1e-6f;
+        shaft->turns += moved + roundf(expected - moved);
     }
-    const float dt = (time_us - shaft->time_us) * 1e-6f;
-    if (dt <= 0) return;
-    float moved = ((angle - shaft->angle + TURN + TURN / 2) & (TURN - 1)) - TURN / 2;
-    /* After a long gap, more than half a turn is possible: take the whole turns from the last speed. With short gaps
-     * the angle alone is certain, so a wrong speed corrects itself. */
-    if (dt * MAX_SPEED > 0.5f) moved += TURN * roundf((shaft->speed * dt * TURN - moved) / TURN);
-    shaft->turns += moved / TURN;
-    shaft->speed += (moved / TURN / dt - shaft->speed) * dt / (dt + SMOOTH_S);
-    shaft->angle = angle;
-    shaft->time_us = time_us;
+    shaft->started = true;
+    shaft->angle = pair[1].angle;
+    shaft->time_us = pair[1].time_us;
+    shaft->speed = speed;
+    return true;
 }

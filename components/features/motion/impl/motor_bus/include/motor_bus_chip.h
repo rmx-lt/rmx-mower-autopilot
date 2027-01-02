@@ -1,0 +1,3 @@
+#pragma once
+
+typedef enum { MOTOR_BUS_HUB, MOTOR_BUS_PWM, MOTOR_BUS_LEFT, MOTOR_BUS_RIGHT, MOTOR_BUS_BLADE, MOTOR_BUS_CHIPS } motor_bus_chip_t;

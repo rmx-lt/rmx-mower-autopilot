@@ -11,11 +11,13 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-001 | Motor output | Each wheel and the blade run at a commanded duty from -100 % to 100 %, in both directions. The full battery voltage is allowed. |
 | F-REQ-002 | Gentle change | The duty changes at a limited rate, also through zero when the direction changes. A stop is immediate. |
 | F-REQ-003 | Shaft speed | The speed and the rotation of the three motor shafts are known at all times, up to 150 turns per second. Magnet warnings of an encoder are not a failure. |
-| F-REQ-004 | Safe stop | The motor outputs are off at start, on a stop, on an I2C failure, when the firmware restarts, and when no command came for 0.5 s. |
+| F-REQ-004 | Safe stop | The motor outputs are off at start, on a stop, on an I2C failure that F-REQ-009 does not allow, when the firmware restarts, and when no command came for 0.5 s. |
 | F-REQ-005 | Wheel speed control | Each wheel holds a commanded speed with the encoder as feedback. |
 | F-REQ-006 | Forward speed and turn rate | The mower drives at a forward speed in m/s and a turn rate in rad/s, positive to the left. |
 | F-REQ-007 | Stall | A shaft that gets power and does not turn stops all motors. The report names the shaft: `motor_stall` for a wheel, `blade_stall` for the blade. |
 | F-REQ-008 | Blade speed control | The blade holds a commanded speed from 0 to 3000 RPM with its encoder as feedback. The speed can change while the blade runs. When full power is not enough, the blade runs as fast as it can, and that is not a fault. |
+| F-REQ-009 | Short bus failure | While the I2C bus is silent, the motors run on with their last power for a time that can be set from 0 to 1 s, at the start 1 s, counted from the first failed round. Then the motors go off with a fault. A released joystick, a stop or a blade that is switched off turns all motors off within 25 ms. If only the blade runs, a joystick at rest does not stop it. A moved joystick has no effect until the bus answers. After the silence, the drive goes on without a jerk if the outputs stayed on, or else with the ramp if a drive is still wanted. The outputs stay on only while the values in the PWM board are certain. The owner decided these rules on 2026-12-26 in https://github.com/rmx-lt/rmx-mower-autopilot/issues/180. |
+| F-REQ-147 | Record of a bus failure | Each failure of the I2C bus gives one record in the log: the first failed message, the levels of the two wires, which parts restarted, when each part answered again, and the motor power, the battery voltage and the LTE state just before. A check never writes to a part before the traces of a restart are read. At most 10 records per minute are written, and the rest is counted. Once per minute, a line gives the messages and the failed messages of each part, if the motors ran or a message failed. |
 
 ## Battery
 
@@ -37,6 +39,7 @@ The owner approved the requirements for the epic https://github.com/rmx-lt/rmx-s
 | F-REQ-025 | Modem test | One command over USB tests the gateway board and the modem: the modem answers `AT`, and about 100 KB go to the modem and come back without a wrong or lost byte. A text of the modem is never shown, because it can hold its identity. The internet connection pauses during the test and comes back by itself. |
 | F-REQ-026 | Break the internet connection | Commands over USB switch the radio of the modem off and on, and switch the modem off, so that the repair can be tested without touching the antenna. |
 | F-REQ-027 | Outputs over USB | A command over USB shows the commanded output of each motor at each start, stop and change of direction, within 20 ms. So a test can prove each connection without power on the motors, and can measure how long a stop takes. |
+| F-REQ-028 | Silent bus over USB | A command over USB makes the I2C bus silent for a chosen time of at most 2 s, also during a run. Another command shows the counters of the bus since the start. |
 
 ## Storage
 

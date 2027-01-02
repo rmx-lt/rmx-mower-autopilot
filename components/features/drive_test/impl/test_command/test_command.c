@@ -18,7 +18,8 @@ static const struct {
     {"wifi", TEST_COMMAND_WIFI, true, 0},
     {"modem", TEST_COMMAND_MODEM, false, 0},   {"internet", TEST_COMMAND_INTERNET, true, 0},
     {"outputs", TEST_COMMAND_OUTPUTS, true, 0},
-    {"crash", TEST_COMMAND_CRASH, false, 0},
+    {"crash", TEST_COMMAND_CRASH, false, 0},   {"bus", TEST_COMMAND_BUS, false, 0},
+    {"silence", TEST_COMMAND_SILENCE, false, 1},
 };
 
 /* Copies the next word and returns the rest of the line. An empty word means that the line ended. */
